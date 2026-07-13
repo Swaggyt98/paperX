@@ -21,6 +21,7 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -148,6 +149,82 @@ class PaperApiTest {
                         .header("Authorization", "Bearer " + login("demo")))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("PAPER_TYPE_INVALID"));
+    }
+
+    @Test
+    void listPapersReturnsKnowledgeBasePapers() throws Exception {
+        jdbcTemplate.update(
+                """
+                        insert into papers
+                        (id, knowledge_base_id, owner_id, original_filename, object_key, content_type, file_size, status, created_at)
+                        values (?, ?, ?, ?, ?, ?, ?, ?, current_timestamp)
+                        """,
+                4001L,
+                3001L,
+                1001L,
+                "attention.pdf",
+                "knowledge-bases/3001/papers/attention.pdf",
+                "application/pdf",
+                128L,
+                "PROCESSING"
+        );
+        jdbcTemplate.update(
+                """
+                        insert into papers
+                        (id, knowledge_base_id, owner_id, original_filename, object_key, content_type, file_size, status, created_at)
+                        values (?, ?, ?, ?, ?, ?, ?, ?, current_timestamp)
+                        """,
+                4002L,
+                3001L,
+                1001L,
+                "rag.pdf",
+                "knowledge-bases/3001/papers/rag.pdf",
+                "application/pdf",
+                256L,
+                "PARSED"
+        );
+
+        mockMvc.perform(get("/api/v1/knowledge-bases/{kbId}/papers", 3001L)
+                        .header("Authorization", "Bearer " + login("demo")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(2))
+                .andExpect(jsonPath("$.list[0].id").value(4002))
+                .andExpect(jsonPath("$.list[0].originalFilename").value("rag.pdf"))
+                .andExpect(jsonPath("$.list[0].status").value("PARSED"))
+                .andExpect(jsonPath("$.list[1].id").value(4001))
+                .andExpect(jsonPath("$.list[1].originalFilename").value("attention.pdf"))
+                .andExpect(jsonPath("$.list[1].status").value("PROCESSING"));
+    }
+
+    @Test
+    void listPapersRejectsOtherUserKnowledgeBase() throws Exception {
+        jdbcTemplate.update(
+                "insert into users (id, username, password_hash, status, paid_enabled, created_at) values (?, ?, ?, ?, ?, current_timestamp)",
+                1002L,
+                "other",
+                passwordEncoder.encode("password123"),
+                "ENABLED",
+                true
+        );
+        jdbcTemplate.update(
+                """
+                        insert into knowledge_bases
+                        (id, owner_id, name, research_area, description, tags_json, visibility, domain, created_at, updated_at)
+                        values (?, ?, ?, ?, ?, ?, ?, ?, current_timestamp, current_timestamp)
+                        """,
+                3002L,
+                1002L,
+                "Other Papers",
+                "CV",
+                "Owned by other",
+                "[\"cv\"]",
+                "PRIVATE",
+                "computer-science"
+        );
+
+        mockMvc.perform(get("/api/v1/knowledge-bases/{kbId}/papers", 3002L)
+                        .header("Authorization", "Bearer " + login("demo")))
+                .andExpect(status().isForbidden());
     }
 
     private String login(String username) throws Exception {

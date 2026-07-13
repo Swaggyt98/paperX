@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
@@ -72,6 +73,19 @@ public class PaperService {
                 new PaperParseMessage(paperId, parseTaskId, knowledgeBaseId, objectKey)
         );
         return new PaperUploadResponse(paperId, parseTaskId, "PROCESSING");
+    }
+
+    public PaperListResponse list(Long knowledgeBaseId, String username) {
+        UserAccount user = userAccountRepository.findByUsername(username)
+                .orElseThrow(() -> new UsernameNotFoundException(username));
+        Long ownerId = paperRepository.findKnowledgeBaseOwnerId(knowledgeBaseId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Knowledge base not found."));
+        if (!ownerId.equals(user.id())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Knowledge base forbidden.");
+        }
+
+        List<PaperResponse> papers = paperRepository.findByKnowledgeBaseId(knowledgeBaseId);
+        return new PaperListResponse(papers, papers.size());
     }
 
     private boolean isPdf(MultipartFile file) {

@@ -1,6 +1,7 @@
 package com.paperx.paper;
 
 import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -25,5 +26,10 @@ public class PaperController {
             Authentication authentication
     ) {
         return paperService.upload(kbId, copyrightConfirmed, file, authentication.getName());
+    }
+
+    @GetMapping
+    PaperListResponse list(@PathVariable Long kbId, Authentication authentication) {
+        return paperService.list(kbId, authentication.getName());
     }
 }

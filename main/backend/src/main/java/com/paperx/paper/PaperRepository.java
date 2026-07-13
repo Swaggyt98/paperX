@@ -7,6 +7,7 @@ import org.springframework.stereotype.Repository;
 
 import java.sql.PreparedStatement;
 import java.sql.Statement;
+import java.util.List;
 import java.util.Optional;
 
 @Repository
@@ -73,6 +74,28 @@ public class PaperRepository {
             throw new IllegalStateException("Parse task id was not generated.");
         }
         return key.longValue();
+    }
+
+    public List<PaperResponse> findByKnowledgeBaseId(Long knowledgeBaseId) {
+        return jdbcTemplate.query(
+                """
+                        select id, knowledge_base_id, owner_id, original_filename, content_type, file_size, status, created_at
+                        from papers
+                        where knowledge_base_id = ?
+                        order by id desc
+                        """,
+                (rs, rowNum) -> new PaperResponse(
+                        rs.getLong("id"),
+                        rs.getLong("knowledge_base_id"),
+                        rs.getLong("owner_id"),
+                        rs.getString("original_filename"),
+                        rs.getString("content_type"),
+                        rs.getLong("file_size"),
+                        rs.getString("status"),
+                        rs.getTimestamp("created_at").toInstant()
+                ),
+                knowledgeBaseId
+        );
     }
 
     public void markParseSucceeded(Long taskId) {
