@@ -1,6 +1,6 @@
 spring:
   datasource:
-    url: jdbc:mysql://localhost:3306/paperx?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC
+    url: jdbc:mysql://localhost:3307/paperx?useUnicode=true&characterEncoding=utf8&serverTimezone=UTC
     username: paperx
     password: paperx
   jpa:
@@ -20,5 +20,6 @@ paperx:
     base-url: http://localhost:8000
   minio:
     endpoint: http://localhost:9000
+    access-key: paperx
+    secret-key: paperx123
     bucket: paperx-papers
-

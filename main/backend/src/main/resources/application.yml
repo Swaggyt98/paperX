@@ -7,3 +7,6 @@ spring:
 server:
   port: 8080
 
+paperx:
+  jwt:
+    secret: change-me-to-a-long-local-development-secret

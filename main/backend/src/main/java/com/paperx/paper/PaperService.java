@@ -1,0 +1,82 @@
+package com.paperx.paper;
+
+import com.paperx.user.UserAccount;
+import com.paperx.user.UserAccountRepository;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
+import org.springframework.stereotype.Service;
+import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.util.Locale;
+import java.util.UUID;
+
+@Service
+public class PaperService {
+    static final String PARSE_EXCHANGE = "paperx.paper.parse";
+    static final String PARSE_ROUTING_KEY = "paper.parse.requested";
+    private static final long MAX_FILE_SIZE = 50L * 1024L * 1024L;
+
+    private final UserAccountRepository userAccountRepository;
+    private final PaperRepository paperRepository;
+    private final PaperObjectStorage paperObjectStorage;
+    private final RabbitTemplate rabbitTemplate;
+
+    public PaperService(
+            UserAccountRepository userAccountRepository,
+            PaperRepository paperRepository,
+            PaperObjectStorage paperObjectStorage,
+            RabbitTemplate rabbitTemplate
+    ) {
+        this.userAccountRepository = userAccountRepository;
+        this.paperRepository = paperRepository;
+        this.paperObjectStorage = paperObjectStorage;
+        this.rabbitTemplate = rabbitTemplate;
+    }
+
+    public PaperUploadResponse upload(Long knowledgeBaseId, boolean copyrightConfirmed, MultipartFile file, String username) {
+        if (!copyrightConfirmed) {
+            throw new PaperCopyrightRequiredException();
+        }
+        if (file.getSize() > MAX_FILE_SIZE) {
+            throw new PaperTooLargeException();
+        }
+        if (!isPdf(file)) {
+            throw new PaperTypeInvalidException();
+        }
+
+        UserAccount user = userAccountRepository.findByUsername(username)
+                .orElseThrow(() -> new UsernameNotFoundException(username));
+        Long ownerId = paperRepository.findKnowledgeBaseOwnerId(knowledgeBaseId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Knowledge base not found."));
+        if (!ownerId.equals(user.id())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Knowledge base forbidden.");
+        }
+
+        String filename = file.getOriginalFilename() == null ? "paper.pdf" : file.getOriginalFilename();
+        String objectKey = "knowledge-bases/" + knowledgeBaseId + "/papers/" + UUID.randomUUID() + "/" + filename;
+        paperObjectStorage.store(objectKey, file);
+        Long paperId = paperRepository.createPaper(
+                knowledgeBaseId,
+                user.id(),
+                filename,
+                objectKey,
+                file.getContentType() == null ? "application/pdf" : file.getContentType(),
+                file.getSize()
+        );
+        Long parseTaskId = paperRepository.createParseTask(paperId);
+        rabbitTemplate.convertAndSend(
+                PARSE_EXCHANGE,
+                PARSE_ROUTING_KEY,
+                new PaperParseMessage(paperId, parseTaskId, knowledgeBaseId, objectKey)
+        );
+        return new PaperUploadResponse(paperId, parseTaskId, "PROCESSING");
+    }
+
+    private boolean isPdf(MultipartFile file) {
+        String filename = file.getOriginalFilename() == null ? "" : file.getOriginalFilename().toLowerCase(Locale.ROOT);
+        String contentType = file.getContentType() == null ? "" : file.getContentType().toLowerCase(Locale.ROOT);
+        return filename.endsWith(".pdf") && "application/pdf".equals(contentType);
+    }
+}
