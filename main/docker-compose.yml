@@ -1,0 +1,55 @@
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: paperx-mysql
+    environment:
+      MYSQL_DATABASE: paperx
+      MYSQL_USER: paperx
+      MYSQL_PASSWORD: paperx
+      MYSQL_ROOT_PASSWORD: root
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: paperx-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: paperx
+      RABBITMQ_DEFAULT_PASS: paperx
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+
+  minio:
+    image: minio/minio
+    container_name: paperx-minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: paperx
+      MINIO_ROOT_PASSWORD: paperx123
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+
+  milvus:
+    image: milvusdb/milvus:v2.4.15
+    container_name: paperx-milvus
+    command: ["milvus", "run", "standalone"]
+    environment:
+      ETCD_USE_EMBED: "true"
+      COMMON_STORAGETYPE: local
+    ports:
+      - "19530:19530"
+      - "9091:9091"
+    volumes:
+      - milvus_data:/var/lib/milvus
+
+volumes:
+  mysql_data:
+  minio_data:
+  milvus_data:
+
