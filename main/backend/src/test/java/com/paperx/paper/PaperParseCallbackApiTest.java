@@ -1,0 +1,129 @@
+package com.paperx.paper;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+class PaperParseCallbackApiTest {
+    private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
+
+    @Autowired
+    MockMvc mockMvc;
+
+    @Autowired
+    ObjectMapper objectMapper;
+
+    @Autowired
+    JdbcTemplate jdbcTemplate;
+
+    @BeforeEach
+    void setUp() {
+        jdbcTemplate.update("delete from paper_parse_tasks");
+        jdbcTemplate.update("delete from papers");
+        jdbcTemplate.update("delete from knowledge_bases");
+        jdbcTemplate.update("delete from user_roles");
+        jdbcTemplate.update("delete from login_sessions");
+        jdbcTemplate.update("delete from roles");
+        jdbcTemplate.update("delete from users");
+
+        jdbcTemplate.update(
+                "insert into users (id, username, password_hash, status, paid_enabled, created_at) values (?, ?, ?, ?, ?, current_timestamp)",
+                1001L,
+                "demo",
+                passwordEncoder.encode("password123"),
+                "ENABLED",
+                true
+        );
+        jdbcTemplate.update("insert into roles (id, code, name) values (?, ?, ?)", 2001L, "USER", "User");
+        jdbcTemplate.update("insert into user_roles (user_id, role_id) values (?, ?)", 1001L, 2001L);
+        jdbcTemplate.update(
+                """
+                        insert into knowledge_bases
+                        (id, owner_id, name, research_area, description, tags_json, visibility, domain, created_at, updated_at)
+                        values (?, ?, ?, ?, ?, ?, ?, ?, current_timestamp, current_timestamp)
+                        """,
+                3001L,
+                1001L,
+                "LLM Papers",
+                "NLP",
+                "Owned by demo",
+                "[\"llm\"]",
+                "PRIVATE",
+                "computer-science"
+        );
+        jdbcTemplate.update(
+                """
+                        insert into papers
+                        (id, knowledge_base_id, owner_id, original_filename, object_key, content_type, file_size, status, created_at)
+                        values (?, ?, ?, ?, ?, ?, ?, ?, current_timestamp)
+                        """,
+                4001L,
+                3001L,
+                1001L,
+                "sample.pdf",
+                "knowledge-bases/3001/papers/test/sample.pdf",
+                "application/pdf",
+                100L,
+                "PROCESSING"
+        );
+        jdbcTemplate.update(
+                "insert into paper_parse_tasks (id, paper_id, status, created_at) values (?, ?, ?, current_timestamp)",
+                5001L,
+                4001L,
+                "PENDING"
+        );
+    }
+
+    @Test
+    void parseFailureCallbackMarksPaperAndTaskFailed() throws Exception {
+        mockMvc.perform(post("/api/v1/internal/paper-parse-tasks/{taskId}/callback", 5001L)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "status", "FAILED",
+                                "errorCode", "PARSER_FAILED",
+                                "errorMessage", "fallback parser failed"
+                        ))))
+                .andExpect(status().isOk());
+
+        String paperStatus = jdbcTemplate.queryForObject("select status from papers where id = 4001", String.class);
+        String taskStatus = jdbcTemplate.queryForObject("select status from paper_parse_tasks where id = 5001", String.class);
+        String errorCode = jdbcTemplate.queryForObject("select error_code from paper_parse_tasks where id = 5001", String.class);
+
+        assertThat(paperStatus).isEqualTo("FAILED");
+        assertThat(taskStatus).isEqualTo("FAILED");
+        assertThat(errorCode).isEqualTo("PARSER_FAILED");
+    }
+
+    @Test
+    void parseSuccessCallbackMarksPaperAndTaskParsed() throws Exception {
+        mockMvc.perform(post("/api/v1/internal/paper-parse-tasks/{taskId}/callback", 5001L)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "status", "SUCCEEDED",
+                                "pageCount", 3,
+                                "paragraphCount", 12
+                        ))))
+                .andExpect(status().isOk());
+
+        String paperStatus = jdbcTemplate.queryForObject("select status from papers where id = 4001", String.class);
+        String taskStatus = jdbcTemplate.queryForObject("select status from paper_parse_tasks where id = 5001", String.class);
+
+        assertThat(paperStatus).isEqualTo("PARSED");
+        assertThat(taskStatus).isEqualTo("SUCCEEDED");
+    }
+}

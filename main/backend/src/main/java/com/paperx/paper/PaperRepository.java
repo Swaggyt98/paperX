@@ -74,4 +74,32 @@ public class PaperRepository {
         }
         return key.longValue();
     }
+
+    public void markParseSucceeded(Long taskId) {
+        Long paperId = findPaperIdByTaskId(taskId);
+        jdbcTemplate.update(
+                "update paper_parse_tasks set status = 'SUCCEEDED', error_code = null, error_message = null, finished_at = current_timestamp where id = ?",
+                taskId
+        );
+        jdbcTemplate.update("update papers set status = 'PARSED' where id = ?", paperId);
+    }
+
+    public void markParseFailed(Long taskId, String errorCode, String errorMessage) {
+        Long paperId = findPaperIdByTaskId(taskId);
+        jdbcTemplate.update(
+                "update paper_parse_tasks set status = 'FAILED', error_code = ?, error_message = ?, finished_at = current_timestamp where id = ?",
+                errorCode,
+                errorMessage,
+                taskId
+        );
+        jdbcTemplate.update("update papers set status = 'FAILED' where id = ?", paperId);
+    }
+
+    private Long findPaperIdByTaskId(Long taskId) {
+        return jdbcTemplate.query(
+                "select paper_id from paper_parse_tasks where id = ?",
+                (rs, rowNum) -> rs.getLong("paper_id"),
+                taskId
+        ).stream().findFirst().orElseThrow(() -> new IllegalArgumentException("Parse task not found."));
+    }
 }
