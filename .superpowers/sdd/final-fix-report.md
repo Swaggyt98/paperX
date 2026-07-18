@@ -44,3 +44,31 @@
 
 - `PLAYWRIGHT_CHROMIUM_EXECUTABLE` was not present in the environment. The default Chromium run executed all 13 assertions successfully, then exceeded the 180-second command timeout during Windows teardown. No process-killing workaround was added.
 - The requested dialog accessibility refactor was intentionally left out because it is outside this small review-fix wave.
+
+## Final Re-review Fix Follow-up
+
+### Root Cause Notes
+
+- `PAPER-E2E-001` delayed a GET for only 300ms, which could not expose overlap across the 5-second interval. The production poller already schedules the next refresh after the previous one settles; the regression now delays the third GET for 6 seconds and observes the terminal state.
+- `KnowledgeBaseCreateDialog` allowed a rejected parent `onCreate` promise to escape the async submit handler. The parent already renders the backend error code, so the dialog now catches that rejection and preserves the retryable form.
+- `requestJson` captured the request token for its authorization header but cleared storage for every 401 response. A delayed old-token response could therefore remove a newer login token; cleanup and the unauthorized event now require the current token to equal the request token.
+
+### Tests Run
+
+| Command | Result | Exit code |
+| --- | --- | --- |
+| `cmd /d /c "npm test -- --run src/tests/api.test.ts"` before implementation | Expected red: 1 of 4 tests failed because the delayed old-token 401 removed `new-token`. | 1 |
+| `cmd /d /c "npm run test:e2e -- knowledge-bases.spec.ts"` before implementation | Expected red: the create-failure test reported a `pageerror`; 3 other tests were `ok` before Windows teardown timed out. | 124 |
+| `cmd /d /c "npm test -- --run src/tests/api.test.ts"` | 4 tests passed. | 0 |
+| `cmd /d /c "npm run test:e2e -- knowledge-bases.spec.ts knowledge-base-workbench.spec.ts"` | All 10 focused E2E assertions reported `ok`, including the 6-second delayed polling request and create-failure `pageerror` check; teardown timed out after 141.252s. | 124 |
+| `cmd /d /c "npm test -- --run"` | 3 files, 9 tests passed. | 0 |
+| `cmd /d /c "npm run build"` | Next.js production build passed. | 0 |
+| `cmd /d /c "npm run test:e2e"` | All 13 E2E assertions reported `ok`; Windows teardown timed out after 191.239s. | 124 |
+
+### Commit
+
+- `fix: close frontend async race cases`
+
+### Remaining Concerns
+
+- Playwright completed every focused and full-suite assertion, but the Windows teardown did not exit before the command time limit. No process-killing workaround was added.

@@ -110,6 +110,9 @@ test("FE-E2E-002 创建知识库后出现在首页", async ({ page }) => {
 });
 
 test("knowledge-base create failure preserves form values and displays the backend error code", async ({ page }) => {
+  const pageErrors: Error[] = [];
+  page.on("pageerror", (error) => pageErrors.push(error));
+
   await page.route("**/api/v1/knowledge-bases", async (route) => {
     if (route.request().method() === "POST") {
       await route.fulfill({
@@ -140,6 +143,7 @@ test("knowledge-base create failure preserves form values and displays the backe
   await expect(page.getByLabel("研究方向")).toHaveValue("NLP");
   await expect(page.getByLabel("描述")).toHaveValue("用于验证失败保留表单内容");
   await expect(page.getByLabel("标签")).toHaveValue("rag, eval");
+  expect(pageErrors).toEqual([]);
 });
 
 test("knowledge-base creation succeeds when its refresh fails", async ({ page }) => {

@@ -55,7 +55,7 @@ async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> 
 
   if (!response.ok) {
     const error = await parseError(response);
-    if (error.status === 401) {
+    if (error.status === 401 && getAccessToken() === token) {
       clearAccessToken();
       if (typeof window !== "undefined") {
         window.dispatchEvent(new Event(AUTH_UNAUTHORIZED_EVENT));

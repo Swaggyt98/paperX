@@ -37,6 +37,8 @@ export function KnowledgeBaseCreateDialog({ onCreate }: KnowledgeBaseCreateDialo
       setDomain("computer-science");
       setVisibility("PRIVATE");
       setOpen(false);
+    } catch {
+      // The parent renders the backend error code; leave the form ready for retry.
     } finally {
       setSubmitting(false);
     }

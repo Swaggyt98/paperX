@@ -1,7 +1,28 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { apiClient, ApiClientError } from "@/lib/api";
+import { getAccessToken, setAccessToken, type StorageLike } from "@/lib/auth";
 
 const pdfFile = { name: "paper.pdf", type: "application/pdf" } as File;
+
+function createMemoryStorage(): StorageLike {
+  const values = new Map<string, string>();
+
+  return {
+    getItem(key) {
+      return values.get(key) ?? null;
+    },
+    setItem(key, value) {
+      values.set(key, value);
+    },
+    removeItem(key) {
+      values.delete(key);
+    },
+  };
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe("apiClient.uploadPaper", () => {
   it("rejects a non-PDF before sending the upload", async () => {
@@ -31,5 +52,33 @@ describe("apiClient.uploadPaper", () => {
       status: 400,
       code: "PAPER_TYPE_INVALID",
     });
+  });
+});
+
+describe("apiClient authentication", () => {
+  it("keeps a newer token when an older request later receives a 401", async () => {
+    const storage = createMemoryStorage();
+    const dispatchEvent = vi.fn();
+    let resolveResponse: (response: Response) => void;
+
+    vi.stubGlobal("window", { localStorage: storage, dispatchEvent });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        () =>
+          new Promise<Response>((resolve) => {
+            resolveResponse = resolve;
+          }),
+      ),
+    );
+    setAccessToken("old-token", storage);
+
+    const request = apiClient.listKnowledgeBases();
+    setAccessToken("new-token", storage);
+    resolveResponse!(new Response(JSON.stringify({ code: "AUTH_TOKEN_EXPIRED" }), { status: 401 }));
+
+    await expect(request).rejects.toMatchObject<ApiClientError>({ status: 401, code: "AUTH_TOKEN_EXPIRED" });
+    expect(getAccessToken(storage)).toBe("new-token");
+    expect(dispatchEvent).not.toHaveBeenCalled();
   });
 });

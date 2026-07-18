@@ -35,6 +35,7 @@ test("FE-E2E-003 知识库详情展示论文列表、上传、统计和问答入
 });
 
 test("PAPER-E2E-001 uploads, polls to a terminal status, and does not overlap requests", async ({ page }) => {
+  test.setTimeout(20_000);
   let uploaded = false;
   let getRequests = 0;
   let activeGets = 0;
@@ -55,8 +56,8 @@ test("PAPER-E2E-001 uploads, polls to a terminal status, and does not overlap re
     getRequests += 1;
     activeGets += 1;
     maxConcurrentGets = Math.max(maxConcurrentGets, activeGets);
-    if (uploaded && getRequests >= 3) {
-      await new Promise((resolve) => setTimeout(resolve, 300));
+    if (uploaded && getRequests === 3) {
+      await new Promise((resolve) => setTimeout(resolve, 6_000));
     }
     await route.fulfill({
       status: 200,
@@ -82,9 +83,7 @@ test("PAPER-E2E-001 uploads, polls to a terminal status, and does not overlap re
 
   await expect(page.getByText("new-paper.pdf")).toBeVisible();
   await expect(page.getByText("解析中", { exact: true })).toBeVisible();
-  await expect(page.getByText("已解析", { exact: true })).toBeVisible({ timeout: 10_000 });
-  await page.waitForTimeout(5_500);
-
+  await expect(page.getByText("已解析", { exact: true })).toBeVisible({ timeout: 15_000 });
   expect(getRequests).toBe(3);
   expect(maxConcurrentGets).toBeLessThanOrEqual(1);
 });
