@@ -106,3 +106,36 @@ test("FE-E2E-002 创建知识库后出现在首页", async ({ page }) => {
   await expect(page.getByText("RAG 评测")).toBeVisible();
   await expect(page.getByText("共 1 个知识库")).toBeVisible();
 });
+
+test("FE-E2E-003 创建知识库失败时保留表单内容并显示错误码", async ({ page }) => {
+  await page.route("**/api/v1/knowledge-bases", async (route) => {
+    if (route.request().method() === "POST") {
+      await route.fulfill({
+        status: 409,
+        contentType: "application/json",
+        body: JSON.stringify({ code: "KB_NAME_CONFLICT", message: "知识库名称已存在" }),
+      });
+      return;
+    }
+
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ list: [], total: 0 }),
+    });
+  });
+
+  await page.goto("/knowledge-bases");
+  await page.getByRole("button", { name: "创建知识库" }).click();
+  await page.getByLabel("名称").fill("重复知识库");
+  await page.getByLabel("研究方向").fill("NLP");
+  await page.getByLabel("描述").fill("用于验证失败保留表单内容");
+  await page.getByLabel("标签").fill("rag, eval");
+  await page.getByRole("button", { name: "保存知识库" }).click();
+
+  await expect(page.getByText("创建失败：KB_NAME_CONFLICT")).toBeVisible();
+  await expect(page.getByLabel("名称")).toHaveValue("重复知识库");
+  await expect(page.getByLabel("研究方向")).toHaveValue("NLP");
+  await expect(page.getByLabel("描述")).toHaveValue("用于验证失败保留表单内容");
+  await expect(page.getByLabel("标签")).toHaveValue("rag, eval");
+});

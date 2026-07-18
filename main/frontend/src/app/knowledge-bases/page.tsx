@@ -15,9 +15,11 @@ export default function KnowledgeBasesPage() {
   const [items, setItems] = useState<KnowledgeBase[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorCode, setErrorCode] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   async function loadKnowledgeBases() {
     setErrorCode(null);
+    setErrorMessage(null);
     const response = await apiClient.listKnowledgeBases();
     setItems(response.list);
   }
@@ -29,18 +31,21 @@ export default function KnowledgeBasesPage() {
     }
 
     loadKnowledgeBases()
-      .catch((error) => setErrorCode(error instanceof ApiClientError ? error.code : "KB_LOAD_FAILED"))
+      .catch((error) => {
+        setErrorCode(error instanceof ApiClientError ? error.code : "KB_LOAD_FAILED");
+        setErrorMessage("加载失败");
+      })
       .finally(() => setLoading(false));
   }, [router]);
 
   async function handleCreate(request: CreateKnowledgeBaseRequest) {
-    setErrorCode(null);
-
     try {
       await apiClient.createKnowledgeBase(request);
       await loadKnowledgeBases();
     } catch (error) {
       setErrorCode(error instanceof ApiClientError ? error.code : "KB_CREATE_FAILED");
+      setErrorMessage("创建失败");
+      throw error;
     }
   }
 
@@ -51,7 +56,7 @@ export default function KnowledgeBasesPage() {
         <KnowledgeBaseCreateDialog onCreate={handleCreate} />
       </section>
       {loading ? <p>正在加载研究库</p> : null}
-      {errorCode ? <p className="error-text">加载失败：{errorCode}</p> : null}
+      {errorCode && errorMessage ? <p className="error-text">{errorMessage}：{errorCode}</p> : null}
       {!loading && !errorCode ? <KnowledgeBaseList items={items} /> : null}
     </AppShell>
   );
