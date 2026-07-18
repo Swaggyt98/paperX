@@ -41,7 +41,6 @@ export default function KnowledgeBasesPage() {
       await loadKnowledgeBases();
     } catch (error) {
       setErrorCode(error instanceof ApiClientError ? error.code : "KB_CREATE_FAILED");
-      throw error;
     }
   }
 
