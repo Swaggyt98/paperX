@@ -107,7 +107,7 @@ test("FE-E2E-002 创建知识库后出现在首页", async ({ page }) => {
   await expect(page.getByText("共 1 个知识库")).toBeVisible();
 });
 
-test("FE-E2E-003 创建知识库失败时保留表单内容并显示错误码", async ({ page }) => {
+test("FE-E2E-004 创建知识库失败时保留表单内容并显示错误码", async ({ page }) => {
   await page.route("**/api/v1/knowledge-bases", async (route) => {
     if (route.request().method() === "POST") {
       await route.fulfill({
