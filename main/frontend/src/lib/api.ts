@@ -1,4 +1,4 @@
-import { getAccessToken } from "@/lib/auth";
+import { AUTH_UNAUTHORIZED_EVENT, clearAccessToken, getAccessToken } from "@/lib/auth";
 import { validatePdfFile } from "@/lib/upload-validation";
 import type {
   CreateKnowledgeBaseRequest,
@@ -54,7 +54,14 @@ async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> 
   });
 
   if (!response.ok) {
-    throw await parseError(response);
+    const error = await parseError(response);
+    if (error.status === 401) {
+      clearAccessToken();
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event(AUTH_UNAUTHORIZED_EVENT));
+      }
+    }
+    throw error;
   }
 
   return (await response.json()) as T;

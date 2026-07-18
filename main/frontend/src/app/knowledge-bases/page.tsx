@@ -17,11 +17,17 @@ export default function KnowledgeBasesPage() {
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  async function loadKnowledgeBases() {
+  async function loadKnowledgeBases(errorMessage = "加载失败") {
     setErrorCode(null);
     setErrorMessage(null);
-    const response = await apiClient.listKnowledgeBases();
-    setItems(response.list);
+    try {
+      const response = await apiClient.listKnowledgeBases();
+      setItems(response.list);
+    } catch (error) {
+      setErrorCode(error instanceof ApiClientError ? error.code : "KB_LOAD_FAILED");
+      setErrorMessage(errorMessage);
+      throw error;
+    }
   }
 
   useEffect(() => {
@@ -31,21 +37,23 @@ export default function KnowledgeBasesPage() {
     }
 
     loadKnowledgeBases()
-      .catch((error) => {
-        setErrorCode(error instanceof ApiClientError ? error.code : "KB_LOAD_FAILED");
-        setErrorMessage("加载失败");
-      })
+      .catch(() => undefined)
       .finally(() => setLoading(false));
   }, [router]);
 
   async function handleCreate(request: CreateKnowledgeBaseRequest) {
     try {
       await apiClient.createKnowledgeBase(request);
-      await loadKnowledgeBases();
     } catch (error) {
       setErrorCode(error instanceof ApiClientError ? error.code : "KB_CREATE_FAILED");
       setErrorMessage("创建失败");
       throw error;
+    }
+
+    try {
+      await loadKnowledgeBases("刷新失败");
+    } catch {
+      // The mutation succeeded; the page keeps the separate refresh error visible.
     }
   }
 

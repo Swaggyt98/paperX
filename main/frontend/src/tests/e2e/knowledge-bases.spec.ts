@@ -8,6 +8,7 @@ test.beforeEach(async ({ page }) => {
 
 test("FE-E2E-001 只展示当前用户自己的知识库", async ({ page }) => {
   await page.route("**/api/v1/knowledge-bases", async (route) => {
+    expect(route.request().headers()["authorization"]).toBe("Bearer token-123");
     await route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -51,6 +52,7 @@ test("FE-E2E-002 创建知识库后出现在首页", async ({ page }) => {
   let created = false;
 
   await page.route("**/api/v1/knowledge-bases", async (route) => {
+    expect(route.request().headers()["authorization"]).toBe("Bearer token-123");
     if (route.request().method() === "POST") {
       created = true;
       await route.fulfill({
@@ -107,7 +109,7 @@ test("FE-E2E-002 创建知识库后出现在首页", async ({ page }) => {
   await expect(page.getByText("共 1 个知识库")).toBeVisible();
 });
 
-test("FE-E2E-004 创建知识库失败时保留表单内容并显示错误码", async ({ page }) => {
+test("knowledge-base create failure preserves form values and displays the backend error code", async ({ page }) => {
   await page.route("**/api/v1/knowledge-bases", async (route) => {
     if (route.request().method() === "POST") {
       await route.fulfill({
@@ -138,4 +140,37 @@ test("FE-E2E-004 创建知识库失败时保留表单内容并显示错误码", 
   await expect(page.getByLabel("研究方向")).toHaveValue("NLP");
   await expect(page.getByLabel("描述")).toHaveValue("用于验证失败保留表单内容");
   await expect(page.getByLabel("标签")).toHaveValue("rag, eval");
+});
+
+test("knowledge-base creation succeeds when its refresh fails", async ({ page }) => {
+  let getRequests = 0;
+
+  await page.route("**/api/v1/knowledge-bases", async (route) => {
+    expect(route.request().headers()["authorization"]).toBe("Bearer token-123");
+    if (route.request().method() === "POST") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ knowledgeBase: { id: 3003 } }),
+      });
+      return;
+    }
+
+    getRequests += 1;
+    await route.fulfill(
+      getRequests === 1
+        ? { status: 200, contentType: "application/json", body: JSON.stringify({ list: [], total: 0 }) }
+        : { status: 503, contentType: "application/json", body: JSON.stringify({ code: "KB_REFRESH_UNAVAILABLE" }) },
+    );
+  });
+
+  await page.goto("/knowledge-bases");
+  await page.getByRole("button", { name: "创建知识库" }).click();
+  await page.getByLabel("名称").fill("刷新失败仍已创建");
+  await page.getByLabel("研究方向").fill("NLP");
+  await page.getByLabel("描述").fill("创建请求已成功");
+  await page.getByRole("button", { name: "保存知识库" }).click();
+
+  await expect(page.getByText("KB_REFRESH_UNAVAILABLE")).toBeVisible();
+  await expect(page.locator("form")).toHaveCount(0);
 });

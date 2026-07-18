@@ -21,4 +21,15 @@ describe("apiClient.uploadPaper", () => {
       message: "请先确认版权声明",
     });
   });
+
+  it("rejects files with conflicting PDF names and MIME types before sending the upload", async () => {
+    await expect(apiClient.uploadPaper("kb-1", { name: "payload.exe", type: "application/pdf" } as File, true)).rejects.toMatchObject<ApiClientError>({
+      status: 400,
+      code: "PAPER_TYPE_INVALID",
+    });
+    await expect(apiClient.uploadPaper("kb-1", { name: "notes.pdf", type: "text/plain" } as File, true)).rejects.toMatchObject<ApiClientError>({
+      status: 400,
+      code: "PAPER_TYPE_INVALID",
+    });
+  });
 });

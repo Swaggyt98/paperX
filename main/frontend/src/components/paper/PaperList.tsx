@@ -14,6 +14,7 @@ export function PaperList({ papers }: { papers: Paper[] }) {
           <th>论文</th>
           <th>状态</th>
           <th>大小</th>
+          <th>上传时间</th>
         </tr>
       </thead>
       <tbody>
@@ -26,7 +27,8 @@ export function PaperList({ papers }: { papers: Paper[] }) {
             <td>
               <PaperStatusBadge status={paper.status} />
             </td>
-            <td>{paper.fileSize ? `${paper.fileSize} B` : "未知"}</td>
+            <td>{paper.fileSize != null ? `${paper.fileSize} B` : "未知"}</td>
+            <td>{paper.createdAt ?? "未知"}</td>
           </tr>
         ))}
       </tbody>

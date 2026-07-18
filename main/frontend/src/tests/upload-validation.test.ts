@@ -14,4 +14,9 @@ describe("FE-UNIT-002 upload validation", () => {
   it("rejects non-PDF files", () => {
     expect(validatePdfFile({ name: "paper.docx", type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" })).toBe("只能上传 PDF 文件");
   });
+
+  it("rejects conflicting PDF names and MIME types", () => {
+    expect(validatePdfFile({ name: "payload.exe", type: "application/pdf" })).toBe("只能上传 PDF 文件");
+    expect(validatePdfFile({ name: "notes.pdf", type: "text/plain" })).toBe("只能上传 PDF 文件");
+  });
 });

@@ -1,5 +1,30 @@
 import { expect, test } from "@playwright/test";
 
+test("AppShell routes redirect to login without an access token", async ({ page }) => {
+  for (const route of ["/knowledge-bases", "/knowledge-bases/3001", "/papers", "/papers/4001", "/admin"]) {
+    await page.goto(route);
+    await expect(page).toHaveURL(/\/login$/);
+  }
+});
+
+test("an API 401 clears the access token and redirects to login", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.localStorage.setItem("paperx.accessToken", "token-123");
+  });
+  await page.route("**/api/v1/knowledge-bases", async (route) => {
+    await route.fulfill({
+      status: 401,
+      contentType: "application/json",
+      body: JSON.stringify({ code: "AUTH_TOKEN_EXPIRED", message: "expired" }),
+    });
+  });
+
+  await page.goto("/knowledge-bases");
+
+  await expect(page).toHaveURL(/\/login$/);
+  await expect.poll(() => page.evaluate(() => window.localStorage.getItem("paperx.accessToken"))).toBeNull();
+});
+
 test("AUTH-E2E-001 登录后进入我的研究库", async ({ page }) => {
   await page.route("**/api/v1/auth/login", async (route) => {
     await route.fulfill({
@@ -19,6 +44,7 @@ test("AUTH-E2E-001 登录后进入我的研究库", async ({ page }) => {
   });
 
   await page.route("**/api/v1/knowledge-bases", async (route) => {
+    expect(route.request().headers()["authorization"]).toBe("Bearer token-123");
     await route.fulfill({
       status: 200,
       contentType: "application/json",

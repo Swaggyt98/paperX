@@ -1,5 +1,9 @@
-import type { ReactNode } from "react";
+"use client";
+
+import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { AUTH_UNAUTHORIZED_EVENT, hasAccessToken } from "@/lib/auth";
 
 type AppShellProps = {
   title: string;
@@ -8,6 +12,29 @@ type AppShellProps = {
 };
 
 export function AppShell({ title, eyebrow, children }: AppShellProps) {
+  const router = useRouter();
+  const [authorized, setAuthorized] = useState(false);
+
+  useEffect(() => {
+    function redirectToLogin() {
+      setAuthorized(false);
+      router.replace("/login");
+    }
+
+    if (!hasAccessToken()) {
+      redirectToLogin();
+    } else {
+      setAuthorized(true);
+    }
+
+    window.addEventListener(AUTH_UNAUTHORIZED_EVENT, redirectToLogin);
+    return () => window.removeEventListener(AUTH_UNAUTHORIZED_EVENT, redirectToLogin);
+  }, [router]);
+
+  if (!authorized) {
+    return null;
+  }
+
   return (
     <div className="app-shell">
       <aside className="side-nav" aria-label="主导航">

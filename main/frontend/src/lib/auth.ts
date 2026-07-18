@@ -1,4 +1,5 @@
 const ACCESS_TOKEN_KEY = "paperx.accessToken";
+export const AUTH_UNAUTHORIZED_EVENT = "paperx:unauthorized";
 
 export type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 

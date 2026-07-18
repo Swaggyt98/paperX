@@ -8,12 +8,13 @@ test.beforeEach(async ({ page }) => {
 
 test("FE-E2E-003 知识库详情展示论文列表、上传、统计和问答入口", async ({ page }) => {
   await page.route("**/api/v1/knowledge-bases/3001/papers", async (route) => {
+    expect(route.request().headers()["authorization"]).toBe("Bearer token-123");
     await route.fulfill({
       status: 200,
       contentType: "application/json",
       body: JSON.stringify({
         list: [
-          { id: 4001, originalFilename: "attention.pdf", status: "PARSED", fileSize: 128, createdAt: "2026-07-18T06:00:00Z" },
+          { id: 4001, originalFilename: "attention.pdf", status: "PARSED", fileSize: 0, createdAt: "2026-07-18T06:00:00Z" },
           { id: 4002, originalFilename: "rag.pdf", status: "PROCESSING", fileSize: 256, createdAt: "2026-07-18T06:10:00Z" },
         ],
         total: 2,
@@ -26,15 +27,21 @@ test("FE-E2E-003 知识库详情展示论文列表、上传、统计和问答入
   await expect(page.getByRole("heading", { name: "知识库工作台" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "上传 PDF" })).toBeVisible();
   await expect(page.getByText("attention.pdf")).toBeVisible();
+  await expect(page.getByText("0 B")).toBeVisible();
+  await expect(page.getByText("2026-07-18T06:00:00Z")).toBeVisible();
   await expect(page.getByText("已解析")).toBeVisible();
   await expect(page.getByText("解析中", { exact: true })).toBeVisible();
   await expect(page.getByText("询问这个知识库")).toBeVisible();
 });
 
-test("PAPER-E2E-001 上传 PDF 后展示解析中状态", async ({ page }) => {
+test("PAPER-E2E-001 uploads, polls to a terminal status, and does not overlap requests", async ({ page }) => {
   let uploaded = false;
+  let getRequests = 0;
+  let activeGets = 0;
+  let maxConcurrentGets = 0;
 
   await page.route("**/api/v1/knowledge-bases/3001/papers", async (route) => {
+    expect(route.request().headers()["authorization"]).toBe("Bearer token-123");
     if (route.request().method() === "POST") {
       uploaded = true;
       await route.fulfill({
@@ -45,14 +52,23 @@ test("PAPER-E2E-001 上传 PDF 后展示解析中状态", async ({ page }) => {
       return;
     }
 
+    getRequests += 1;
+    activeGets += 1;
+    maxConcurrentGets = Math.max(maxConcurrentGets, activeGets);
+    if (uploaded && getRequests >= 3) {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+    }
     await route.fulfill({
       status: 200,
       contentType: "application/json",
       body: JSON.stringify({
-        list: uploaded ? [{ id: 4003, originalFilename: "new-paper.pdf", status: "PROCESSING", fileSize: 12 }] : [],
+        list: uploaded
+          ? [{ id: 4003, originalFilename: "new-paper.pdf", status: getRequests >= 3 ? "PARSED" : "PROCESSING", fileSize: 12 }]
+          : [],
         total: uploaded ? 1 : 0,
       }),
     });
+    activeGets -= 1;
   });
 
   await page.goto("/knowledge-bases/3001");
@@ -66,6 +82,11 @@ test("PAPER-E2E-001 上传 PDF 后展示解析中状态", async ({ page }) => {
 
   await expect(page.getByText("new-paper.pdf")).toBeVisible();
   await expect(page.getByText("解析中", { exact: true })).toBeVisible();
+  await expect(page.getByText("已解析", { exact: true })).toBeVisible({ timeout: 10_000 });
+  await page.waitForTimeout(5_500);
+
+  expect(getRequests).toBe(3);
+  expect(maxConcurrentGets).toBeLessThanOrEqual(1);
 });
 
 test("PAPER-E2E-003 blocks a non-PDF file before POST", async ({ page }) => {
@@ -135,4 +156,38 @@ test("PAPER-E2E-005 preserves upload retry state and backend error code", async 
   await expect(page.getByText("PAPER_TOO_LARGE")).toBeVisible();
   await expect(fileInput).toHaveValue(/retry\.pdf$/);
   await expect(copyrightCheckbox).toBeChecked();
+});
+
+test("paper upload succeeds when its refresh fails and clears the native file input", async ({ page }) => {
+  let getRequests = 0;
+
+  await page.route("**/api/v1/knowledge-bases/3001/papers", async (route) => {
+    expect(route.request().headers()["authorization"]).toBe("Bearer token-123");
+    if (route.request().method() === "POST") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ paperId: 4003, parseTaskId: 5003, status: "PROCESSING" }),
+      });
+      return;
+    }
+
+    getRequests += 1;
+    await route.fulfill(
+      getRequests === 1
+        ? { status: 200, contentType: "application/json", body: JSON.stringify({ list: [], total: 0 }) }
+        : { status: 503, contentType: "application/json", body: JSON.stringify({ code: "PAPER_REFRESH_UNAVAILABLE" }) },
+    );
+  });
+
+  await page.goto("/knowledge-bases/3001");
+  const fileInput = page.locator('input[type="file"]');
+  const copyrightCheckbox = page.locator('input[type="checkbox"]');
+  await fileInput.setInputFiles({ name: "uploaded.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7") });
+  await copyrightCheckbox.check();
+  await page.getByRole("button", { name: "上传 PDF" }).click();
+
+  await expect(page.getByText("PAPER_REFRESH_UNAVAILABLE")).toBeVisible();
+  await expect(fileInput).toHaveValue("");
+  await expect(copyrightCheckbox).not.toBeChecked();
 });

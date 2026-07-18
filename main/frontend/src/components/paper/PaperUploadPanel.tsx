@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useRef, useState } from "react";
 import { validatePdfFile } from "@/lib/upload-validation";
 
 type PaperUploadPanelProps = {
@@ -8,6 +8,7 @@ type PaperUploadPanelProps = {
 };
 
 export function PaperUploadPanel({ onUpload }: PaperUploadPanelProps) {
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [copyrightConfirmed, setCopyrightConfirmed] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -43,6 +44,9 @@ export function PaperUploadPanel({ onUpload }: PaperUploadPanelProps) {
       await onUpload(file, copyrightConfirmed);
       setFile(null);
       setCopyrightConfirmed(false);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
     } catch {
       // The page displays the stable backend error code while the panel keeps retry state.
     } finally {
@@ -56,6 +60,7 @@ export function PaperUploadPanel({ onUpload }: PaperUploadPanelProps) {
       <label>
         选择 PDF
         <input
+          ref={fileInputRef}
           className="input"
           type="file"
           accept="application/pdf,.pdf"

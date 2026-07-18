@@ -16,7 +16,8 @@ export default function KnowledgeBaseWorkbenchPage() {
   const kbId = params.id as Id;
   const [papers, setPapers] = useState<Paper[]>([]);
   const [loading, setLoading] = useState(true);
-  const [errorCode, setErrorCode] = useState<string | null>(null);
+  const [loadErrorCode, setLoadErrorCode] = useState<string | null>(null);
+  const [uploadErrorCode, setUploadErrorCode] = useState<string | null>(null);
   const refreshId = useRef(0);
 
   const processingCount = useMemo(() => papers.filter((paper) => paper.status === "PROCESSING").length, [papers]);
@@ -28,11 +29,11 @@ export default function KnowledgeBaseWorkbenchPage() {
       const response = await apiClient.listPapers(kbId);
       if (requestId === refreshId.current) {
         setPapers(response.list);
-        setErrorCode(null);
+        setLoadErrorCode(null);
       }
     } catch (error) {
       if (requestId === refreshId.current) {
-        setErrorCode(error instanceof ApiClientError ? error.code : "PAPER_LOAD_FAILED");
+        setLoadErrorCode(error instanceof ApiClientError ? error.code : "PAPER_LOAD_FAILED");
       }
       throw error;
     }
@@ -80,13 +81,18 @@ export default function KnowledgeBaseWorkbenchPage() {
   }, [loadPapers, processingCount]);
 
   async function handleUpload(file: File, copyrightConfirmed: boolean) {
-    setErrorCode(null);
+    setUploadErrorCode(null);
     try {
       await apiClient.uploadPaper(kbId, file, copyrightConfirmed);
-      await loadPapers();
     } catch (error) {
-      setErrorCode(error instanceof ApiClientError ? error.code : "PAPER_UPLOAD_FAILED");
+      setUploadErrorCode(error instanceof ApiClientError ? error.code : "PAPER_UPLOAD_FAILED");
       throw error;
+    }
+
+    try {
+      await loadPapers();
+    } catch {
+      // The upload already succeeded, so the panel should reset instead of offering a retry.
     }
   }
 
@@ -97,7 +103,8 @@ export default function KnowledgeBaseWorkbenchPage() {
           共 {papers.length} 篇论文 · {processingCount} 篇解析中
         </p>
       </section>
-      {errorCode ? <p className="error-text">操作失败：{errorCode}</p> : null}
+      {uploadErrorCode ? <p className="error-text">上传失败：{uploadErrorCode}</p> : null}
+      {loadErrorCode ? <p className="error-text">加载或刷新失败：{loadErrorCode}</p> : null}
       <div className="grid-two">
         <section>
           <PaperUploadPanel onUpload={handleUpload} />
