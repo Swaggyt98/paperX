@@ -1,0 +1,95 @@
+import { getAccessToken } from "@/lib/auth";
+import type {
+  CreateKnowledgeBaseRequest,
+  KnowledgeBaseCreateResponse,
+  KnowledgeBaseListResponse,
+  LoginRequest,
+  LoginResponse,
+  PaperListResponse,
+  PaperUploadResponse,
+  Id,
+} from "@/types";
+
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "/api/v1";
+
+export class ApiClientError extends Error {
+  readonly status: number;
+  readonly code: string;
+
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.name = "ApiClientError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+async function parseError(response: Response): Promise<ApiClientError> {
+  try {
+    const body = (await response.json()) as { code?: string; message?: string };
+    const code = body.code ?? `HTTP_${response.status}`;
+    return new ApiClientError(response.status, code, body.message ?? code);
+  } catch {
+    const code = `HTTP_${response.status}`;
+    return new ApiClientError(response.status, code, code);
+  }
+}
+
+async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const token = getAccessToken();
+  const headers = new Headers(init.headers);
+
+  if (!(init.body instanceof FormData)) {
+    headers.set("Content-Type", "application/json");
+  }
+
+  if (token) {
+    headers.set("Authorization", `Bearer ${token}`);
+  }
+
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    ...init,
+    headers,
+  });
+
+  if (!response.ok) {
+    throw await parseError(response);
+  }
+
+  return (await response.json()) as T;
+}
+
+export const apiClient = {
+  login(request: LoginRequest): Promise<LoginResponse> {
+    return requestJson<LoginResponse>("/auth/login", {
+      method: "POST",
+      body: JSON.stringify(request),
+    });
+  },
+
+  listKnowledgeBases(): Promise<KnowledgeBaseListResponse> {
+    return requestJson<KnowledgeBaseListResponse>("/knowledge-bases");
+  },
+
+  createKnowledgeBase(request: CreateKnowledgeBaseRequest): Promise<KnowledgeBaseCreateResponse> {
+    return requestJson<KnowledgeBaseCreateResponse>("/knowledge-bases", {
+      method: "POST",
+      body: JSON.stringify(request),
+    });
+  },
+
+  listPapers(kbId: Id): Promise<PaperListResponse> {
+    return requestJson<PaperListResponse>(`/knowledge-bases/${kbId}/papers`);
+  },
+
+  uploadPaper(kbId: Id, file: File, copyrightConfirmed: boolean): Promise<PaperUploadResponse> {
+    const form = new FormData();
+    form.set("file", file);
+    form.set("copyrightConfirmed", String(copyrightConfirmed));
+
+    return requestJson<PaperUploadResponse>(`/knowledge-bases/${kbId}/papers`, {
+      method: "POST",
+      body: form,
+    });
+  },
+};
