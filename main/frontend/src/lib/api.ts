@@ -1,4 +1,5 @@
 import { getAccessToken } from "@/lib/auth";
+import { validatePdfFile } from "@/lib/upload-validation";
 import type {
   CreateKnowledgeBaseRequest,
   KnowledgeBaseCreateResponse,
@@ -82,7 +83,16 @@ export const apiClient = {
     return requestJson<PaperListResponse>(`/knowledge-bases/${kbId}/papers`);
   },
 
-  uploadPaper(kbId: Id, file: File, copyrightConfirmed: boolean): Promise<PaperUploadResponse> {
+  async uploadPaper(kbId: Id, file: File, copyrightConfirmed: boolean): Promise<PaperUploadResponse> {
+    const validationError = validatePdfFile(file);
+    if (validationError) {
+      throw new ApiClientError(400, "PAPER_TYPE_INVALID", validationError);
+    }
+
+    if (!copyrightConfirmed) {
+      throw new ApiClientError(400, "PAPER_COPYRIGHT_REQUIRED", "请先确认版权声明");
+    }
+
     const form = new FormData();
     form.set("file", file);
     form.set("copyrightConfirmed", String(copyrightConfirmed));

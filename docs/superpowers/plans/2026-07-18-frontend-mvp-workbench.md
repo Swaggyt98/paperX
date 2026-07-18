@@ -72,8 +72,11 @@
 - Create: `main/frontend/src/app/globals.css`
 - Create: `main/frontend/src/lib/auth.ts`
 - Create: `main/frontend/src/lib/api.ts`
+- Create: `main/frontend/src/lib/upload-validation.ts`
 - Create: `main/frontend/src/components/app/AppShell.tsx`
 - Test: `main/frontend/src/tests/auth.test.ts`
+- Test: `main/frontend/src/tests/api.test.ts`
+- Test: `main/frontend/src/tests/upload-validation.test.ts`
 
 **Interfaces:**
 - Produces: `getAccessToken(storage?: StorageLike): string | null`
@@ -85,6 +88,7 @@
 - Produces: `apiClient.createKnowledgeBase(request: CreateKnowledgeBaseRequest): Promise<KnowledgeBaseCreateResponse>`
 - Produces: `apiClient.listPapers(kbId: Id): Promise<PaperListResponse>`
 - Produces: `apiClient.uploadPaper(kbId: Id, file: File, copyrightConfirmed: boolean): Promise<PaperUploadResponse>`
+- Produces: `validatePdfFile(file: Pick<File, "name" | "type">): string | null`
 
 - [ ] **Step 1: Write the failing auth storage test**
 
@@ -1405,20 +1409,20 @@ git commit -m "feat: add knowledge base workspace list"
 
 ### Task 4: 知识库详情工作台、上传校验、论文列表和解析状态
 
+> `validatePdfFile` 及其单元测试已移至 Task 1；本任务仅消费该共享 helper。以下遗留的上传校验创建/测试步骤由 Task 1 取代，不应重复执行。
+
 **Files:**
-- Create: `main/frontend/src/lib/upload-validation.ts`
 - Create: `main/frontend/src/components/paper/PaperStatusBadge.tsx`
 - Create: `main/frontend/src/components/paper/PaperList.tsx`
 - Create: `main/frontend/src/components/paper/PaperUploadPanel.tsx`
 - Create: `main/frontend/src/components/qa/AskEntryPanel.tsx`
 - Create: `main/frontend/src/app/knowledge-bases/[id]/page.tsx`
-- Test: `main/frontend/src/tests/upload-validation.test.ts`
 - Test: `main/frontend/src/tests/e2e/knowledge-base-workbench.spec.ts`
 
 **Interfaces:**
 - Consumes: `apiClient.listPapers(kbId: Id): Promise<PaperListResponse>`
 - Consumes: `apiClient.uploadPaper(kbId: Id, file: File, copyrightConfirmed: boolean): Promise<PaperUploadResponse>`
-- Produces: `validatePdfFile(file: Pick<File, "name" | "type">): string | null`
+- Consumes: `validatePdfFile(file: Pick<File, "name" | "type">): string | null` from Task 1
 - Produces: `PaperUploadPanel`
 - Produces: `PaperList`
 - Produces: `/knowledge-bases/[id]`
