@@ -1,26 +1,26 @@
-# PaperX Frontend MVP Workbench Design
+# PaperX 前端 MVP 研究工作台设计
 
-Date: 2026-07-18
+日期：2026-07-18
 
-## Context
+## 背景
 
-PaperX is a research assistant MVP for organizing papers into knowledge bases, parsing PDFs, and later asking evidence-bound questions over those papers. The frontend stack is fixed by the project TDD as Next.js, React, and TypeScript under `main/frontend`.
+PaperX 是一个科研助手 MVP，用于把论文组织到知识库中，解析 PDF，并在后续基于论文证据进行问答。根据项目 TDD，前端技术栈固定为 Next.js、React 和 TypeScript，代码必须放在 `main/frontend` 下。
 
-The first frontend design scope is the MVP main path:
+第一版前端设计聚焦 MVP 主链路：
 
-1. Log in.
-2. View personal knowledge bases.
-3. Create a knowledge base.
-4. Open a knowledge base workbench.
-5. Upload a PDF with copyright confirmation.
-6. See upload and parse status.
-7. Enter the future QA flow from the knowledge base context.
+1. 登录。
+2. 查看个人知识库。
+3. 创建知识库。
+4. 进入单个知识库工作台。
+5. 勾选版权确认后上传 PDF。
+6. 查看上传与解析状态。
+7. 从知识库上下文进入未来问答流程。
 
-This design intentionally does not make the first screen a marketing landing page. The product starts as a research workbench.
+本设计不把首屏做成营销首页。产品进入点就是研究工作台。
 
-## Current Implementation State
+## 当前实现状态
 
-The frontend currently contains minimal pages only:
+前端目前只有最小页面：
 
 - `/login`
 - `/dashboard`
@@ -28,7 +28,7 @@ The frontend currently contains minimal pages only:
 - `/papers`
 - `/admin`
 
-The backend currently supports the first part of the MVP path:
+后端目前已支持 MVP 主链路的前半段：
 
 - `POST /api/v1/auth/login`
 - `GET /api/v1/knowledge-bases`
@@ -37,82 +37,82 @@ The backend currently supports the first part of the MVP path:
 - `POST /api/v1/knowledge-bases/{kbId}/papers`
 - `POST /api/v1/internal/paper-parse-tasks/{taskId}/callback`
 
-QA, citations, graph, and admin are not ready as full frontend targets yet, so the first frontend pass must provide stable entry points without pretending those flows are complete.
+QA、引用、图谱和后台管理还没有形成完整前端目标，所以第一版前端只提供稳定入口，不假装这些流程已经完成。
 
-## Chosen Approach
+## 选定方案
 
-Use a "research project workbench" model.
+采用“研究项目工作台”模型。
 
-The knowledge base is the primary product object. Each knowledge base represents a research project or focused literature set. The first screen after login is "My Research Libraries", not a generic dashboard. From there, users create or select a knowledge base and then work inside its detail page.
+知识库是产品的核心对象。每个知识库代表一个研究项目或一个聚焦的文献集合。登录后的第一屏是“我的研究库”，不是泛泛的 Dashboard。用户在这里创建或选择知识库，然后进入该知识库的详情工作台。
 
-This approach fits the TDD and backend state better than paper-first or chat-first designs:
+这个方案比“论文优先”或“问答优先”更适合当前 TDD 和后端状态：
 
-- It supports `FE-E2E-001`, `FE-E2E-002`, `FE-E2E-003`, and `PAPER-E2E-001` directly.
-- It keeps QA, citation, and graph entry points attached to a clear knowledge base context.
-- It can be implemented incrementally with the existing backend APIs.
+- 直接支撑 `FE-E2E-001`、`FE-E2E-002`、`FE-E2E-003` 和 `PAPER-E2E-001`。
+- QA、引用和图谱入口都能自然挂在明确的知识库上下文下。
+- 可以基于现有后端 API 增量实现。
 
-## Visual Direction
+## 视觉方向
 
-PaperX should feel like a quiet, reliable research tool. It should be dense enough for repeated daily use, but not visually heavy.
+PaperX 应该像一个安静、可靠的科研工具。界面需要足够紧凑，适合每天重复使用，但不能显得压迫。
 
-Token direction:
+设计 token 方向：
 
-- Background: `#F7F6F2`, a near-paper surface.
-- Primary text: `#1F2933`, a soft ink color.
-- Primary action: `#1F6F5B`, a restrained annotation green.
-- Processing state: `#B7791F`.
-- Success state: `#2F855A`.
-- Failure state: `#C53030`.
-- Divider and border: `#D8D4C8`.
+- 背景：`#F7F6F2`，接近纸张的底色。
+- 主文字：`#1F2933`，柔和墨色。
+- 主操作：`#1F6F5B`，克制的批注绿。
+- 解析中状态：`#B7791F`。
+- 成功状态：`#2F855A`。
+- 失败状态：`#C53030`。
+- 分割线和边框：`#D8D4C8`。
 
-Layout direction:
+布局方向：
 
-- App shell with left navigation, top context bar, and a main work area.
-- No marketing hero on authenticated pages.
-- Cards are used only for repeated knowledge base or paper items, not as nested page sections.
-- Dense tables/lists are preferred over large decorative panels.
-- UI copy uses direct product language: "Create knowledge base", "Upload PDF", "Parsing", "Parsed", "Failed".
+- 使用左侧导航、顶部上下文栏和主工作区组成应用壳。
+- 已登录页面不做营销式 hero。
+- 卡片只用于知识库、论文等重复条目，不把页面区域做成层层嵌套的卡片。
+- 优先使用紧凑表格或列表，而不是大块装饰性面板。
+- UI 文案使用直接的产品语言，例如“创建知识库”“上传 PDF”“解析中”“已解析”“解析失败”。
 
-The main aesthetic risk is the paper-and-annotation visual language: a warm paper base with compact ink-heavy content and green annotation actions. This gives PaperX a research-specific identity without drifting into generic AI dashboard styling.
+主要视觉尝试是“纸张与批注”的研究语境：温和纸色底、紧凑墨色内容、绿色批注式操作。这样能让 PaperX 有科研工具身份，而不是落入通用 AI Dashboard 风格。
 
-## Routes
+## 路由
 
 ### `/login`
 
-Purpose: authenticate and enter the MVP path.
+目的：完成认证并进入 MVP 主链路。
 
-Behavior:
+行为：
 
-- Show username and password fields.
-- Submit to `POST /api/v1/auth/login`.
-- Store `accessToken` for API calls.
-- On success, navigate to `/knowledge-bases`.
-- On `AUTH_INVALID_CREDENTIALS`, show a precise login error.
+- 展示用户名和密码字段。
+- 提交到 `POST /api/v1/auth/login`。
+- 保存 `accessToken` 供后续 API 调用。
+- 登录成功后跳转到 `/knowledge-bases`。
+- 遇到 `AUTH_INVALID_CREDENTIALS` 时展示明确的登录错误。
 
-TDD mapping:
+TDD 对应：
 
 - `AUTH-E2E-001`
 
 ### `/knowledge-bases`
 
-Purpose: show the user's personal research libraries and provide the create flow.
+目的：展示用户个人研究库，并提供创建知识库流程。
 
-Behavior:
+行为：
 
-- Fetch `GET /api/v1/knowledge-bases` with the bearer token.
-- Show only the current user's knowledge bases.
-- Empty state directs the user to create the first knowledge base.
-- Create knowledge base with fields from the TDD contract:
+- 携带 bearer token 调用 `GET /api/v1/knowledge-bases`。
+- 只展示当前用户自己的知识库。
+- 空状态引导用户创建第一个知识库。
+- 创建知识库时字段对齐 TDD 契约：
   - `name`
   - `researchArea`
   - `description`
   - `tags`
   - `visibility`
   - `domain`
-- After creation, refresh the list and show the new knowledge base.
-- Selecting a knowledge base navigates to `/knowledge-bases/[id]`.
+- 创建成功后刷新列表，并展示新知识库。
+- 选择知识库后进入 `/knowledge-bases/[id]`。
 
-TDD mapping:
+TDD 对应：
 
 - `FE-E2E-001`
 - `FE-E2E-002`
@@ -120,40 +120,40 @@ TDD mapping:
 
 ### `/knowledge-bases/[id]`
 
-Purpose: main research workbench for a single knowledge base.
+目的：作为单个知识库的主研究工作台。
 
-Structure:
+结构：
 
-- Header: knowledge base name, research area, tags, paper count, parse status summary.
-- Paper management area: upload panel, paper list, parse status filters.
-- Research action area: QA entry point, recent upload status, and "not ready" states for later features.
+- 头部：知识库名称、研究方向、标签、论文数量和解析状态摘要。
+- 论文管理区：上传面板、论文列表、解析状态筛选。
+- 研究行动区：问答入口、最近上传状态，以及后续功能的未就绪状态。
 
-Paper upload behavior:
+论文上传行为：
 
-1. User selects a PDF.
-2. Frontend blocks non-PDF files.
-3. User must check copyright confirmation.
-4. Submit `multipart/form-data` to `POST /api/v1/knowledge-bases/{kbId}/papers`.
-5. On success, refresh the paper list.
-6. Papers with `PROCESSING` status are refreshed by lightweight polling.
+1. 用户选择 PDF。
+2. 前端拦截非 PDF 文件。
+3. 用户必须勾选版权确认。
+4. 使用 `multipart/form-data` 提交到 `POST /api/v1/knowledge-bases/{kbId}/papers`。
+5. 成功后刷新论文列表。
+6. 对 `PROCESSING` 状态的论文进行轻量轮询刷新。
 
-Paper list behavior:
+论文列表行为：
 
-- Fetch `GET /api/v1/knowledge-bases/{kbId}/papers`.
-- Show filename/title, file size, created time, and status.
-- Status badge variants:
+- 调用 `GET /api/v1/knowledge-bases/{kbId}/papers`。
+- 展示文件名或标题、文件大小、创建时间和状态。
+- 状态徽标包含：
   - `PROCESSING`
   - `PARSED`
   - `FAILED`
-- Failed papers show a stable error entry point. If the backend returns an error code later, display that code.
+- 失败论文展示稳定的错误入口。后端后续返回错误码时，前端直接展示该错误码。
 
-QA entry behavior:
+问答入口行为：
 
-- Show a stable "Ask this knowledge base" entry point.
-- If QA API is not implemented, show disabled or not-ready state.
-- Keep the component boundary ready for `QA-E2E-001`.
+- 展示稳定的“询问这个知识库”入口。
+- 如果 QA API 尚未实现，则展示禁用或未就绪状态。
+- 组件边界为后续 `QA-E2E-001` 保留。
 
-TDD mapping:
+TDD 对应：
 
 - `FE-E2E-003`
 - `PAPER-E2E-001`
@@ -162,21 +162,21 @@ TDD mapping:
 
 ### `/papers/[id]`
 
-Purpose: reserved path for future paper detail.
+目的：为未来论文详情页预留路径。
 
-First version:
+第一版：
 
-- Provide a simple route target from the paper list.
-- Show not-ready state if paper detail API is unavailable.
+- 从论文列表提供简单跳转目标。
+- 如果论文详情 API 尚不可用，则展示未就绪状态。
 
-Later version:
+后续版本：
 
-- PDF viewer.
-- Reading card.
-- Summary, method, experiment tables, limitations.
-- Citation highlighting.
+- PDF 查看器。
+- 阅读卡片。
+- 摘要、方法、实验表格、局限性。
+- 引用高亮。
 
-TDD mapping for later:
+后续 TDD 对应：
 
 - `FE-E2E-004`
 - `CITE-E2E-001`
@@ -184,25 +184,25 @@ TDD mapping for later:
 
 ### `/dashboard`
 
-Purpose: avoid duplicating the main product home.
+目的：避免和主产品首页重复。
 
-Behavior:
+行为：
 
-- Redirect to `/knowledge-bases` or show a minimal alias.
+- 重定向到 `/knowledge-bases`，或作为极简别名页。
 
 ### `/admin`
 
-Purpose: reserve the admin route without treating it as first-scope work.
+目的：保留后台管理路由，但不纳入第一阶段核心范围。
 
-Behavior:
+行为：
 
-- Show a not-ready state or gated shell until admin APIs are implemented.
+- 在后台 API 实现前，展示未就绪状态或受限外壳。
 
-## Component Boundaries
+## 组件边界
 
-Components should live under `main/frontend/src/components` and follow existing project directory rules.
+组件放在 `main/frontend/src/components` 下，并遵守项目目录规范。
 
-Initial components:
+首批组件：
 
 - `auth/LoginForm`
 - `knowledge-base/KnowledgeBaseList`
@@ -213,13 +213,13 @@ Initial components:
 - `paper/PaperStatusBadge`
 - `qa/AskEntryPanel`
 
-Shared client and types:
+共享 client 和类型：
 
 - `main/frontend/src/lib/api.ts`
 - `main/frontend/src/lib/auth.ts`
 - `main/frontend/src/types/index.ts`
 
-The API client should expose typed functions for only the APIs that exist now:
+API client 第一版只暴露当前已存在的后端能力：
 
 - `login`
 - `listKnowledgeBases`
@@ -227,84 +227,84 @@ The API client should expose typed functions for only the APIs that exist now:
 - `listPapers`
 - `uploadPaper`
 
-## Data Flow
+## 数据流
 
-Authentication:
+认证：
 
-- `LoginForm` calls `login`.
-- The returned `accessToken` is stored for subsequent requests.
-- Protected pages redirect to `/login` if no token is available.
+- `LoginForm` 调用 `login`。
+- 返回的 `accessToken` 用于后续请求。
+- 受保护页面在没有 token 时跳转到 `/login`。
 
-Knowledge bases:
+知识库：
 
-- `/knowledge-bases` loads via `listKnowledgeBases`.
-- Creation calls `createKnowledgeBase`, then refreshes the list.
+- `/knowledge-bases` 通过 `listKnowledgeBases` 加载。
+- 创建流程调用 `createKnowledgeBase`，成功后刷新列表。
 
-Papers:
+论文：
 
-- `/knowledge-bases/[id]` loads papers via `listPapers`.
-- Upload calls `uploadPaper`.
-- On upload success, the list refreshes immediately.
-- If any paper is `PROCESSING`, the page polls at a modest interval and stops polling when no processing papers remain.
+- `/knowledge-bases/[id]` 通过 `listPapers` 加载论文。
+- 上传调用 `uploadPaper`。
+- 上传成功后立即刷新列表。
+- 如果存在 `PROCESSING` 论文，页面以适中间隔轮询；当没有处理中的论文时停止轮询。
 
-## Error Handling
+## 错误处理
 
-Errors must use stable product language and preserve backend error codes where available.
+错误提示必须使用稳定的产品语言，并尽量保留后端错误码。
 
-Cases:
+场景：
 
-- Missing token: redirect to `/login`.
-- `AUTH_INVALID_CREDENTIALS`: show a login-specific error.
-- Non-PDF file: block before upload.
-- Missing copyright confirmation: block before upload and remain compatible with `PAPER_COPYRIGHT_REQUIRED`.
-- Upload failure: show backend error code when present.
-- Unauthorized or forbidden API response: route to login or show access-denied state depending on status.
-- Parse failure: paper list shows `FAILED` and a visible reason entry point.
+- 缺少 token：跳转到 `/login`。
+- `AUTH_INVALID_CREDENTIALS`：展示登录错误。
+- 非 PDF 文件：上传前直接拦截。
+- 未勾选版权确认：上传前直接拦截，同时兼容后端 `PAPER_COPYRIGHT_REQUIRED`。
+- 上传失败：后端返回错误码时展示错误码。
+- 未认证或无权限响应：根据状态跳转登录或展示无权限状态。
+- 解析失败：论文列表展示 `FAILED`，并提供可见的原因入口。
 
-## Testing Plan
+## 测试计划
 
-Initial frontend tests should match TDD numbering and focus on MVP flow.
+首批前端测试要匹配 TDD 编号，并聚焦 MVP 主链路。
 
-E2E:
+E2E：
 
-- `AUTH-E2E-001`: login redirects to `/knowledge-bases`.
-- `FE-E2E-001`: knowledge base page displays only the current user's knowledge bases.
-- `FE-E2E-002`: creating a knowledge base makes it appear on the page.
-- `FE-E2E-003`: knowledge base detail shows paper list, upload, stats, and QA entry.
-- `PAPER-E2E-001`: uploading a PDF shows `PROCESSING`, then updates to success or failure after refresh.
+- `AUTH-E2E-001`：登录后跳转到 `/knowledge-bases`。
+- `FE-E2E-001`：知识库页只展示当前用户自己的知识库。
+- `FE-E2E-002`：创建知识库后，新知识库出现在页面中。
+- `FE-E2E-003`：知识库详情展示论文列表、上传、统计和问答入口。
+- `PAPER-E2E-001`：上传 PDF 后展示 `PROCESSING`，刷新后更新为成功或失败。
 
-Unit:
+Unit：
 
-- `FE-UNIT-002`: upload component blocks non-PDF files.
+- `FE-UNIT-002`：上传组件拦截非 PDF 文件。
 
-Deferred:
+延后：
 
-- `FE-UNIT-001`: citation component rendering waits for citation API and UI contract work.
-- `QA-E2E-001`: waits for QA API implementation.
-- `FE-E2E-004`: waits for paper detail and parse artifact APIs.
+- `FE-UNIT-001`：引用组件渲染等待 Citation API 和 UI 契约。
+- `QA-E2E-001`：等待 QA API 实现。
+- `FE-E2E-004`：等待论文详情和解析产物 API。
 
-## Non-Goals For This Design
+## 本设计的非目标
 
-This first frontend design does not implement:
+第一版前端设计不实现：
 
-- Full paper detail reading card.
-- PDF rendering and bbox highlight.
-- QA answer rendering.
-- Citation expansion.
-- Graph visualization.
-- Admin workflows.
-- WebSocket-based parse updates.
-- Public visibility behavior for knowledge bases.
+- 完整论文详情阅读卡片。
+- PDF 渲染和 bbox 高亮。
+- QA 回答渲染。
+- 引用展开。
+- 图谱可视化。
+- 后台管理流程。
+- 基于 WebSocket 的解析状态更新。
+- 知识库公开访问行为。
 
-These features remain part of the product direction, but they should be designed and implemented after their backend/API contracts are ready.
+这些能力仍属于产品方向，但应在对应后端/API 契约准备好后再设计和实现。
 
-## Acceptance Criteria
+## 验收标准
 
-The design is ready for implementation when:
+设计可进入实现阶段的条件：
 
-- The first authenticated route is `/knowledge-bases`.
-- The knowledge base remains the core navigation object.
-- The upload flow performs front-end PDF and copyright validation.
-- Paper parse status is visible and refreshable.
-- The UI exposes future QA entry without mocking completed AI behavior.
-- The first tests can map directly to the TDD IDs listed above.
+- 登录后的第一个受保护路由是 `/knowledge-bases`。
+- 知识库保持为核心导航对象。
+- 上传流程完成前端 PDF 校验和版权确认校验。
+- 论文解析状态可见且可刷新。
+- UI 暴露未来问答入口，但不 mock 已完成的 AI 行为。
+- 第一批测试能直接映射到上文列出的 TDD 编号。
