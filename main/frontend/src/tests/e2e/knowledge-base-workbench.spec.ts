@@ -67,3 +67,72 @@ test("PAPER-E2E-001 上传 PDF 后展示解析中状态", async ({ page }) => {
   await expect(page.getByText("new-paper.pdf")).toBeVisible();
   await expect(page.getByText("解析中", { exact: true })).toBeVisible();
 });
+
+test("PAPER-E2E-003 blocks a non-PDF file before POST", async ({ page }) => {
+  let postRequests = 0;
+
+  await page.route("**/api/v1/knowledge-bases/3001/papers", async (route) => {
+    if (route.request().method() === "POST") {
+      postRequests += 1;
+    }
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ list: [], total: 0 }) });
+  });
+
+  await page.goto("/knowledge-bases/3001");
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "notes.docx",
+    mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    buffer: Buffer.from("not a PDF"),
+  });
+  await page.getByRole("button", { name: "上传 PDF" }).click();
+
+  await expect(page.getByText("只能上传 PDF 文件")).toBeVisible();
+  expect(postRequests).toBe(0);
+});
+
+test("PAPER-E2E-004 blocks upload without copyright confirmation before POST", async ({ page }) => {
+  let postRequests = 0;
+
+  await page.route("**/api/v1/knowledge-bases/3001/papers", async (route) => {
+    if (route.request().method() === "POST") {
+      postRequests += 1;
+    }
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ list: [], total: 0 }) });
+  });
+
+  await page.goto("/knowledge-bases/3001");
+  await page.locator('input[type="file"]').setInputFiles({
+    name: "paper.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from("%PDF-1.7"),
+  });
+  await page.getByRole("button", { name: "上传 PDF" }).click();
+
+  await expect(page.getByText("请先确认版权声明")).toBeVisible();
+  expect(postRequests).toBe(0);
+});
+
+test("PAPER-E2E-005 preserves upload retry state and backend error code", async ({ page }) => {
+  await page.route("**/api/v1/knowledge-bases/3001/papers", async (route) => {
+    if (route.request().method() === "POST") {
+      await route.fulfill({
+        status: 422,
+        contentType: "application/json",
+        body: JSON.stringify({ code: "PAPER_TOO_LARGE", message: "File exceeds the limit" }),
+      });
+      return;
+    }
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ list: [], total: 0 }) });
+  });
+
+  await page.goto("/knowledge-bases/3001");
+  const fileInput = page.locator('input[type="file"]');
+  const copyrightCheckbox = page.locator('input[type="checkbox"]');
+  await fileInput.setInputFiles({ name: "retry.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7") });
+  await copyrightCheckbox.check();
+  await page.getByRole("button", { name: "上传 PDF" }).click();
+
+  await expect(page.getByText("PAPER_TOO_LARGE")).toBeVisible();
+  await expect(fileInput).toHaveValue(/retry\.pdf$/);
+  await expect(copyrightCheckbox).toBeChecked();
+});

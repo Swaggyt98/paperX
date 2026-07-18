@@ -43,6 +43,8 @@ export function PaperUploadPanel({ onUpload }: PaperUploadPanelProps) {
       await onUpload(file, copyrightConfirmed);
       setFile(null);
       setCopyrightConfirmed(false);
+    } catch {
+      // The page displays the stable backend error code while the panel keeps retry state.
     } finally {
       setSubmitting(false);
     }

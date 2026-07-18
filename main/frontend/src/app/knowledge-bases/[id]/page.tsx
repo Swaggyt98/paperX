@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { AppShell } from "@/components/app/AppShell";
 import { PaperList } from "@/components/paper/PaperList";
@@ -17,12 +17,25 @@ export default function KnowledgeBaseWorkbenchPage() {
   const [papers, setPapers] = useState<Paper[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorCode, setErrorCode] = useState<string | null>(null);
+  const refreshId = useRef(0);
 
   const processingCount = useMemo(() => papers.filter((paper) => paper.status === "PROCESSING").length, [papers]);
 
   const loadPapers = useCallback(async () => {
-    const response = await apiClient.listPapers(kbId);
-    setPapers(response.list);
+    const requestId = ++refreshId.current;
+
+    try {
+      const response = await apiClient.listPapers(kbId);
+      if (requestId === refreshId.current) {
+        setPapers(response.list);
+        setErrorCode(null);
+      }
+    } catch (error) {
+      if (requestId === refreshId.current) {
+        setErrorCode(error instanceof ApiClientError ? error.code : "PAPER_LOAD_FAILED");
+      }
+      throw error;
+    }
   }, [kbId]);
 
   useEffect(() => {
@@ -32,7 +45,7 @@ export default function KnowledgeBaseWorkbenchPage() {
     }
 
     loadPapers()
-      .catch((error) => setErrorCode(error instanceof ApiClientError ? error.code : "PAPER_LOAD_FAILED"))
+      .catch(() => undefined)
       .finally(() => setLoading(false));
   }, [loadPapers, router]);
 
@@ -41,11 +54,29 @@ export default function KnowledgeBaseWorkbenchPage() {
       return;
     }
 
-    const timer = window.setInterval(() => {
-      loadPapers().catch((error) => setErrorCode(error instanceof ApiClientError ? error.code : "PAPER_LOAD_FAILED"));
-    }, 5000);
+    let cancelled = false;
+    let timer: number | undefined;
 
-    return () => window.clearInterval(timer);
+    const poll = async () => {
+      try {
+        await loadPapers();
+      } catch {
+        // The refresh function records the stable error code for the active request.
+      } finally {
+        if (!cancelled) {
+          timer = window.setTimeout(poll, 5000);
+        }
+      }
+    };
+
+    timer = window.setTimeout(poll, 5000);
+
+    return () => {
+      cancelled = true;
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+      }
+    };
   }, [loadPapers, processingCount]);
 
   async function handleUpload(file: File, copyrightConfirmed: boolean) {
@@ -55,6 +86,7 @@ export default function KnowledgeBaseWorkbenchPage() {
       await loadPapers();
     } catch (error) {
       setErrorCode(error instanceof ApiClientError ? error.code : "PAPER_UPLOAD_FAILED");
+      throw error;
     }
   }
 
