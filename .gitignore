@@ -31,3 +31,6 @@ main/.env
 sample.pdf
 samples/
 uploads/
+
+# Local git worktrees
+.worktrees/
