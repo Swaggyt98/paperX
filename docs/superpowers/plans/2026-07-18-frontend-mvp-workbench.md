@@ -26,8 +26,12 @@
 - `main/frontend/src/types/index.ts`：集中定义后端契约相关类型。
 - `main/frontend/src/lib/auth.ts`：浏览器端 token 存取与认证状态判断。
 - `main/frontend/src/lib/api.ts`：fetch 封装和当前后端 API 函数。
+- `main/frontend/package.json`：保留现有脚本，并让 `npm run build` 通过本地 shim 调用 Next build。
+- `main/frontend/scripts/readlink-eisdir-shim.cjs`：兼容当前 Windows/Node 环境中普通文件 `readlink` 返回 `EISDIR` 的问题。
 - `main/frontend/src/app/globals.css`：PaperX 视觉 token、应用壳、表单、列表、状态徽标样式。
 - `main/frontend/src/app/layout.tsx`：引入全局样式，设置中文页面元信息。
+- `main/frontend/next-env.d.ts`：Next 类型声明文件。
+- `main/frontend/tsconfig.json`：保留项目严格 TypeScript 设置，并接受 Next 自动追加的类型插件和 `.next/types/**/*.ts`。
 - `main/frontend/src/app/page.tsx`：根路径重定向到 `/knowledge-bases`。
 - `main/frontend/src/app/dashboard/page.tsx`：重定向到 `/knowledge-bases`。
 - `main/frontend/src/components/app/AppShell.tsx`：已登录页面通用壳。
@@ -57,10 +61,14 @@
 ### Task 1: 前端基础类型、API client、认证存储和全局样式
 
 **Files:**
+- Modify: `main/frontend/package.json`
+- Modify: `main/frontend/tsconfig.json`
 - Modify: `main/frontend/src/types/index.ts`
 - Modify: `main/frontend/src/app/layout.tsx`
 - Modify: `main/frontend/src/app/page.tsx`
 - Modify: `main/frontend/src/app/dashboard/page.tsx`
+- Create: `main/frontend/next-env.d.ts`
+- Create: `main/frontend/scripts/readlink-eisdir-shim.cjs`
 - Create: `main/frontend/src/app/globals.css`
 - Create: `main/frontend/src/lib/auth.ts`
 - Create: `main/frontend/src/lib/api.ts`
@@ -134,6 +142,126 @@ npm test -- --run src/tests/auth.test.ts
 Expected: FAIL with an import error for `@/lib/auth`.
 
 - [ ] **Step 3: Implement shared types**
+
+Update `main/frontend/package.json` so `build` uses the local readlink shim:
+
+```json
+{
+  "name": "paperx-frontend",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "node -r ./scripts/readlink-eisdir-shim.cjs ./node_modules/next/dist/bin/next build",
+    "start": "next start",
+    "test": "vitest",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "next": "^15.0.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.49.0",
+    "@testing-library/react": "^16.0.0",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "typescript": "^5.7.0",
+    "vitest": "^2.1.0"
+  }
+}
+```
+
+Create `main/frontend/scripts/readlink-eisdir-shim.cjs`:
+
+```js
+const fs = require("fs");
+
+function normalizeReadlinkError(error) {
+  if (error && error.code === "EISDIR") {
+    error.code = "EINVAL";
+  }
+  return error;
+}
+
+const originalReadlink = fs.readlink;
+fs.readlink = function readlink(path, options, callback) {
+  if (typeof options === "function") {
+    return originalReadlink.call(this, path, (error, result) => {
+      options(normalizeReadlinkError(error), result);
+    });
+  }
+
+  return originalReadlink.call(this, path, options, (error, result) => {
+    callback(normalizeReadlinkError(error), result);
+  });
+};
+
+const originalReadlinkSync = fs.readlinkSync;
+fs.readlinkSync = function readlinkSync(path, options) {
+  try {
+    return originalReadlinkSync.call(this, path, options);
+  } catch (error) {
+    throw normalizeReadlinkError(error);
+  }
+};
+
+if (fs.promises?.readlink) {
+  const originalPromisesReadlink = fs.promises.readlink;
+  fs.promises.readlink = async function readlink(path, options) {
+    try {
+      return await originalPromisesReadlink.call(this, path, options);
+    } catch (error) {
+      throw normalizeReadlinkError(error);
+    }
+  };
+}
+```
+
+Create `main/frontend/next-env.d.ts`:
+
+```ts
+/// <reference types="next" />
+/// <reference types="next/image-types/global" />
+/// <reference path="./.next/types/routes.d.ts" />
+
+// NOTE: This file should not be edited
+// see https://nextjs.org/docs/app/api-reference/config/typescript for more information.
+```
+
+Replace `main/frontend/tsconfig.json` with:
+
+```json
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["dom", "dom.iterable", "es2022"],
+    "allowJs": false,
+    "skipLibCheck": true,
+    "strict": true,
+    "noEmit": true,
+    "esModuleInterop": true,
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "jsx": "preserve",
+    "incremental": true,
+    "paths": {
+      "@/*": ["./src/*"]
+    },
+    "plugins": [
+      {
+        "name": "next"
+      }
+    ]
+  },
+  "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts"],
+  "exclude": ["node_modules"]
+}
+```
 
 Replace `main/frontend/src/types/index.ts` with:
 
@@ -726,7 +854,7 @@ Expected: the auth test passes and Next build succeeds.
 - [ ] **Step 9: Commit**
 
 ```bash
-git add main/frontend/src/types/index.ts main/frontend/src/lib/auth.ts main/frontend/src/lib/api.ts main/frontend/src/app main/frontend/src/components/app main/frontend/src/tests/auth.test.ts
+git add main/frontend/package.json main/frontend/tsconfig.json main/frontend/next-env.d.ts main/frontend/scripts/readlink-eisdir-shim.cjs main/frontend/src/types/index.ts main/frontend/src/lib/auth.ts main/frontend/src/lib/api.ts main/frontend/src/app main/frontend/src/components/app main/frontend/src/tests/auth.test.ts
 git commit -m "feat: add frontend app foundation"
 ```
 
