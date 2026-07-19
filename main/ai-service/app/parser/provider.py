@@ -5,7 +5,7 @@ import tempfile
 from pathlib import Path
 from typing import Protocol
 
-from app.parser.models import DocumentParseResult, ParsedPage
+from app.parser.models import DocumentParseResult, ParsedPage, ParsedParagraph
 
 
 class ParserProvider(Protocol):
@@ -21,12 +21,13 @@ class FallbackPdfParser:
         if pages is None:
             pages = self._parse_with_pdftotext(content)
 
-        paragraph_count = sum(_count_paragraphs(page.text) for page in pages)
+        paragraphs = _extract_paragraphs(pages)
         return DocumentParseResult(
             page_count=len(pages),
-            paragraph_count=paragraph_count,
+            paragraph_count=len(paragraphs),
             pages=pages,
-            parse_quality="OK" if paragraph_count > 0 else "LOW",
+            paragraphs=paragraphs,
+            parse_quality="OK" if paragraphs else "LOW",
         )
 
     def _parse_with_pypdf(self, content: bytes) -> list[ParsedPage] | None:
@@ -68,5 +69,19 @@ def _normalize_text(text: str) -> str:
     return "\n".join(line.rstrip() for line in text.strip().splitlines())
 
 
-def _count_paragraphs(text: str) -> int:
-    return sum(1 for block in text.split("\n\n") if block.strip())
+def _extract_paragraphs(pages: list[ParsedPage]) -> list[ParsedParagraph]:
+    paragraphs: list[ParsedParagraph] = []
+    for page in pages:
+        for index, text in enumerate(_split_paragraphs(page.text)):
+            paragraphs.append(
+                ParsedParagraph(
+                    page_no=page.page_no,
+                    paragraph_index=index,
+                    text=text,
+                )
+            )
+    return paragraphs
+
+
+def _split_paragraphs(text: str) -> list[str]:
+    return [block.strip() for block in text.split("\n\n") if block.strip()]

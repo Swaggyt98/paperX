@@ -59,14 +59,27 @@ export type Paper = {
   originalFilename: string;
   status: PaperStatus;
   fileSize?: number;
+  pageCount?: number;
   createdAt?: string;
   errorCode?: string;
   errorMessage?: string;
 };
 
+export type PaperParagraph = {
+  id: Id;
+  pageNo: number;
+  paragraphIndex: number;
+  text: string;
+};
+
 export type PaperListResponse = {
   list: Paper[];
   total: number;
+};
+
+export type PaperDetailResponse = {
+  paper: Paper;
+  paragraphs: PaperParagraph[];
 };
 
 export type PaperUploadResponse = {

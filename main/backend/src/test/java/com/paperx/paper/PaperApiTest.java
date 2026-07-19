@@ -55,6 +55,7 @@ class PaperApiTest {
 
     @BeforeEach
     void setUp() {
+        jdbcTemplate.update("delete from paper_paragraphs");
         jdbcTemplate.update("delete from paper_parse_tasks");
         jdbcTemplate.update("delete from papers");
         jdbcTemplate.update("delete from knowledge_bases");
@@ -237,6 +238,60 @@ class PaperApiTest {
         mockMvc.perform(get("/api/v1/knowledge-bases/{kbId}/papers", 3002L)
                         .header("Authorization", "Bearer " + login("demo")))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void getPaperDetailReturnsParagraphsForOwner() throws Exception {
+        jdbcTemplate.update(
+                """
+                        insert into papers
+                        (id, knowledge_base_id, owner_id, original_filename, object_key, content_type, file_size, status, page_count, created_at)
+                        values (?, ?, ?, ?, ?, ?, ?, ?, ?, current_timestamp)
+                        """,
+                4001L,
+                3001L,
+                1001L,
+                "attention.pdf",
+                "knowledge-bases/3001/papers/attention.pdf",
+                "application/pdf",
+                128L,
+                "PARSED",
+                2
+        );
+        jdbcTemplate.update(
+                """
+                        insert into paper_paragraphs
+                        (paper_id, page_no, paragraph_index, text, created_at)
+                        values (?, ?, ?, ?, current_timestamp)
+                        """,
+                4001L,
+                1,
+                0,
+                "First parsed paragraph."
+        );
+        jdbcTemplate.update(
+                """
+                        insert into paper_paragraphs
+                        (paper_id, page_no, paragraph_index, text, created_at)
+                        values (?, ?, ?, ?, current_timestamp)
+                        """,
+                4001L,
+                2,
+                0,
+                "Second parsed paragraph."
+        );
+
+        mockMvc.perform(get("/api/v1/papers/{paperId}", 4001L)
+                        .header("Authorization", "Bearer " + login("demo")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paper.id").value(4001))
+                .andExpect(jsonPath("$.paper.originalFilename").value("attention.pdf"))
+                .andExpect(jsonPath("$.paper.status").value("PARSED"))
+                .andExpect(jsonPath("$.paper.pageCount").value(2))
+                .andExpect(jsonPath("$.paragraphs.length()").value(2))
+                .andExpect(jsonPath("$.paragraphs[0].pageNo").value(1))
+                .andExpect(jsonPath("$.paragraphs[0].paragraphIndex").value(0))
+                .andExpect(jsonPath("$.paragraphs[0].text").value("First parsed paragraph."));
     }
 
     private String login(String username) throws Exception {

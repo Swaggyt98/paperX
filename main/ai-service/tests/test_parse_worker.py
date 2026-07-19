@@ -1,4 +1,6 @@
-from app.parser.models import DocumentParseResult, ParsedPage
+import logging
+
+from app.parser.models import DocumentParseResult, ParsedPage, ParsedParagraph
 from app.parser.worker import PaperParseMessage, ParseWorker
 
 
@@ -15,6 +17,9 @@ class FakeParser:
             page_count=1,
             paragraph_count=1,
             pages=[ParsedPage(page_no=1, text="sample paragraph")],
+            paragraphs=[
+                ParsedParagraph(page_no=1, paragraph_index=0, text="sample paragraph"),
+            ],
             parse_quality="OK",
         )
 
@@ -53,7 +58,8 @@ class RecordingCallbackClient:
         )
 
 
-def test_parse_worker_reports_success() -> None:
+def test_parse_worker_reports_success(caplog) -> None:
+    caplog.set_level(logging.INFO)
     callback_client = RecordingCallbackClient()
     worker = ParseWorker(FakeStorage(), FakeParser(), callback_client)
 
@@ -76,9 +82,11 @@ def test_parse_worker_reports_success() -> None:
             },
         )
     ]
+    assert "parse task succeeded parse_task_id=5001 paper_id=4001 page_count=1 paragraph_count=1" in caplog.text
 
 
-def test_parse_worker_reports_failure_when_parser_fails() -> None:
+def test_parse_worker_reports_failure_when_parser_fails(caplog) -> None:
+    caplog.set_level(logging.INFO)
     callback_client = RecordingCallbackClient()
     worker = ParseWorker(FakeStorage(), FailingParser(), callback_client)
 
@@ -101,3 +109,4 @@ def test_parse_worker_reports_failure_when_parser_fails() -> None:
             },
         )
     ]
+    assert "parse task failed parse_task_id=5001 paper_id=4001 error=parser failed" in caplog.text

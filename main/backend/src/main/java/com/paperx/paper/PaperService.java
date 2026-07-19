@@ -88,6 +88,17 @@ public class PaperService {
         return new PaperListResponse(papers, papers.size());
     }
 
+    public PaperDetailResponse detail(Long paperId, String username) {
+        UserAccount user = userAccountRepository.findByUsername(username)
+                .orElseThrow(() -> new UsernameNotFoundException(username));
+        PaperResponse paper = paperRepository.findById(paperId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Paper not found."));
+        if (!paper.ownerId().equals(user.id())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Paper forbidden.");
+        }
+        return new PaperDetailResponse(paper, paperRepository.findParagraphsByPaperId(paperId));
+    }
+
     private boolean isPdf(MultipartFile file) {
         String filename = file.getOriginalFilename() == null ? "" : file.getOriginalFilename().toLowerCase(Locale.ROOT);
         String contentType = file.getContentType() == null ? "" : file.getContentType().toLowerCase(Locale.ROOT);

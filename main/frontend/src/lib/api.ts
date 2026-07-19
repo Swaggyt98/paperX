@@ -6,6 +6,7 @@ import type {
   KnowledgeBaseListResponse,
   LoginRequest,
   LoginResponse,
+  PaperDetailResponse,
   PaperListResponse,
   PaperUploadResponse,
   Id,
@@ -140,6 +141,10 @@ export const apiClient = {
 
   listPapers(kbId: Id): Promise<PaperListResponse> {
     return requestJson<PaperListResponse>(`/knowledge-bases/${kbId}/papers`);
+  },
+
+  getPaperDetail(paperId: Id): Promise<PaperDetailResponse> {
+    return requestJson<PaperDetailResponse>(`/papers/${paperId}`);
   },
 
   async uploadPaper(kbId: Id, file: File, copyrightConfirmed: boolean): Promise<PaperUploadResponse> {

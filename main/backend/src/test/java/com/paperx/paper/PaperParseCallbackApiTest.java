@@ -13,6 +13,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.Map;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -35,6 +36,7 @@ class PaperParseCallbackApiTest {
 
     @BeforeEach
     void setUp() {
+        jdbcTemplate.update("delete from paper_paragraphs");
         jdbcTemplate.update("delete from paper_parse_tasks");
         jdbcTemplate.update("delete from papers");
         jdbcTemplate.update("delete from knowledge_bases");
@@ -118,7 +120,19 @@ class PaperParseCallbackApiTest {
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "status", "SUCCEEDED",
                                 "pageCount", 3,
-                                "paragraphCount", 12
+                                "paragraphCount", 2,
+                                "paragraphs", List.of(
+                                        Map.of(
+                                                "pageNo", 1,
+                                                "paragraphIndex", 0,
+                                                "text", "First parsed paragraph."
+                                        ),
+                                        Map.of(
+                                                "pageNo", 2,
+                                                "paragraphIndex", 0,
+                                                "text", "Second parsed paragraph."
+                                        )
+                                )
                         ))))
                 .andExpect(status().isOk());
 
@@ -126,10 +140,20 @@ class PaperParseCallbackApiTest {
         String taskStatus = jdbcTemplate.queryForObject("select status from paper_parse_tasks where id = 5001", String.class);
         Integer pageCount = jdbcTemplate.queryForObject("select page_count from papers where id = 4001", Integer.class);
         Integer paragraphCount = jdbcTemplate.queryForObject("select paragraph_count from paper_parse_tasks where id = 5001", Integer.class);
+        Integer storedParagraphCount = jdbcTemplate.queryForObject(
+                "select count(*) from paper_paragraphs where paper_id = 4001",
+                Integer.class
+        );
+        String firstParagraph = jdbcTemplate.queryForObject(
+                "select text from paper_paragraphs where paper_id = 4001 and page_no = 1 and paragraph_index = 0",
+                String.class
+        );
 
         assertThat(paperStatus).isEqualTo("PARSED");
         assertThat(taskStatus).isEqualTo("SUCCEEDED");
         assertThat(pageCount).isEqualTo(3);
-        assertThat(paragraphCount).isEqualTo(12);
+        assertThat(paragraphCount).isEqualTo(2);
+        assertThat(storedParagraphCount).isEqualTo(2);
+        assertThat(firstParagraph).isEqualTo("First parsed paragraph.");
     }
 }

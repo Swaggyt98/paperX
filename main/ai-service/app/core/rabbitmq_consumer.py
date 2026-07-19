@@ -1,10 +1,13 @@
 import json
+import logging
 
 from app.core.backend_client import BackendCallbackClient
 from app.core.settings import Settings
 from app.core.storage import MinioPaperStorage
 from app.parser.provider import FallbackPdfParser
 from app.parser.worker import PaperParseMessage, ParseWorker
+
+logger = logging.getLogger(__name__)
 
 
 def decode_parse_message(body: bytes) -> PaperParseMessage:
@@ -32,6 +35,12 @@ class RabbitMqParseConsumer:
     def start(self) -> None:
         import pika
 
+        logger.info(
+            "connecting rabbitmq host=%s port=%s queue=%s",
+            self._settings.rabbitmq_host,
+            self._settings.rabbitmq_port,
+            self._settings.rabbitmq_queue,
+        )
         connection = pika.BlockingConnection(self._parameters)
         channel = connection.channel()
         channel.exchange_declare(
@@ -62,4 +71,5 @@ class RabbitMqParseConsumer:
             ch.basic_ack(delivery_tag=method.delivery_tag)
 
         channel.basic_consume(queue=self._settings.rabbitmq_queue, on_message_callback=on_message)
+        logger.info("listening rabbitmq queue=%s", self._settings.rabbitmq_queue)
         channel.start_consuming()

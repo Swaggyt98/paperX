@@ -60,6 +60,33 @@ describe("apiClient.uploadPaper", () => {
   });
 });
 
+describe("apiClient.getPaperDetail", () => {
+  it("loads a paper detail with parsed paragraphs", async () => {
+    const fetch = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          paper: {
+            id: 4001,
+            originalFilename: "attention.pdf",
+            status: "PARSED",
+            pageCount: 2,
+          },
+          paragraphs: [{ id: 1, pageNo: 1, paragraphIndex: 0, text: "First parsed paragraph." }],
+        }),
+        { status: 200 },
+      ),
+    );
+
+    vi.stubGlobal("fetch", fetch);
+
+    await expect(apiClient.getPaperDetail(4001)).resolves.toMatchObject({
+      paper: { id: 4001, pageCount: 2 },
+      paragraphs: [{ pageNo: 1, text: "First parsed paragraph." }],
+    });
+    expect(fetch.mock.calls[0][0]).toBe("/api/v1/papers/4001");
+  });
+});
+
 describe("apiClient authentication", () => {
   it("refreshes an expired access token before sending the original request", async () => {
     const storage = createMemoryStorage();

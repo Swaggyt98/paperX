@@ -42,4 +42,7 @@ def test_fallback_pdf_parser_extracts_page_text_and_paragraph_count() -> None:
     assert result.paragraph_count == 1
     assert result.pages[0].page_no == 1
     assert result.pages[0].text == "Edge perception sample paragraph."
+    assert result.paragraphs[0].page_no == 1
+    assert result.paragraphs[0].paragraph_index == 0
+    assert result.paragraphs[0].text == "Edge perception sample paragraph."
     assert result.parse_quality == "OK"

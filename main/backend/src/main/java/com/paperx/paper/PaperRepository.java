@@ -7,6 +7,7 @@ import org.springframework.stereotype.Repository;
 
 import java.sql.PreparedStatement;
 import java.sql.Statement;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 
@@ -79,7 +80,7 @@ public class PaperRepository {
     public List<PaperResponse> findByKnowledgeBaseId(Long knowledgeBaseId) {
         return jdbcTemplate.query(
                 """
-                        select id, knowledge_base_id, owner_id, original_filename, content_type, file_size, status, created_at
+                        select id, knowledge_base_id, owner_id, original_filename, content_type, file_size, status, page_count, created_at
                         from papers
                         where knowledge_base_id = ?
                         order by id desc
@@ -92,13 +93,59 @@ public class PaperRepository {
                         rs.getString("content_type"),
                         rs.getLong("file_size"),
                         rs.getString("status"),
+                        (Integer) rs.getObject("page_count"),
                         rs.getTimestamp("created_at").toInstant()
                 ),
                 knowledgeBaseId
         );
     }
 
-    public void markParseSucceeded(Long taskId, Integer pageCount, Integer paragraphCount) {
+    public Optional<PaperResponse> findById(Long paperId) {
+        return jdbcTemplate.query(
+                """
+                        select id, knowledge_base_id, owner_id, original_filename, content_type, file_size, status, page_count, created_at
+                        from papers
+                        where id = ?
+                        """,
+                (rs, rowNum) -> new PaperResponse(
+                        rs.getLong("id"),
+                        rs.getLong("knowledge_base_id"),
+                        rs.getLong("owner_id"),
+                        rs.getString("original_filename"),
+                        rs.getString("content_type"),
+                        rs.getLong("file_size"),
+                        rs.getString("status"),
+                        (Integer) rs.getObject("page_count"),
+                        rs.getTimestamp("created_at").toInstant()
+                ),
+                paperId
+        ).stream().findFirst();
+    }
+
+    public List<PaperParagraphResponse> findParagraphsByPaperId(Long paperId) {
+        return jdbcTemplate.query(
+                """
+                        select id, page_no, paragraph_index, text
+                        from paper_paragraphs
+                        where paper_id = ?
+                        order by page_no, paragraph_index
+                        """,
+                (rs, rowNum) -> new PaperParagraphResponse(
+                        rs.getLong("id"),
+                        rs.getInt("page_no"),
+                        rs.getInt("paragraph_index"),
+                        rs.getString("text")
+                ),
+                paperId
+        );
+    }
+
+    public void markParseSucceeded(
+            Long taskId,
+            Integer pageCount,
+            Integer paragraphCount,
+            List<PaperParseParagraphRequest> paragraphs
+    ) {
         Long paperId = findPaperIdByTaskId(taskId);
         jdbcTemplate.update(
                 "update paper_parse_tasks set status = 'SUCCEEDED', paragraph_count = ?, error_code = null, error_message = null, finished_at = current_timestamp where id = ?",
@@ -106,6 +153,7 @@ public class PaperRepository {
                 taskId
         );
         jdbcTemplate.update("update papers set status = 'PARSED', page_count = ? where id = ?", pageCount, paperId);
+        replaceParagraphs(paperId, paragraphs == null ? Collections.emptyList() : paragraphs);
     }
 
     public void markParseFailed(Long taskId, String errorCode, String errorMessage) {
@@ -125,5 +173,24 @@ public class PaperRepository {
                 (rs, rowNum) -> rs.getLong("paper_id"),
                 taskId
         ).stream().findFirst().orElseThrow(() -> new IllegalArgumentException("Parse task not found."));
+    }
+
+    private void replaceParagraphs(Long paperId, List<PaperParseParagraphRequest> paragraphs) {
+        jdbcTemplate.update("delete from paper_paragraphs where paper_id = ?", paperId);
+        jdbcTemplate.batchUpdate(
+                """
+                        insert into paper_paragraphs
+                        (paper_id, page_no, paragraph_index, text, created_at)
+                        values (?, ?, ?, ?, current_timestamp)
+                        """,
+                paragraphs,
+                100,
+                (statement, paragraph) -> {
+                    statement.setLong(1, paperId);
+                    statement.setInt(2, paragraph.pageNo());
+                    statement.setInt(3, paragraph.paragraphIndex());
+                    statement.setString(4, paragraph.text());
+                }
+        );
     }
 }

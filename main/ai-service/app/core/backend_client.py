@@ -15,6 +15,14 @@ class BackendCallbackClient:
                 "status": "SUCCEEDED",
                 "pageCount": result.page_count,
                 "paragraphCount": result.paragraph_count,
+                "paragraphs": [
+                    {
+                        "pageNo": paragraph.page_no,
+                        "paragraphIndex": paragraph.paragraph_index,
+                        "text": paragraph.text,
+                    }
+                    for paragraph in result.paragraphs
+                ],
             },
         )
 

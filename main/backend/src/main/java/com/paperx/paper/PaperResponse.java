@@ -10,6 +10,7 @@ public record PaperResponse(
         String contentType,
         Long fileSize,
         String status,
+        Integer pageCount,
         Instant createdAt
 ) {
 }

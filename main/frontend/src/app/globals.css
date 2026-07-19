@@ -150,6 +150,16 @@ select {
   padding: 3px 8px;
 }
 
+.stack {
+  display: grid;
+  gap: 12px;
+}
+
+.paragraph-item {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+
 .form-grid {
   display: grid;
   gap: 12px;

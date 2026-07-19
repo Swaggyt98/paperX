@@ -38,6 +38,7 @@ class KnowledgeBaseApiTest {
 
     @BeforeEach
     void setUp() {
+        jdbcTemplate.update("delete from paper_paragraphs");
         jdbcTemplate.update("delete from paper_parse_tasks");
         jdbcTemplate.update("delete from papers");
         jdbcTemplate.update("delete from knowledge_bases");
