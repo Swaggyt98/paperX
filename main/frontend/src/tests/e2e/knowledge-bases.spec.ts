@@ -1,14 +1,20 @@
 import { expect, test } from "@playwright/test";
 
+const ACTIVE_ACCESS_TOKEN = [
+  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9",
+  "eyJleHAiOjQxMDI0NDQ4MDB9",
+  "signature",
+].join(".");
+
 test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => {
-    window.localStorage.setItem("paperx.accessToken", "token-123");
-  });
+  await page.addInitScript((token) => {
+    window.localStorage.setItem("paperx.accessToken", token);
+  }, ACTIVE_ACCESS_TOKEN);
 });
 
 test("FE-E2E-001 只展示当前用户自己的知识库", async ({ page }) => {
   await page.route("**/api/v1/knowledge-bases", async (route) => {
-    expect(route.request().headers()["authorization"]).toBe("Bearer token-123");
+    expect(route.request().headers()["authorization"]).toBe(`Bearer ${ACTIVE_ACCESS_TOKEN}`);
     await route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -52,7 +58,7 @@ test("FE-E2E-002 创建知识库后出现在首页", async ({ page }) => {
   let created = false;
 
   await page.route("**/api/v1/knowledge-bases", async (route) => {
-    expect(route.request().headers()["authorization"]).toBe("Bearer token-123");
+    expect(route.request().headers()["authorization"]).toBe(`Bearer ${ACTIVE_ACCESS_TOKEN}`);
     if (route.request().method() === "POST") {
       created = true;
       await route.fulfill({
@@ -150,7 +156,7 @@ test("knowledge-base creation succeeds when its refresh fails", async ({ page })
   let getRequests = 0;
 
   await page.route("**/api/v1/knowledge-bases", async (route) => {
-    expect(route.request().headers()["authorization"]).toBe("Bearer token-123");
+    expect(route.request().headers()["authorization"]).toBe(`Bearer ${ACTIVE_ACCESS_TOKEN}`);
     if (route.request().method() === "POST") {
       await route.fulfill({
         status: 200,

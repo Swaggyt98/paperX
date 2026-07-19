@@ -1,8 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { apiClient, ApiClientError } from "@/lib/api";
-import { getAccessToken, setAccessToken, type StorageLike } from "@/lib/auth";
+import { getAccessToken, getRefreshToken, setAccessToken, setRefreshToken, type StorageLike } from "@/lib/auth";
 
 const pdfFile = { name: "paper.pdf", type: "application/pdf" } as File;
+
+function jwtWithExp(exp: number): string {
+  const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  return `${encode({ alg: "HS256", typ: "JWT" })}.${encode({ exp })}.signature`;
+}
 
 function createMemoryStorage(): StorageLike {
   const values = new Map<string, string>();
@@ -56,29 +61,107 @@ describe("apiClient.uploadPaper", () => {
 });
 
 describe("apiClient authentication", () => {
-  it("keeps a newer token when an older request later receives a 401", async () => {
+  it("refreshes an expired access token before sending the original request", async () => {
+    const storage = createMemoryStorage();
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            accessToken: "new-access-token",
+            refreshToken: "new-refresh-token",
+            userProfile: { id: 1001, username: "demo", roles: ["USER"], paidEnabled: true },
+          }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(new Response(JSON.stringify({ paperId: 4001, parseTaskId: 5001, status: "PROCESSING" }), { status: 200 }));
+
+    vi.stubGlobal("window", { localStorage: storage, dispatchEvent: vi.fn() });
+    vi.stubGlobal("fetch", fetch);
+    setAccessToken(jwtWithExp(1), storage);
+    setRefreshToken("refresh-token", storage);
+
+    await expect(apiClient.uploadPaper("3015", pdfFile, true)).resolves.toMatchObject({ status: "PROCESSING" });
+    expect(fetch.mock.calls[0][0]).toBe("/api/v1/auth/refresh");
+    expect(fetch.mock.calls[1][0]).toBe("/api/v1/knowledge-bases/3015/papers");
+    expect(fetch.mock.calls[1][1]?.headers.get("Authorization")).toBe("Bearer new-access-token");
+  });
+
+  it("refreshes an expired access token and retries the request once", async () => {
     const storage = createMemoryStorage();
     const dispatchEvent = vi.fn();
-    let resolveResponse: (response: Response) => void;
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: "AUTH_UNAUTHORIZED" }), { status: 401 }))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            accessToken: "new-access-token",
+            refreshToken: "new-refresh-token",
+            userProfile: { id: 1001, username: "demo", roles: ["USER"], paidEnabled: true },
+          }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(new Response(JSON.stringify({ list: [], total: 0 }), { status: 200 }));
+
+    vi.stubGlobal("window", { localStorage: storage, dispatchEvent });
+    vi.stubGlobal("fetch", fetch);
+    setAccessToken("expired-access-token", storage);
+    setRefreshToken("refresh-token", storage);
+
+    await expect(apiClient.listKnowledgeBases()).resolves.toEqual({ list: [], total: 0 });
+    expect(getAccessToken(storage)).toBe("new-access-token");
+    expect(getRefreshToken(storage)).toBe("new-refresh-token");
+    expect(dispatchEvent).not.toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it("does not redirect when a request without a token receives a 401", async () => {
+    const storage = createMemoryStorage();
+    const dispatchEvent = vi.fn();
 
     vi.stubGlobal("window", { localStorage: storage, dispatchEvent });
     vi.stubGlobal(
       "fetch",
-      vi.fn(
-        () =>
-          new Promise<Response>((resolve) => {
-            resolveResponse = resolve;
-          }),
-      ),
+      vi.fn(async () => new Response(JSON.stringify({ code: "AUTH_UNAUTHORIZED" }), { status: 401 })),
     );
+
+    await expect(apiClient.listKnowledgeBases()).rejects.toMatchObject<ApiClientError>({
+      status: 401,
+      code: "AUTH_UNAUTHORIZED",
+    });
+    expect(getAccessToken(storage)).toBeNull();
+    expect(dispatchEvent).not.toHaveBeenCalled();
+  });
+
+  it("retries with a newer token when an older request later receives a 401", async () => {
+    const storage = createMemoryStorage();
+    const dispatchEvent = vi.fn();
+    let resolveResponse: (response: Response) => void;
+    const fetch = vi.fn((url: string, init?: RequestInit) => {
+      if (url === "/api/v1/knowledge-bases" && fetch.mock.calls.length === 1) {
+        return new Promise<Response>((resolve) => {
+          resolveResponse = resolve;
+        });
+      }
+
+      return Promise.resolve(new Response(JSON.stringify({ list: [], total: 0 }), { status: 200 }));
+    });
+
+    vi.stubGlobal("window", { localStorage: storage, dispatchEvent });
+    vi.stubGlobal("fetch", fetch);
     setAccessToken("old-token", storage);
 
     const request = apiClient.listKnowledgeBases();
     setAccessToken("new-token", storage);
     resolveResponse!(new Response(JSON.stringify({ code: "AUTH_TOKEN_EXPIRED" }), { status: 401 }));
 
-    await expect(request).rejects.toMatchObject<ApiClientError>({ status: 401, code: "AUTH_TOKEN_EXPIRED" });
+    await expect(request).resolves.toEqual({ list: [], total: 0 });
     expect(getAccessToken(storage)).toBe("new-token");
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch.mock.calls[1][1]?.headers.get("Authorization")).toBe("Bearer new-token");
     expect(dispatchEvent).not.toHaveBeenCalled();
   });
 });

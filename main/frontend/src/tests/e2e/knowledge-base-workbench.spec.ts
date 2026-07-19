@@ -1,14 +1,20 @@
 import { expect, test } from "@playwright/test";
 
+const ACTIVE_ACCESS_TOKEN = [
+  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9",
+  "eyJleHAiOjQxMDI0NDQ4MDB9",
+  "signature",
+].join(".");
+
 test.beforeEach(async ({ page }) => {
-  await page.addInitScript(() => {
-    window.localStorage.setItem("paperx.accessToken", "token-123");
-  });
+  await page.addInitScript((token) => {
+    window.localStorage.setItem("paperx.accessToken", token);
+  }, ACTIVE_ACCESS_TOKEN);
 });
 
 test("FE-E2E-003 知识库详情展示论文列表、上传、统计和问答入口", async ({ page }) => {
   await page.route("**/api/v1/knowledge-bases/3001/papers", async (route) => {
-    expect(route.request().headers()["authorization"]).toBe("Bearer token-123");
+    expect(route.request().headers()["authorization"]).toBe(`Bearer ${ACTIVE_ACCESS_TOKEN}`);
     await route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -42,7 +48,7 @@ test("PAPER-E2E-001 uploads, polls to a terminal status, and does not overlap re
   let maxConcurrentGets = 0;
 
   await page.route("**/api/v1/knowledge-bases/3001/papers", async (route) => {
-    expect(route.request().headers()["authorization"]).toBe("Bearer token-123");
+    expect(route.request().headers()["authorization"]).toBe(`Bearer ${ACTIVE_ACCESS_TOKEN}`);
     if (route.request().method() === "POST") {
       uploaded = true;
       await route.fulfill({
@@ -161,7 +167,7 @@ test("paper upload succeeds when its refresh fails and clears the native file in
   let getRequests = 0;
 
   await page.route("**/api/v1/knowledge-bases/3001/papers", async (route) => {
-    expect(route.request().headers()["authorization"]).toBe("Bearer token-123");
+    expect(route.request().headers()["authorization"]).toBe(`Bearer ${ACTIVE_ACCESS_TOKEN}`);
     if (route.request().method() === "POST") {
       await route.fulfill({
         status: 200,

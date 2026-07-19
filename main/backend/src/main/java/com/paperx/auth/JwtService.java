@@ -41,6 +41,10 @@ public class JwtService {
         return parse(token).filter(claims -> "access".equals(claims.type()));
     }
 
+    public Optional<JwtClaims> parseRefreshToken(String token) {
+        return parse(token).filter(claims -> "refresh".equals(claims.type()));
+    }
+
     private Optional<JwtClaims> parse(String token) {
         try {
             String[] parts = token.split("\\.");

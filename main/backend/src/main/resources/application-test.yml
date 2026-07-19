@@ -1,0 +1,25 @@
+spring:
+  datasource:
+    url: jdbc:mysql://localhost:3307/paperx_test?createDatabaseIfNotExist=true&useUnicode=true&characterEncoding=utf8&serverTimezone=UTC
+    username: paperx
+    password: paperx
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  flyway:
+    enabled: true
+  rabbitmq:
+    host: localhost
+    port: 5672
+    username: paperx
+    password: paperx
+
+paperx:
+  ai-service:
+    base-url: http://localhost:8000
+  minio:
+    endpoint: http://localhost:9000
+    access-key: paperx
+    secret-key: paperx123
+    bucket: paperx-papers-test

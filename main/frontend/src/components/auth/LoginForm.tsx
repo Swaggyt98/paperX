@@ -3,7 +3,7 @@
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiClient, ApiClientError } from "@/lib/api";
-import { setAccessToken } from "@/lib/auth";
+import { setAccessToken, setRefreshToken } from "@/lib/auth";
 
 export function LoginForm() {
   const router = useRouter();
@@ -20,6 +20,7 @@ export function LoginForm() {
     try {
       const response = await apiClient.login({ username, password });
       setAccessToken(response.accessToken);
+      setRefreshToken(response.refreshToken);
       router.push("/knowledge-bases");
     } catch (error) {
       setErrorCode(error instanceof ApiClientError ? error.code : "LOGIN_FAILED");

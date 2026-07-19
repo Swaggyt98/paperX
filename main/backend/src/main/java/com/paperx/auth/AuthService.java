@@ -50,4 +50,34 @@ public class AuthService {
                 new UserProfileResponse(user.id(), user.username(), user.roles(), user.paidEnabled())
         );
     }
+
+    public LoginResponse refresh(RefreshTokenRequest request) {
+        JwtClaims claims = jwtService.parseRefreshToken(request.refreshToken())
+                .orElseThrow(AuthTokenInvalidException::new);
+        UserAccount user = userAccountRepository.findByUsername(claims.username())
+                .filter(UserAccount::enabled)
+                .orElseThrow(AuthTokenInvalidException::new);
+        Integer sessionCount = jdbcTemplate.queryForObject(
+                """
+                        select count(*)
+                        from login_sessions
+                        where user_id = ?
+                          and token_id = ?
+                          and revoked = false
+                          and expires_at > current_timestamp
+                        """,
+                Integer.class,
+                user.id(),
+                claims.tokenId()
+        );
+        if (sessionCount == null || sessionCount == 0) {
+            throw new AuthTokenInvalidException();
+        }
+
+        return new LoginResponse(
+                jwtService.createAccessToken(user),
+                request.refreshToken(),
+                new UserProfileResponse(user.id(), user.username(), user.roles(), user.paidEnabled())
+        );
+    }
 }

@@ -1,4 +1,4 @@
-import { AUTH_UNAUTHORIZED_EVENT, clearAccessToken, getAccessToken } from "@/lib/auth";
+import { AUTH_UNAUTHORIZED_EVENT, clearAccessToken, getAccessToken, getRefreshToken, setAccessToken, setRefreshToken } from "@/lib/auth";
 import { validatePdfFile } from "@/lib/upload-validation";
 import type {
   CreateKnowledgeBaseRequest,
@@ -12,6 +12,7 @@ import type {
 } from "@/types";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "/api/v1";
+const TOKEN_REFRESH_SKEW_MS = 30_000;
 
 export class ApiClientError extends Error {
   readonly status: number;
@@ -36,8 +37,48 @@ async function parseError(response: Response): Promise<ApiClientError> {
   }
 }
 
-async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function refreshAccessToken(): Promise<boolean> {
+  const refreshToken = getRefreshToken();
+  if (!refreshToken) {
+    return false;
+  }
+
+  const response = await fetch(`${API_BASE_URL}/auth/refresh`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ refreshToken }),
+  });
+  if (!response.ok) {
+    return false;
+  }
+
+  const body = (await response.json()) as LoginResponse;
+  setAccessToken(body.accessToken);
+  setRefreshToken(body.refreshToken);
+  return true;
+}
+
+function shouldRefreshBeforeRequest(token: string): boolean {
+  try {
+    const payload = token.split(".")[1];
+    if (!payload) {
+      return false;
+    }
+    const normalizedPayload = payload.replace(/-/g, "+").replace(/_/g, "/");
+    const paddedPayload = normalizedPayload.padEnd(normalizedPayload.length + ((4 - (normalizedPayload.length % 4)) % 4), "=");
+    const body = JSON.parse(atob(paddedPayload)) as { exp?: number };
+    return typeof body.exp === "number" && body.exp * 1000 <= Date.now() + TOKEN_REFRESH_SKEW_MS;
+  } catch {
+    return false;
+  }
+}
+
+async function requestJson<T>(path: string, init: RequestInit = {}, retryOnUnauthorized = true): Promise<T> {
   const token = getAccessToken();
+  if (token && retryOnUnauthorized && path !== "/auth/login" && path !== "/auth/refresh" && shouldRefreshBeforeRequest(token) && (await refreshAccessToken())) {
+    return requestJson<T>(path, init, false);
+  }
+
   const headers = new Headers(init.headers);
 
   if (!(init.body instanceof FormData)) {
@@ -55,10 +96,21 @@ async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> 
 
   if (!response.ok) {
     const error = await parseError(response);
-    if (error.status === 401 && getAccessToken() === token) {
-      clearAccessToken();
-      if (typeof window !== "undefined") {
-        window.dispatchEvent(new Event(AUTH_UNAUTHORIZED_EVENT));
+    if (token && error.status === 401) {
+      const currentToken = getAccessToken();
+      if (retryOnUnauthorized && path !== "/auth/login" && path !== "/auth/refresh") {
+        if (currentToken && currentToken !== token) {
+          return requestJson<T>(path, init, false);
+        }
+        if (currentToken === token && (await refreshAccessToken())) {
+          return requestJson<T>(path, init, false);
+        }
+      }
+      if (currentToken === token) {
+        clearAccessToken();
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new Event(AUTH_UNAUTHORIZED_EVENT));
+        }
       }
     }
     throw error;

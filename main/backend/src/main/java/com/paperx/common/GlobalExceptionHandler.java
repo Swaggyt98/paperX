@@ -1,6 +1,7 @@
 package com.paperx.common;
 
 import com.paperx.auth.InvalidCredentialsException;
+import com.paperx.auth.AuthTokenInvalidException;
 import com.paperx.paper.PaperCopyrightRequiredException;
 import com.paperx.paper.PaperTooLargeException;
 import com.paperx.paper.PaperTypeInvalidException;
@@ -9,6 +10,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -16,6 +18,12 @@ public class GlobalExceptionHandler {
     ResponseEntity<ApiError> handleInvalidCredentials() {
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                 .body(new ApiError("AUTH_INVALID_CREDENTIALS", "Invalid username or password."));
+    }
+
+    @ExceptionHandler(AuthTokenInvalidException.class)
+    ResponseEntity<ApiError> handleInvalidToken() {
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                .body(new ApiError("AUTH_TOKEN_INVALID", "Authentication token is invalid."));
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -38,6 +46,12 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(PaperTooLargeException.class)
     ResponseEntity<ApiError> handlePaperTooLarge() {
+        return ResponseEntity.badRequest()
+                .body(new ApiError("PAPER_TOO_LARGE", "PDF file is too large."));
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    ResponseEntity<ApiError> handleMaxUploadSizeExceeded() {
         return ResponseEntity.badRequest()
                 .body(new ApiError("PAPER_TOO_LARGE", "PDF file is too large."));
     }
