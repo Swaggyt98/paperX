@@ -124,8 +124,12 @@ class PaperParseCallbackApiTest {
 
         String paperStatus = jdbcTemplate.queryForObject("select status from papers where id = 4001", String.class);
         String taskStatus = jdbcTemplate.queryForObject("select status from paper_parse_tasks where id = 5001", String.class);
+        Integer pageCount = jdbcTemplate.queryForObject("select page_count from papers where id = 4001", Integer.class);
+        Integer paragraphCount = jdbcTemplate.queryForObject("select paragraph_count from paper_parse_tasks where id = 5001", Integer.class);
 
         assertThat(paperStatus).isEqualTo("PARSED");
         assertThat(taskStatus).isEqualTo("SUCCEEDED");
+        assertThat(pageCount).isEqualTo(3);
+        assertThat(paragraphCount).isEqualTo(12);
     }
 }

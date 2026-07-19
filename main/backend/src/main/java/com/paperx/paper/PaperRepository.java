@@ -98,13 +98,14 @@ public class PaperRepository {
         );
     }
 
-    public void markParseSucceeded(Long taskId) {
+    public void markParseSucceeded(Long taskId, Integer pageCount, Integer paragraphCount) {
         Long paperId = findPaperIdByTaskId(taskId);
         jdbcTemplate.update(
-                "update paper_parse_tasks set status = 'SUCCEEDED', error_code = null, error_message = null, finished_at = current_timestamp where id = ?",
+                "update paper_parse_tasks set status = 'SUCCEEDED', paragraph_count = ?, error_code = null, error_message = null, finished_at = current_timestamp where id = ?",
+                paragraphCount,
                 taskId
         );
-        jdbcTemplate.update("update papers set status = 'PARSED' where id = ?", paperId);
+        jdbcTemplate.update("update papers set status = 'PARSED', page_count = ? where id = ?", pageCount, paperId);
     }
 
     public void markParseFailed(Long taskId, String errorCode, String errorMessage) {

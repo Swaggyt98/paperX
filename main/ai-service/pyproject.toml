@@ -8,6 +8,7 @@ dependencies = [
   "pydantic",
   "minio",
   "pika",
+  "pypdf",
   "pytest",
 ]
 

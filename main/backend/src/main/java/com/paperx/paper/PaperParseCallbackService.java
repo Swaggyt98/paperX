@@ -12,7 +12,7 @@ public class PaperParseCallbackService {
 
     public void applyResult(Long taskId, PaperParseCallbackRequest request) {
         if ("SUCCEEDED".equals(request.status())) {
-            paperRepository.markParseSucceeded(taskId);
+            paperRepository.markParseSucceeded(taskId, request.pageCount(), request.paragraphCount());
             return;
         }
         paperRepository.markParseFailed(taskId, request.errorCode(), request.errorMessage());
