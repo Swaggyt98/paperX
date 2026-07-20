@@ -1,0 +1,94 @@
+from enum import Enum
+from typing import Literal
+
+from pydantic import BaseModel, Field, model_validator
+
+
+class AnswerMode(str, Enum):
+    CONCISE = "concise"
+    DETAILED = "detailed"
+    ACADEMIC = "academic"
+    TABLE_COMPARE = "table_compare"
+    REVIEW = "review"
+    EXPERIMENT_DESIGN = "experiment_design"
+    EVIDENCE_ONLY = "evidence_only"
+
+
+class SupportLabel(str, Enum):
+    DIRECT = "DIRECT"
+    INDIRECT = "INDIRECT"
+    IRRELEVANT = "IRRELEVANT"
+
+
+class EvidenceLevel(str, Enum):
+    HIGH = "HIGH"
+    MEDIUM = "MEDIUM"
+    LOW = "LOW"
+
+
+class EvidenceDecision(BaseModel):
+    chunk_id: str
+    support: SupportLabel
+
+
+class EvidenceJudgment(BaseModel):
+    decisions: list[EvidenceDecision]
+
+
+class AnswerSection(BaseModel):
+    heading: str
+    content: str
+    citation_chunk_ids: list[str]
+
+
+class AnswerDraft(BaseModel):
+    conclusion: str
+    conclusion_citation_chunk_ids: list[str] = Field(min_length=1)
+    sections: list[AnswerSection]
+    suggested_reading: list[str]
+    unsupported_parts: list[str]
+    uncertainty: str
+    contains_inference: bool
+
+
+class AgentCitation(BaseModel):
+    label: str
+    chunk_id: str
+    paper_id: int
+    paragraph_id: int
+    page_no: int
+    quote_text: str
+    support_claim: str
+
+
+class RetrievedPaper(BaseModel):
+    paper_id: int
+    score: float
+
+
+class AgentResult(BaseModel):
+    status: Literal["ANSWERED", "REFUSED"]
+    answer: str
+    citations: list[AgentCitation] = Field(default_factory=list)
+    evidence_level: EvidenceLevel | None = None
+    retrieved_papers: list[RetrievedPaper] = Field(default_factory=list)
+    uncertainty: str
+    error_code: str | None = None
+    missing_evidence: list[str] = Field(default_factory=list)
+    suggested_paper_directions: list[str] = Field(default_factory=list)
+    retrieval_chunk_ids: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_status_contract(self) -> "AgentResult":
+        if self.status == "ANSWERED" and self.evidence_level is None:
+            raise ValueError("answered results require evidence_level")
+        if self.status == "REFUSED":
+            if self.error_code != "QA_EVIDENCE_NOT_FOUND":
+                raise ValueError("refused results require QA_EVIDENCE_NOT_FOUND")
+            if self.citations:
+                raise ValueError("refused results cannot contain citations")
+        return self
+
+
+class InvalidAgentOutput(ValueError):
+    pass

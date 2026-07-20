@@ -88,7 +88,7 @@ cd ../..
 ```powershell
 conda activate paperx-ai
 python -c "import sys, torch; print(sys.executable); print(torch.__version__); print(torch.cuda.is_available()); print(torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CUDA unavailable')"
-python -c "import sentence_transformers, pymilvus; print('AI dependencies OK')"
+python -c "import sentence_transformers, pymilvus, langgraph, langchain_core, langchain_openai; print('AI dependencies OK')"
 ```
 
 正常情况下解释器路径包含 `envs\paperx-ai`，CUDA 可用性输出 `True`，并显示 NVIDIA 显卡名称。Embedding Worker 首次启动时会下载并缓存 BGE 模型，因此第一次处理论文会更慢。

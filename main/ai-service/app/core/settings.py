@@ -45,3 +45,8 @@ class Settings:
     )
     embedding_model: str = os.getenv("EMBEDDING_MODEL", "BAAI/bge-small-zh-v1.5")
     embedding_dimension: int = int(os.getenv("EMBEDDING_DIMENSION", "512"))
+    llm_base_url: str = os.getenv("LLM_BASE_URL", "https://api.openai.com/v1")
+    llm_api_key: str = os.getenv("LLM_API_KEY", "")
+    llm_model: str = os.getenv("LLM_MODEL", "")
+    llm_timeout_seconds: float = float(os.getenv("LLM_TIMEOUT_SECONDS", "60"))
+    qa_retrieval_top_k: int = int(os.getenv("QA_RETRIEVAL_TOP_K", "8"))
