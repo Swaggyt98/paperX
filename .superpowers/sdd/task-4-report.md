@@ -39,3 +39,32 @@ Completed on 2026-07-20. Implemented only Task 4: Flyway QA persistence schema, 
 
 - Existing Maven output still contains the repository's Mockito dynamic-agent warnings, Flyway's MySQL 8.4 support warning, and the intentional Rabbit publish-failure test log; all 42 tests pass.
 - `AGENTS.md` progress was not changed because the overall QA/Agent MVP remains incomplete; this commit completes only its Task 4 backend slice.
+
+## Review Fix - 2026-07-20
+
+### Changes
+
+- Replaced the single-value answer-mode check with an exact ordered contract for all seven wire values and verified JSON serialization/deserialization round-trip for every enum constant.
+- Added a session-list fixture whose two sessions have identical `updated_at` values and asserted the deterministic secondary order `id desc` (`6102`, then `6101`).
+- Production behavior was not changed; both temporary mutations were restored before GREEN verification.
+
+### Sensitivity RED Evidence
+
+| Command | Temporary mutation | Exact result |
+| --- | --- | --- |
+| `cd main/backend; mvn -Dtest=QaSessionApiTest#answerModesUseAllAgentWireValues test` | Changed `DETAILED` wire value from `detailed` to `detail`. | Exit 1; 1 test, 1 failure, 0 errors; exact-list assertion reported missing `detailed` and unexpected `detail`. |
+| `cd main/backend; mvn -Dtest=QaSessionApiTest#listsEqualUpdatedTimesBySessionIdDescending test` | Reversed the SQL tie-breaker from `id desc` to `id asc`. | Exit 1; 1 test, 1 failure, 0 errors; expected first session `6102`, received `6101`. |
+
+### GREEN Evidence
+
+| Command | Exact result |
+| --- | --- |
+| `cd main/backend; mvn -Dtest=QaSessionApiTest test` | Exit 0; 13 tests, 0 failures, 0 errors, 0 skipped; `BUILD SUCCESS`, 12.913 s. |
+| `cd main/backend; mvn test` | Exit 0; 43 tests, 0 failures, 0 errors, 0 skipped; `BUILD SUCCESS`, 16.002 s. |
+
+### Review Self-Check and Concerns
+
+- `git diff` confirms no production file changes remain; only `QaSessionApiTest` and this report are changed.
+- The exact wire-value list detects missing, extra, reordered, or misspelled values, while per-value round trips verify both Jackson directions.
+- The equal-timestamp fixture removes the primary sort key as a differentiator, and the reversed-order mutation proves the secondary assertion is active.
+- No new concern beyond the existing Maven Mockito/Flyway warnings and intentional Rabbit failure-test log; all 43 tests pass.

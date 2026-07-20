@@ -15,6 +15,8 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.Instant;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -109,6 +111,19 @@ class QaSessionApiTest {
                 .andExpect(jsonPath("$.list[0].title").value("Newest"))
                 .andExpect(jsonPath("$.list[0].createdAt").exists())
                 .andExpect(jsonPath("$.list[0].updatedAt").exists())
+                .andExpect(jsonPath("$.list[1].sessionId").value(6101));
+    }
+
+    @Test
+    void listsEqualUpdatedTimesBySessionIdDescending() throws Exception {
+        String sameUpdatedAt = "2026-07-20T04:00:00Z";
+        insertSession(6101L, 3001L, 1001L, "Lower id", "2026-07-20T01:00:00Z", sameUpdatedAt);
+        insertSession(6102L, 3001L, 1001L, "Higher id", "2026-07-20T02:00:00Z", sameUpdatedAt);
+
+        mockMvc.perform(get("/api/v1/knowledge-bases/{kbId}/qa/sessions", 3001L)
+                        .header("Authorization", "Bearer " + demoToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.list[0].sessionId").value(6102))
                 .andExpect(jsonPath("$.list[1].sessionId").value(6101));
     }
 
@@ -213,10 +228,25 @@ class QaSessionApiTest {
     }
 
     @Test
-    void answerModesUseAgentWireValues() throws Exception {
-        assertThat(objectMapper.writeValueAsString(QaAnswerMode.TABLE_COMPARE)).isEqualTo("\"table_compare\"");
-        assertThat(objectMapper.readValue("\"table_compare\"", QaAnswerMode.class))
-                .isEqualTo(QaAnswerMode.TABLE_COMPARE);
+    void answerModesUseAllAgentWireValues() throws Exception {
+        List<String> expected = List.of(
+                "concise",
+                "detailed",
+                "academic",
+                "table_compare",
+                "review",
+                "experiment_design",
+                "evidence_only"
+        );
+        assertThat(Arrays.stream(QaAnswerMode.values()).map(QaAnswerMode::value))
+                .containsExactlyElementsOf(expected);
+
+        for (int index = 0; index < expected.size(); index++) {
+            QaAnswerMode mode = QaAnswerMode.values()[index];
+            String json = objectMapper.writeValueAsString(mode);
+            assertThat(json).isEqualTo("\"" + expected.get(index) + "\"");
+            assertThat(objectMapper.readValue(json, QaAnswerMode.class)).isEqualTo(mode);
+        }
     }
 
     private void insertUser(Long id, String username) {
