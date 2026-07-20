@@ -1,59 +1,41 @@
-# Task 4 Report: Knowledge Base Paper Workbench
+# Task 4 Report: Backend QA Schema, Sessions, and History API
 
 ## Status
 
-Completed. Implemented the knowledge-base detail route at `/knowledge-bases/[id]` with paper listing, PDF upload, parse status display, processing polling, and a disabled QA entry point.
+Completed on 2026-07-20. Implemented only Task 4: Flyway QA persistence schema, authenticated session creation/list/detail APIs, current-user/current-knowledge-base ownership checks, validation, stable errors, history ordering, and the seven answer-mode wire values. No AI client, question submission, answer/citation persistence, fallback, async QA, or citation endpoint was added.
 
-## Scope
+## Files
 
-- Added `PaperStatusBadge`, `PaperList`, and `PaperUploadPanel`.
-- Added the disabled `AskEntryPanel`; it does not imply QA support is available.
-- Added the client-side workbench route and connected it only to `apiClient.listPapers` and `apiClient.uploadPaper`.
-- Reused `validatePdfFile` from Task 1 without changing its implementation or tests.
-- Added `knowledge-base-workbench.spec.ts` for `FE-E2E-003` and `PAPER-E2E-001`.
+- Added `main/backend/src/main/resources/db/migration/V10__qa_schema.sql`.
+- Added QA request/response/access/enum/exception records and `QaRepository`, `QaSessionService`, `QaController` under `main/backend/src/main/java/com/paperx/qa/`.
+- Added `main/backend/src/main/java/com/paperx/knowledgebase/KnowledgeBaseForbiddenException.java` so Task 4 can return the required stable `KB_FORBIDDEN` body.
+- Updated `main/backend/src/main/java/com/paperx/common/GlobalExceptionHandler.java`.
+- Added `main/backend/src/test/java/com/paperx/qa/QaSessionApiTest.java` with 12 tests.
 
-## TDD Evidence
+## RED Evidence
 
-1. Added the workbench E2E tests before the workbench route and components existed.
-2. Ran `npm run test:e2e -- knowledge-base-workbench.spec.ts`; both tests failed before implementation because the workbench route was absent.
-3. After implementation, the initial E2E run identified two ambiguous text locators in the test. The assertions were tightened to target the upload heading and exact status text; no production behavior change was needed.
-4. Reran focused E2E: both `FE-E2E-003` and `PAPER-E2E-001` assertions passed.
-
-## Verification
-
-| Command | Result |
+| Command | Exact result |
 | --- | --- |
-| `npm test -- --run src/tests/upload-validation.test.ts` | All 3 assertions passed, then Vitest stayed in watch mode and the shell command timed out. |
-| `npm exec vitest -- run src/tests/upload-validation.test.ts` | Passed: 1 file, 3 tests. |
-| `npm run test:e2e -- knowledge-base-workbench.spec.ts` | Both focused assertions passed: `FE-E2E-003` and `PAPER-E2E-001`. The shell command timed out during Windows teardown after the assertions completed. |
-| `npm run build` | Passed; Next.js compiled successfully and emitted `/knowledge-bases/[id]`. |
+| `cd main/backend; mvn -Dtest=QaSessionApiTest test` | Exit 1; 10 tests, 0 failures, 10 errors. Expected cause: V10 did not exist, so setup failed on missing `retrieval_records`. |
+| `cd main/backend; mvn -Dtest=QaSessionApiTest test` after adding the enum wire-contract test | Exit 1 during `testCompile`; three missing-symbol errors for `QaAnswerMode`. |
+| `cd main/backend; mvn -Dtest=QaSessionApiTest#rejectsSessionWhoseKnowledgeBaseIsNoLongerOwnedBySessionUser test` with the current-KB-owner guard deliberately removed | Exit 1; 1 test, 1 failure, 0 errors; expected 403 but received 200. |
 
-## Commit
+## GREEN and Full-Suite Evidence
 
-- `feat: add knowledge base paper workbench`
+| Command | Exact result |
+| --- | --- |
+| `cd main/backend; mvn -Dtest=QaSessionApiTest test` | Exit 0; 12 tests, 0 failures, 0 errors, 0 skipped; `BUILD SUCCESS`, 13.925 s. |
+| `cd main/backend; mvn test` | Exit 0; 42 tests, 0 failures, 0 errors, 0 skipped; `BUILD SUCCESS`, 15.612 s. |
+
+## Self-Review
+
+- Flyway: verified the exact four-table schema against MySQL `SHOW CREATE TABLE`; required composite indexes, two unique constraints, all FKs, and specified delete cascades are present.
+- Transactions: create is transactional; list/get/`requireOwned` are read-only transactions; Task 5 long-running AI work is absent.
+- Ownership/IDOR: all routes inherit JWT authentication; create/list first resolve the KB and return `KB_FORBIDDEN` for another owner; get distinguishes unknown session (404) from another owner's session (403) exactly as specified and also rechecks the KB's current owner.
+- Ordering/API: list is intentionally unpaginated for Task 4 and ordered by `updated_at desc, id desc`; messages use `created_at, id`; create returns only `sessionId`; list returns `list/total`; detail returns `session/messages`, with empty per-message `citations` until Task 5.
+- SQL is parameterized. QA test teardown leaves zero sessions. Search confirmed no Task 5 AI, answer persistence, fallback, RabbitMQ, or citation-service code leaked into this task.
 
 ## Concerns
 
-- Playwright's focused test command reports both tests as `ok`, then exceeds the command timeout during Windows teardown. This matches the known environment limitation around process cleanup; no broad process-killing workaround was added.
-- The requested `npm test -- --run ...` form unexpectedly launches Vitest watch mode in this environment. The equivalent non-watch Vitest command was run and passed.
-
-## Fix Follow-up
-
-### Root Cause Evidence
-
-- `handleUpload` caught an `ApiClientError` and returned normally, so `PaperUploadPanel` treated the resolved callback as a successful upload and cleared its selected file and copyright confirmation. The new `PAPER-E2E-005` reproduced this before the fix: the backend error code rendered, but the checkbox was unchecked after the failed POST.
-- Processing polling used `setInterval`, which can issue a new `listPapers` call before the previous request resolves. Refreshes now use sequential `setTimeout` scheduling, and a monotonic refresh id prevents an older response or error from replacing newer state.
-- A successful active refresh now clears the displayed stale load/poll error code.
-
-### Tests Run
-
-| Command | Result | Exit code |
-| --- | --- | --- |
-| `npm run test:e2e -- knowledge-base-workbench.spec.ts` before production fix | First four assertions passed; `PAPER-E2E-005` failed as expected because the copyright checkbox was cleared after an API failure. The process later timed out during Windows teardown. | 124 |
-| `npm exec vitest -- run src/tests/upload-validation.test.ts` | Passed: 1 file, 3 tests. | 0 |
-| `npm run test:e2e -- knowledge-base-workbench.spec.ts` after fix | All 5 assertions passed, including non-PDF blocking, copyright blocking, and failed-upload retry state/error code. The process timed out during Windows teardown after assertions completed. | 124 |
-| `npm run build` | Passed; Next.js compiled and emitted `/knowledge-bases/[id]`. | 0 |
-
-### Concerns
-
-- The focused Playwright command still exits 124 only because the Windows teardown exceeds the command timeout after all five assertions report `ok`; no process-killing workaround was added.
+- Existing Maven output still contains the repository's Mockito dynamic-agent warnings, Flyway's MySQL 8.4 support warning, and the intentional Rabbit publish-failure test log; all 42 tests pass.
+- `AGENTS.md` progress was not changed because the overall QA/Agent MVP remains incomplete; this commit completes only its Task 4 backend slice.
