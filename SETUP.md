@@ -36,6 +36,8 @@ cd paperX
 Copy-Item main/.env.example main/.env
 ```
 
+`main/.env` 只会被 Docker Compose 自动读取，用于 MySQL、RabbitMQ、MinIO 和 Milvus。手动启动的 Spring Boot 与 Python 进程不会自动读取该文件；下面的启动命令会分别显式声明 `local` 环境。本地 profile 内置了一组仅供开发机使用的匹配服务令牌，因此不需要在每个终端手工维护令牌。
+
 本地默认端口：
 
 | 服务 | 端口 |
@@ -131,6 +133,7 @@ cd ..
 
 ```powershell
 cd E:\paperX\main\backend
+$env:SPRING_PROFILES_ACTIVE = "local"
 mvn spring-boot:run
 ```
 
@@ -139,6 +142,7 @@ mvn spring-boot:run
 ```powershell
 conda activate paperx-ai
 cd E:\paperX\main\ai-service
+$env:APP_ENV = "local"
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
@@ -147,6 +151,7 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```powershell
 conda activate paperx-ai
 cd E:\paperX\main\ai-service
+$env:APP_ENV = "local"
 python -m app.core.rabbitmq_worker
 ```
 
@@ -155,6 +160,7 @@ python -m app.core.rabbitmq_worker
 ```powershell
 conda activate paperx-ai
 cd E:\paperX\main\ai-service
+$env:APP_ENV = "local"
 python -m app.core.embedding_worker
 ```
 
@@ -181,6 +187,25 @@ npm run dev
 - 前端：`http://localhost:3000`
 - 后端：`http://localhost:8080`
 - AI 健康检查：`http://localhost:8000/health`
+
+如需在问答页面完成前直接验证检索，可从知识库页面 URL 获取知识库 ID，替换下面的 `3001` 后在 PowerShell 执行：
+
+```powershell
+$body = @{
+    knowledgeBaseId = 3001
+    query = "这篇论文使用了什么数据集？"
+    topK = 5
+} | ConvertTo-Json
+
+Invoke-RestMethod `
+    -Method Post `
+    -Uri "http://127.0.0.1:8000/api/v1/retrieval/search" `
+    -Headers @{ "X-PaperX-Internal-Token" = "paperx-local-development-token" } `
+    -ContentType "application/json" `
+    -Body $body
+```
+
+这里的固定令牌仅用于本地直接调试内部检索接口；正常网页登录、上传论文不需要手工输入令牌。非本地环境必须显式配置 `PAPERX_INTERNAL_TOKEN`，且后端与 AI 服务使用相同值。
 
 ## 8. 运行测试
 

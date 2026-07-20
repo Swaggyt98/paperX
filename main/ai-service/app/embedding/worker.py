@@ -15,6 +15,8 @@ class EmbeddingBackendClient(Protocol):
         status: str,
         error_code: str | None = None,
         error_message: str | None = None,
+        *,
+        embedding_version: str,
     ) -> None:
         """Report indexing status to the backend."""
 
@@ -46,10 +48,20 @@ class EmbeddingWorker:
         self._expected_dimension = expected_dimension
 
     def handle(self, message: EmbeddingTaskMessage) -> None:
-        self._backend.report_embedding_status(message.paper_id, "PROCESSING")
         source = self._backend.get_embedding_source(message.paper_id)
+        if (
+            source is not None
+            and source.embedding_status == "SUCCEEDED"
+            and source.embedding_version == message.embedding_version
+        ):
+            return
+        self._backend.report_embedding_status(
+            message.paper_id,
+            "PROCESSING",
+            embedding_version=message.embedding_version,
+        )
         if source is None or not source.paragraphs:
-            self._fail(message.paper_id, "EMB_SOURCE_NOT_FOUND", "Paper paragraphs were not found.")
+            self._fail(message, "EMB_SOURCE_NOT_FOUND", "Paper paragraphs were not found.")
             return
 
         try:
@@ -60,16 +72,16 @@ class EmbeddingWorker:
                 self._provider,
             )
         except Exception as exc:
-            self._fail(message.paper_id, "EMB_MODEL_FAILED", str(exc))
+            self._fail(message, "EMB_MODEL_FAILED", str(exc))
             return
         if not chunks:
             try:
                 self._store.delete_paper(message.paper_id)
             except Exception as exc:
-                self._fail(message.paper_id, "EMB_MILVUS_FAILED", str(exc))
+                self._fail(message, "EMB_MILVUS_FAILED", str(exc))
                 return
             self._fail(
-                message.paper_id,
+                message,
                 "EMB_SOURCE_NOT_FOUND",
                 "Paper paragraphs did not contain indexable text.",
             )
@@ -77,20 +89,20 @@ class EmbeddingWorker:
         try:
             vectors = self._provider.embed_documents([chunk.text for chunk in chunks])
         except Exception as exc:
-            self._fail(message.paper_id, "EMB_MODEL_FAILED", str(exc))
+            self._fail(message, "EMB_MODEL_FAILED", str(exc))
             return
 
         received_dimension = next((len(vector) for vector in vectors if len(vector) != self._expected_dimension), None)
         if len(vectors) != len(chunks):
             self._fail(
-                message.paper_id,
+                message,
                 "EMB_DIMENSION_MISMATCH",
                 f"Expected {len(chunks)} vectors, received {len(vectors)}.",
             )
             return
         if received_dimension is not None:
             self._fail(
-                message.paper_id,
+                message,
                 "EMB_DIMENSION_MISMATCH",
                 f"Expected {self._expected_dimension} dimensions, received {received_dimension}.",
             )
@@ -103,15 +115,20 @@ class EmbeddingWorker:
                 self._store.delete_paper(message.paper_id)
             except Exception:
                 pass
-            self._fail(message.paper_id, "EMB_MILVUS_FAILED", str(exc))
+            self._fail(message, "EMB_MILVUS_FAILED", str(exc))
             return
 
-        self._backend.report_embedding_status(message.paper_id, "SUCCEEDED")
-
-    def _fail(self, paper_id: int, error_code: str, error_message: str) -> None:
         self._backend.report_embedding_status(
-            paper_id,
+            message.paper_id,
+            "SUCCEEDED",
+            embedding_version=message.embedding_version,
+        )
+
+    def _fail(self, message: EmbeddingTaskMessage, error_code: str, error_message: str) -> None:
+        self._backend.report_embedding_status(
+            message.paper_id,
             "FAILED",
             error_code,
             error_message,
+            embedding_version=message.embedding_version,
         )

@@ -20,6 +20,7 @@ class MilvusChunkStore:
         self._collection = collection
         self._dimension = dimension
         self._collection_ready = False
+        self._collection_loaded = False
 
     def replace_paper_chunks(
         self,
@@ -68,6 +69,9 @@ class MilvusChunkStore:
         top_k: int,
     ) -> list[SearchHit]:
         self._ensure_collection()
+        if not self._collection_loaded:
+            self._client.load_collection(collection_name=self._collection)
+            self._collection_loaded = True
         results = self._client.search(
             collection_name=self._collection,
             data=[vector],
@@ -88,36 +92,67 @@ class MilvusChunkStore:
     def _ensure_collection(self) -> None:
         if self._collection_ready:
             return
-        if self._client.has_collection(collection_name=self._collection):
-            self._collection_ready = True
-            return
-
         from pymilvus import DataType, MilvusClient
 
-        schema = MilvusClient.create_schema(auto_id=False, enable_dynamic_field=False)
-        schema.add_field("chunk_id", DataType.VARCHAR, is_primary=True, max_length=120)
-        schema.add_field("knowledge_base_id", DataType.INT64)
-        schema.add_field("paper_id", DataType.INT64)
-        schema.add_field("paragraph_id", DataType.INT64)
-        schema.add_field("paragraph_ids", DataType.JSON)
-        schema.add_field("page_no", DataType.INT64)
-        schema.add_field("chunk_index", DataType.INT64)
-        schema.add_field("text", DataType.VARCHAR, max_length=65535)
-        schema.add_field("embedding_model", DataType.VARCHAR, max_length=255)
-        schema.add_field("embedding", DataType.FLOAT_VECTOR, dim=self._dimension)
+        if not self._client.has_collection(collection_name=self._collection):
+            schema = MilvusClient.create_schema(auto_id=False, enable_dynamic_field=False)
+            schema.add_field("chunk_id", DataType.VARCHAR, is_primary=True, max_length=120)
+            schema.add_field("knowledge_base_id", DataType.INT64)
+            schema.add_field("paper_id", DataType.INT64)
+            schema.add_field("paragraph_id", DataType.INT64)
+            schema.add_field("paragraph_ids", DataType.JSON)
+            schema.add_field("page_no", DataType.INT64)
+            schema.add_field("chunk_index", DataType.INT64)
+            schema.add_field("text", DataType.VARCHAR, max_length=65535)
+            schema.add_field("embedding_model", DataType.VARCHAR, max_length=255)
+            schema.add_field("embedding", DataType.FLOAT_VECTOR, dim=self._dimension)
 
-        index_params = self._client.prepare_index_params()
-        index_params.add_index(
-            field_name="embedding",
-            index_type="AUTOINDEX",
-            metric_type="COSINE",
-        )
-        self._client.create_collection(
+            index_params = self._client.prepare_index_params()
+            index_params.add_index(
+                field_name="embedding",
+                index_type="AUTOINDEX",
+                metric_type="COSINE",
+            )
+            try:
+                self._client.create_collection(
+                    collection_name=self._collection,
+                    schema=schema,
+                    index_params=index_params,
+                    consistency_level="Strong",
+                )
+            except Exception:
+                if not self._client.has_collection(collection_name=self._collection):
+                    raise
+
+        description = self._client.describe_collection(collection_name=self._collection)
+        fields = {field["name"]: field for field in description["fields"]}
+        expected_types = {
+            "chunk_id": DataType.VARCHAR,
+            "knowledge_base_id": DataType.INT64,
+            "paper_id": DataType.INT64,
+            "paragraph_id": DataType.INT64,
+            "paragraph_ids": DataType.JSON,
+            "page_no": DataType.INT64,
+            "chunk_index": DataType.INT64,
+            "text": DataType.VARCHAR,
+            "embedding_model": DataType.VARCHAR,
+            "embedding": DataType.FLOAT_VECTOR,
+        }
+        if (
+            any(fields.get(name, {}).get("type") != data_type for name, data_type in expected_types.items())
+            or not fields["chunk_id"].get("is_primary")
+        ):
+            raise RuntimeError(f"Milvus collection {self._collection} has an incompatible schema.")
+        if fields["embedding"].get("params", {}).get("dim") != self._dimension:
+            raise RuntimeError(
+                f"Milvus collection {self._collection} has an incompatible vector dimension."
+            )
+        index = self._client.describe_index(
             collection_name=self._collection,
-            schema=schema,
-            index_params=index_params,
-            consistency_level="Strong",
+            index_name="embedding",
         )
+        if index.get("field_name") != "embedding" or index.get("metric_type") != "COSINE":
+            raise RuntimeError(f"Milvus collection {self._collection} requires a COSINE embedding index.")
         self._collection_ready = True
 
     @staticmethod

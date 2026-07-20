@@ -19,6 +19,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.doThrow;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -179,6 +180,99 @@ class PaperParseCallbackApiTest {
     }
 
     @Test
+    void duplicateParseSuccessDoesNotResetEmbeddingOrReplaceParagraphs() throws Exception {
+        Map<String, Object> firstResult = Map.of(
+                "status", "SUCCEEDED",
+                "pageCount", 1,
+                "paragraphCount", 1,
+                "paragraphs", List.of(Map.of(
+                        "pageNo", 1,
+                        "paragraphIndex", 0,
+                        "text", "Original paragraph."
+                ))
+        );
+        postCallback(firstResult);
+        Long paragraphId = jdbcTemplate.queryForObject(
+                "select id from paper_paragraphs where paper_id = 4001",
+                Long.class
+        );
+        jdbcTemplate.update(
+                "update papers set embedding_status = 'SUCCEEDED', embedding_version = 'bge-small-zh-v1.5-v1', indexed_at = current_timestamp where id = 4001"
+        );
+
+        postCallback(Map.of(
+                "status", "SUCCEEDED",
+                "pageCount", 2,
+                "paragraphCount", 1,
+                "paragraphs", List.of(Map.of(
+                        "pageNo", 2,
+                        "paragraphIndex", 0,
+                        "text", "Redelivered paragraph."
+                ))
+        ));
+
+        assertThat(jdbcTemplate.queryForObject(
+                "select id from paper_paragraphs where paper_id = 4001",
+                Long.class
+        )).isEqualTo(paragraphId);
+        assertThat(jdbcTemplate.queryForObject(
+                "select text from paper_paragraphs where paper_id = 4001",
+                String.class
+        )).isEqualTo("Original paragraph.");
+        assertThat(jdbcTemplate.queryForObject(
+                "select embedding_status from papers where id = 4001",
+                String.class
+        )).isEqualTo("SUCCEEDED");
+        assertThat(jdbcTemplate.queryForObject(
+                "select embedding_version from papers where id = 4001",
+                String.class
+        )).isEqualTo("bge-small-zh-v1.5-v1");
+        verify(rabbitTemplate, times(1)).convertAndSend(
+                "paperx.paper.embedding",
+                "paper.embedding.requested",
+                new PaperEmbeddingMessage(4001L, 3001L, "bge-small-zh-v1.5-v1")
+        );
+    }
+
+    @Test
+    void failureAfterSuccessfulCallbackDoesNotOverwriteCompletedParse() throws Exception {
+        postCallback(Map.of(
+                "status", "SUCCEEDED",
+                "pageCount", 1,
+                "paragraphCount", 1,
+                "paragraphs", List.of(Map.of(
+                        "pageNo", 1,
+                        "paragraphIndex", 0,
+                        "text", "Committed paragraph."
+                ))
+        ));
+
+        postCallback(Map.of(
+                "status", "FAILED",
+                "errorCode", "PARSER_FAILED",
+                "errorMessage", "transient retry failure"
+        ));
+
+        assertThat(jdbcTemplate.queryForObject(
+                "select status from paper_parse_tasks where id = 5001",
+                String.class
+        )).isEqualTo("SUCCEEDED");
+        assertThat(jdbcTemplate.queryForObject(
+                "select status from papers where id = 4001",
+                String.class
+        )).isEqualTo("PARSED");
+        assertThat(jdbcTemplate.queryForObject(
+                "select text from paper_paragraphs where paper_id = 4001",
+                String.class
+        )).isEqualTo("Committed paragraph.");
+        verify(rabbitTemplate, times(1)).convertAndSend(
+                "paperx.paper.embedding",
+                "paper.embedding.requested",
+                new PaperEmbeddingMessage(4001L, 3001L, "bge-small-zh-v1.5-v1")
+        );
+    }
+
+    @Test
     void internalParseCallbackRejectsMissingServiceToken() throws Exception {
         mockMvc.perform(post("/api/v1/internal/paper-parse-tasks/{taskId}/callback", 5001L)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -224,5 +318,13 @@ class PaperParseCallbackApiTest {
                 .isEqualTo("FAILED");
         assertThat(jdbcTemplate.queryForObject("select embedding_error_code from papers where id = 4001", String.class))
                 .isEqualTo("EMB_PUBLISH_FAILED");
+    }
+
+    private void postCallback(Map<String, Object> payload) throws Exception {
+        mockMvc.perform(post("/api/v1/internal/paper-parse-tasks/{taskId}/callback", 5001L)
+                        .header("X-PaperX-Internal-Token", "test-internal-token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(payload)))
+                .andExpect(status().isOk());
     }
 }

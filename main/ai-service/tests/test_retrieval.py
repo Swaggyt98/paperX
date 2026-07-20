@@ -67,6 +67,27 @@ def test_retrieval_api_requires_internal_token() -> None:
     assert response.status_code == 401
 
 
+def test_retrieval_auth_runs_before_service_construction() -> None:
+    calls = 0
+
+    def build_service() -> RetrievalService:
+        nonlocal calls
+        calls += 1
+        return RetrievalService(QueryProvider(), RecordingSearchStore(), expected_dimension=4)
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_retrieval_service] = build_service
+
+    response = TestClient(app).post(
+        "/api/v1/retrieval/search",
+        json={"knowledgeBaseId": 3001, "query": "used dataset", "topK": 5},
+    )
+
+    assert response.status_code == 401
+    assert calls == 0
+
+
 def test_retrieval_api_returns_traceable_camel_case_results() -> None:
     store = RecordingSearchStore()
     response = make_client(store).post(

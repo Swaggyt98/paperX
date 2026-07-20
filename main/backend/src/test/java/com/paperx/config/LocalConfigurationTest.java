@@ -10,6 +10,19 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class LocalConfigurationTest {
     @Test
+    void baseConfigurationDoesNotActivateLocalProfile() throws Exception {
+        YamlPropertySourceLoader loader = new YamlPropertySourceLoader();
+        MutablePropertySources sources = new MutablePropertySources();
+        loader.load("application", new ClassPathResource("application.yml"))
+                .forEach(sources::addLast);
+
+        String activeProfile = new PropertySourcesPropertyResolver(sources)
+                .getProperty("spring.profiles.active");
+
+        assertThat(activeProfile).isNull();
+    }
+
+    @Test
     void localProfileProvidesDevelopmentInternalToken() throws Exception {
         YamlPropertySourceLoader loader = new YamlPropertySourceLoader();
         MutablePropertySources sources = new MutablePropertySources();

@@ -64,6 +64,8 @@ class BackendCallbackClient:
                 )
                 for paragraph in payload["paragraphs"]
             ),
+            embedding_status=payload["embeddingStatus"],
+            embedding_version=payload.get("embeddingVersion"),
         )
 
     def report_embedding_status(
@@ -72,8 +74,13 @@ class BackendCallbackClient:
         status: str,
         error_code: str | None = None,
         error_message: str | None = None,
+        *,
+        embedding_version: str,
     ) -> None:
-        payload: dict[str, object] = {"status": status}
+        payload: dict[str, object] = {
+            "status": status,
+            "embeddingVersion": embedding_version,
+        }
         if error_code is not None:
             payload["errorCode"] = error_code
             payload["errorMessage"] = error_message

@@ -79,6 +79,8 @@ class PaperInternalApiTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.paperId").value(4001))
                 .andExpect(jsonPath("$.knowledgeBaseId").value(3001))
+                .andExpect(jsonPath("$.embeddingStatus").value("NOT_STARTED"))
+                .andExpect(jsonPath("$.embeddingVersion").doesNotExist())
                 .andExpect(jsonPath("$.paragraphs[0].id").value(7001))
                 .andExpect(jsonPath("$.paragraphs[0].pageNo").value(1))
                 .andExpect(jsonPath("$.paragraphs[1].id").value(7002));
@@ -86,15 +88,12 @@ class PaperInternalApiTest {
 
     @Test
     void embeddingStatusUpdatesDoNotChangeParsedPaperStatus() throws Exception {
-        postStatus(Map.of("status", "PROCESSING"));
+        postStatus(Map.of("status", "PROCESSING", "embeddingVersion", "bge-small-zh-v1.5-v1"));
         assertThat(value("embedding_status", String.class)).isEqualTo("PROCESSING");
-
-        postStatus(Map.of("status", "SUCCEEDED"));
-        assertThat(value("embedding_status", String.class)).isEqualTo("SUCCEEDED");
-        assertThat(value("indexed_at", java.sql.Timestamp.class)).isNotNull();
 
         postStatus(Map.of(
                 "status", "FAILED",
+                "embeddingVersion", "bge-small-zh-v1.5-v1",
                 "errorCode", "EMB_MILVUS_FAILED",
                 "errorMessage", "insert failed"
         ));
@@ -102,7 +101,19 @@ class PaperInternalApiTest {
         assertThat(value("embedding_error_code", String.class)).isEqualTo("EMB_MILVUS_FAILED");
         assertThat(value("embedding_error_message", String.class)).isEqualTo("insert failed");
         assertThat(value("indexed_at", java.sql.Timestamp.class)).isNull();
+
+        postStatus(Map.of("status", "PROCESSING", "embeddingVersion", "bge-small-zh-v1.5-v1"));
+        postStatus(Map.of("status", "SUCCEEDED", "embeddingVersion", "bge-small-zh-v1.5-v1"));
+        assertThat(value("embedding_status", String.class)).isEqualTo("SUCCEEDED");
+        assertThat(value("embedding_version", String.class)).isEqualTo("bge-small-zh-v1.5-v1");
+        assertThat(value("indexed_at", java.sql.Timestamp.class)).isNotNull();
         assertThat(value("status", String.class)).isEqualTo("PARSED");
+
+        mockMvc.perform(get("/api/v1/internal/papers/{paperId}/paragraphs", 4001L)
+                        .header("X-PaperX-Internal-Token", TOKEN))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.embeddingStatus").value("SUCCEEDED"))
+                .andExpect(jsonPath("$.embeddingVersion").value("bge-small-zh-v1.5-v1"));
     }
 
     @Test
@@ -110,7 +121,10 @@ class PaperInternalApiTest {
         mockMvc.perform(post("/api/v1/internal/papers/{paperId}/embedding-status", 4001L)
                         .header("X-PaperX-Internal-Token", TOKEN)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of("status", "PENDING"))))
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "status", "PENDING",
+                                "embeddingVersion", "bge-small-zh-v1.5-v1"
+                        ))))
                 .andExpect(status().isBadRequest());
     }
 
@@ -119,7 +133,19 @@ class PaperInternalApiTest {
         mockMvc.perform(post("/api/v1/internal/papers/{paperId}/embedding-status", 4001L)
                         .header("X-PaperX-Internal-Token", TOKEN)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of("status", "FAILED"))))
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "status", "FAILED",
+                                "embeddingVersion", "bge-small-zh-v1.5-v1"
+                        ))))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void embeddingStatusRequiresVersion() throws Exception {
+        mockMvc.perform(post("/api/v1/internal/papers/{paperId}/embedding-status", 4001L)
+                        .header("X-PaperX-Internal-Token", TOKEN)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("status", "PROCESSING"))))
                 .andExpect(status().isBadRequest());
     }
 

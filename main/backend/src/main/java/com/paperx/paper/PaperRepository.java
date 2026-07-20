@@ -143,16 +143,17 @@ public class PaperRepository {
     }
 
     public Optional<PaperEmbeddingSourceResponse> findEmbeddingSourceByPaperId(Long paperId) {
-        Optional<Long> knowledgeBaseId = jdbcTemplate.query(
-                "select knowledge_base_id from papers where id = ?",
-                (rs, rowNum) -> rs.getLong("knowledge_base_id"),
+        return jdbcTemplate.query(
+                "select knowledge_base_id, embedding_status, embedding_version from papers where id = ?",
+                (rs, rowNum) -> new PaperEmbeddingSourceResponse(
+                        paperId,
+                        rs.getLong("knowledge_base_id"),
+                        rs.getString("embedding_status"),
+                        rs.getString("embedding_version"),
+                        findParagraphsByPaperId(paperId)
+                ),
                 paperId
         ).stream().findFirst();
-        return knowledgeBaseId.map(id -> new PaperEmbeddingSourceResponse(
-                paperId,
-                id,
-                findParagraphsByPaperId(paperId)
-        ));
     }
 
     public PaperEmbeddingMessage findEmbeddingMessageByTaskId(Long taskId, String embeddingVersion) {
@@ -175,6 +176,7 @@ public class PaperRepository {
     public void updateEmbeddingStatus(
             Long paperId,
             PaperEmbeddingStatus status,
+            String embeddingVersion,
             String errorCode,
             String errorMessage
     ) {
@@ -182,12 +184,14 @@ public class PaperRepository {
                 """
                         update papers
                         set embedding_status = ?,
+                            embedding_version = ?,
                             embedding_error_code = ?,
                             embedding_error_message = ?,
                             indexed_at = case when ? = 'SUCCEEDED' then current_timestamp else null end
                         where id = ?
                         """,
                 status.name(),
+                embeddingVersion,
                 status == PaperEmbeddingStatus.FAILED ? errorCode : null,
                 status == PaperEmbeddingStatus.FAILED ? errorMessage : null,
                 status.name(),
@@ -203,45 +207,68 @@ public class PaperRepository {
         updateEmbeddingStatus(
                 paperId,
                 PaperEmbeddingStatus.FAILED,
+                null,
                 "EMB_PUBLISH_FAILED",
                 "Embedding message could not be published."
         );
     }
 
-    public void markParseSucceeded(
+    public boolean markParseSucceeded(
             Long taskId,
             Integer pageCount,
             Integer paragraphCount,
             List<PaperParseParagraphRequest> paragraphs
     ) {
         Long paperId = findPaperIdByTaskId(taskId);
-        jdbcTemplate.update(
-                "update paper_parse_tasks set status = 'SUCCEEDED', paragraph_count = ?, error_code = null, error_message = null, finished_at = current_timestamp where id = ?",
+        int updated = jdbcTemplate.update(
+                "update paper_parse_tasks set status = 'SUCCEEDED', paragraph_count = ?, error_code = null, error_message = null, finished_at = current_timestamp where id = ? and status = 'PENDING'",
                 paragraphCount,
                 taskId
         );
+        if (updated == 0) {
+            requireTerminalParseTask(taskId);
+            return false;
+        }
         jdbcTemplate.update(
                 """
                         update papers
                         set status = 'PARSED', page_count = ?, embedding_status = 'PENDING',
-                            embedding_error_code = null, embedding_error_message = null, indexed_at = null
+                            embedding_version = null, embedding_error_code = null,
+                            embedding_error_message = null, indexed_at = null
                         where id = ?
                         """,
                 pageCount,
                 paperId
         );
         replaceParagraphs(paperId, paragraphs == null ? Collections.emptyList() : paragraphs);
+        return true;
     }
 
     public void markParseFailed(Long taskId, String errorCode, String errorMessage) {
         Long paperId = findPaperIdByTaskId(taskId);
-        jdbcTemplate.update(
-                "update paper_parse_tasks set status = 'FAILED', error_code = ?, error_message = ?, finished_at = current_timestamp where id = ?",
+        int updated = jdbcTemplate.update(
+                "update paper_parse_tasks set status = 'FAILED', error_code = ?, error_message = ?, finished_at = current_timestamp where id = ? and status = 'PENDING'",
                 errorCode,
                 errorMessage,
                 taskId
         );
+        if (updated == 0) {
+            requireTerminalParseTask(taskId);
+            return;
+        }
         jdbcTemplate.update("update papers set status = 'FAILED' where id = ?", paperId);
+    }
+
+    private void requireTerminalParseTask(Long taskId) {
+        String status = jdbcTemplate.queryForObject(
+                "select status from paper_parse_tasks where id = ? for update",
+                String.class,
+                taskId
+        );
+        if ("SUCCEEDED".equals(status) || "FAILED".equals(status)) {
+            return;
+        }
+        throw new IllegalStateException("Parse task has unsupported status " + status + ".");
     }
 
     private Long findPaperIdByTaskId(Long taskId) {

@@ -8,6 +8,7 @@ class RecordingBackend:
     def __init__(self, source: EmbeddingSource | None) -> None:
         self.source = source
         self.statuses: list[tuple[int, str, str | None, str | None]] = []
+        self.versions: list[str | None] = []
 
     def get_embedding_source(self, paper_id: int) -> EmbeddingSource | None:
         return self.source
@@ -18,8 +19,11 @@ class RecordingBackend:
         status: str,
         error_code: str | None = None,
         error_message: str | None = None,
+        *,
+        embedding_version: str,
     ) -> None:
         self.statuses.append((paper_id, status, error_code, error_message))
+        self.versions.append(embedding_version)
 
 
 class FixedProvider:
@@ -70,6 +74,8 @@ def source() -> EmbeddingSource:
     return EmbeddingSource(
         paper_id=4001,
         knowledge_base_id=3001,
+        embedding_status="PENDING",
+        embedding_version=None,
         paragraphs=(
             SourceParagraph(7001, 1, 0, "A traceable paragraph."),
         ),
@@ -87,11 +93,30 @@ def test_embedding_worker_replaces_chunks_and_reports_success() -> None:
     EmbeddingWorker(backend, FixedProvider(), store, expected_dimension=512).handle(message())
 
     assert [status[1] for status in backend.statuses] == ["PROCESSING", "SUCCEEDED"]
+    assert backend.versions == ["bge-small-zh-v1.5-v1", "bge-small-zh-v1.5-v1"]
     assert len(store.replacements) == 1
     chunks, vectors, model_id = store.replacements[0]
     assert chunks[0].paragraph_ids == (7001,)
     assert len(vectors[0]) == 512
     assert model_id == "bge-small-zh-v1.5-v1"
+
+
+def test_embedding_worker_skips_redelivered_successful_version() -> None:
+    backend = RecordingBackend(EmbeddingSource(
+        paper_id=4001,
+        knowledge_base_id=3001,
+        paragraphs=(SourceParagraph(7001, 1, 0, "A traceable paragraph."),),
+        embedding_status="SUCCEEDED",
+        embedding_version="bge-small-zh-v1.5-v1",
+    ))
+    store = RecordingStore()
+
+    EmbeddingWorker(backend, FixedProvider(fail=True), store, expected_dimension=512).handle(message())
+
+    assert backend.statuses == []
+    assert backend.versions == []
+    assert store.replacements == []
+    assert store.deleted == []
 
 
 def test_emb_unit_002_dimension_mismatch_stops_before_milvus_write() -> None:
@@ -130,13 +155,15 @@ def test_embedding_worker_does_not_ack_transient_source_failure_as_missing() -> 
             expected_dimension=512,
         ).handle(message())
 
-    assert [status[1] for status in backend.statuses] == ["PROCESSING"]
+    assert backend.statuses == []
 
 
 def test_embedding_worker_cleans_old_vectors_when_paragraphs_are_blank() -> None:
     backend = RecordingBackend(EmbeddingSource(
         paper_id=4001,
         knowledge_base_id=3001,
+        embedding_status="PENDING",
+        embedding_version=None,
         paragraphs=(SourceParagraph(7001, 1, 0, "   "),),
     ))
     store = RecordingStore()

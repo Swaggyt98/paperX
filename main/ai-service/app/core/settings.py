@@ -9,7 +9,7 @@ def _internal_token() -> str:
     token = os.getenv("PAPERX_INTERNAL_TOKEN")
     if token is not None and token.strip():
         return token
-    if os.getenv("APP_ENV", "local") == "local":
+    if os.getenv("APP_ENV") == "local":
         return LOCAL_INTERNAL_TOKEN
     raise RuntimeError("PAPERX_INTERNAL_TOKEN must be configured.")
 

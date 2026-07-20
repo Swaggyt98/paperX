@@ -13,6 +13,8 @@ class SourceParagraph:
 class EmbeddingSource:
     paper_id: int
     knowledge_base_id: int
+    embedding_status: str
+    embedding_version: str | None
     paragraphs: tuple[SourceParagraph, ...]
 
 

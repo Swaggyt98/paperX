@@ -10,8 +10,6 @@ from app.embedding.provider import SentenceTransformerEmbeddingProvider
 from app.embedding.store import MilvusChunkStore
 from app.retrieval.service import RetrievalService
 
-router = APIRouter(prefix="/api/v1/retrieval", tags=["retrieval"])
-
 
 class SearchRequest(BaseModel):
     knowledgeBaseId: int = Field(gt=0)
@@ -56,11 +54,17 @@ def require_internal_token(
         raise HTTPException(status_code=401, detail="Invalid internal service token.")
 
 
+router = APIRouter(
+    prefix="/api/v1/retrieval",
+    tags=["retrieval"],
+    dependencies=[Depends(require_internal_token)],
+)
+
+
 @router.post("/search", response_model=SearchResponse)
 def search(
     request: SearchRequest,
     service: Annotated[RetrievalService, Depends(get_retrieval_service)],
-    _: Annotated[None, Depends(require_internal_token)],
 ) -> SearchResponse:
     query = request.query.strip()
     if not query:

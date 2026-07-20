@@ -44,6 +44,7 @@ public class PaperInternalController {
         paperRepository.updateEmbeddingStatus(
                 paperId,
                 request.status(),
+                request.embeddingVersion(),
                 request.errorCode(),
                 request.errorMessage()
         );
@@ -53,6 +54,13 @@ public class PaperInternalController {
     private void validateStatusRequest(PaperEmbeddingStatusRequest request) {
         boolean hasErrorCode = request.errorCode() != null && !request.errorCode().isBlank();
         boolean hasErrorMessage = request.errorMessage() != null && !request.errorMessage().isBlank();
+        if (request.embeddingVersion() == null || request.embeddingVersion().isBlank()
+                || request.embeddingVersion().length() > 255) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Embedding version is required and must be up to 255 characters."
+            );
+        }
         if (request.status() == PaperEmbeddingStatus.FAILED) {
             if (!hasErrorCode || !ERROR_CODES.contains(request.errorCode()) || !hasErrorMessage
                     || request.errorMessage().length() > 1000) {

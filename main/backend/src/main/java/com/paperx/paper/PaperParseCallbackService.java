@@ -21,12 +21,15 @@ public class PaperParseCallbackService {
     @Transactional
     public void applyResult(Long taskId, PaperParseCallbackRequest request) {
         if ("SUCCEEDED".equals(request.status())) {
-            paperRepository.markParseSucceeded(
+            boolean firstSuccess = paperRepository.markParseSucceeded(
                     taskId,
                     request.pageCount(),
                     request.paragraphCount(),
                     request.paragraphs()
             );
+            if (!firstSuccess) {
+                return;
+            }
             PaperEmbeddingMessage message = paperRepository.findEmbeddingMessageByTaskId(taskId, EMBEDDING_VERSION);
             paperEmbeddingPublisher.publishAfterCommit(message);
             return;

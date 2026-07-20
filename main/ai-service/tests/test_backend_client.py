@@ -58,7 +58,8 @@ def test_embedding_source_and_status_contract(monkeypatch) -> None:
         requests.append((http_request, timeout))
         if http_request.method == "GET":
             return FakeResponse(
-                b'{"paperId":4001,"knowledgeBaseId":3001,"paragraphs":['
+                b'{"paperId":4001,"knowledgeBaseId":3001,'
+                b'"embeddingStatus":"SUCCEEDED","embeddingVersion":"bge-small-zh-v1.5-v1","paragraphs":['
                 b'{"id":7001,"pageNo":1,"paragraphIndex":0,"text":"traceable"}]}'
             )
         return FakeResponse()
@@ -67,16 +68,25 @@ def test_embedding_source_and_status_contract(monkeypatch) -> None:
     client = BackendCallbackClient("http://localhost:8080", "test-internal-token")
 
     source = client.get_embedding_source(4001)
-    client.report_embedding_status(4001, "FAILED", "EMB_MODEL_FAILED", "model unavailable")
+    client.report_embedding_status(
+        4001,
+        "FAILED",
+        "EMB_MODEL_FAILED",
+        "model unavailable",
+        embedding_version="bge-small-zh-v1.5-v1",
+    )
 
     assert source is not None
     assert source.paper_id == 4001
     assert source.knowledge_base_id == 3001
+    assert source.embedding_status == "SUCCEEDED"
+    assert source.embedding_version == "bge-small-zh-v1.5-v1"
     assert source.paragraphs[0].id == 7001
     assert requests[0][0].full_url.endswith("/api/v1/internal/papers/4001/paragraphs")
     assert requests[0][0].headers["X-paperx-internal-token"] == "test-internal-token"
     assert json.loads(requests[1][0].data.decode("utf-8")) == {
         "status": "FAILED",
+        "embeddingVersion": "bge-small-zh-v1.5-v1",
         "errorCode": "EMB_MODEL_FAILED",
         "errorMessage": "model unavailable",
     }
