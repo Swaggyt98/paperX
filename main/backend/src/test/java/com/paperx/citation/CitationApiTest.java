@@ -1,0 +1,94 @@
+package com.paperx.citation;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.util.Map;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+class CitationApiTest {
+    @Autowired MockMvc mockMvc;
+    @Autowired ObjectMapper objectMapper;
+    @Autowired JdbcTemplate jdbcTemplate;
+    String ownerToken;
+    String otherToken;
+
+    @BeforeEach
+    void setUp() throws Exception {
+        clearData();
+        insertUser(1001, "demo");
+        insertUser(1002, "other");
+        jdbcTemplate.update("insert into roles (id,code,name) values (2001,'USER','User')");
+        jdbcTemplate.update("insert into user_roles (user_id,role_id) values (1001,2001),(1002,2001)");
+        jdbcTemplate.update("insert into knowledge_bases (id,owner_id,name,research_area,description,tags_json,visibility,domain) values (3001,1001,'KB','NLP','QA','[]','PRIVATE','cs')");
+        jdbcTemplate.update("insert into papers (id,knowledge_base_id,owner_id,original_filename,object_key,content_type,file_size,status) values (4001,3001,1001,'attention.pdf','papers/4001','application/pdf',100,'READY')");
+        jdbcTemplate.update("insert into paper_paragraphs (id,paper_id,page_no,paragraph_index,text,bbox_json,chunk_id) values (7001,4001,3,0,'Trusted paragraph.',cast('[72.1,130.4,520.0,168.2]' as json),'chunk-1')");
+        jdbcTemplate.update("insert into qa_sessions (id,knowledge_base_id,user_id,title) values (6101,3001,1001,'Session')");
+        jdbcTemplate.update("insert into qa_messages (id,session_id,role,content,answer_mode,evidence_level,status) values (6201,6101,'ASSISTANT','Answer','concise','HIGH','SUCCEEDED')");
+        jdbcTemplate.update("insert into qa_citations (id,message_id,paper_id,paragraph_id,page_no,quote_text,bbox_json,support_claim,citation_label) values (6301,6201,4001,7001,3,'Trusted paragraph.',cast('[72.1,130.4,520.0,168.2]' as json),'Claim','C1')");
+        ownerToken = login("demo");
+        otherToken = login("other");
+    }
+
+    @AfterEach void tearDown() { clearData(); }
+
+    @Test
+    void citeApi001OwnerGetsPersistedParagraphMetadata() throws Exception {
+        mockMvc.perform(get("/api/v1/citations/{citationId}", 6301L).header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.citationId").value(6301))
+                .andExpect(jsonPath("$.quoteText").value("Trusted paragraph."))
+                .andExpect(jsonPath("$.paperTitle").value("attention.pdf"))
+                .andExpect(jsonPath("$.paragraphId").value(7001))
+                .andExpect(jsonPath("$.pageNo").value(3))
+                .andExpect(jsonPath("$.bbox[0]").value(72.1));
+    }
+
+    @Test
+    void citeInt001OtherUserCannotReadCitation() throws Exception {
+        mockMvc.perform(get("/api/v1/citations/{citationId}", 6301L).header("Authorization", "Bearer " + otherToken))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void unknownCitationReturnsStableNotFound() throws Exception {
+        mockMvc.perform(get("/api/v1/citations/{citationId}", 6999L).header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("CITE_NOT_FOUND"));
+    }
+
+    private void insertUser(long id, String username) {
+        jdbcTemplate.update("insert into users (id,username,password_hash,status,paid_enabled,created_at) values (?,?,?,?,?,current_timestamp)", id, username, new BCryptPasswordEncoder().encode("password123"), "ENABLED", true);
+    }
+    private String login(String username) throws Exception {
+        String body = mockMvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("username", username, "password", "password123"))))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        return objectMapper.readTree(body).get("accessToken").asText();
+    }
+    private void clearData() {
+        jdbcTemplate.update("delete from retrieval_records"); jdbcTemplate.update("delete from qa_citations");
+        jdbcTemplate.update("delete from qa_messages"); jdbcTemplate.update("delete from qa_sessions");
+        jdbcTemplate.update("delete from paper_paragraphs"); jdbcTemplate.update("delete from paper_parse_tasks");
+        jdbcTemplate.update("delete from papers"); jdbcTemplate.update("delete from knowledge_bases");
+        jdbcTemplate.update("delete from user_roles"); jdbcTemplate.update("delete from login_sessions");
+        jdbcTemplate.update("delete from roles"); jdbcTemplate.update("delete from users");
+    }
+}

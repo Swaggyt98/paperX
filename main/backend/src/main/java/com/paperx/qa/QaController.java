@@ -15,9 +15,11 @@ import java.util.Map;
 @RequestMapping("/api/v1")
 public class QaController {
     private final QaSessionService sessionService;
+    private final QaAnswerService answerService;
 
-    public QaController(QaSessionService sessionService) {
+    public QaController(QaSessionService sessionService, QaAnswerService answerService) {
         this.sessionService = sessionService;
+        this.answerService = answerService;
     }
 
     @PostMapping("/knowledge-bases/{kbId}/qa/sessions")
@@ -37,5 +39,14 @@ public class QaController {
     @GetMapping("/qa/sessions/{sessionId}")
     QaSessionDetailResponse getSession(@PathVariable Long sessionId, Authentication authentication) {
         return sessionService.get(authentication.getName(), sessionId);
+    }
+
+    @PostMapping("/qa/sessions/{sessionId}/messages")
+    QaAnswerResponse answer(
+            @PathVariable Long sessionId,
+            @Valid @RequestBody SubmitQuestionRequest request,
+            Authentication authentication
+    ) {
+        return answerService.answer(authentication.getName(), sessionId, request);
     }
 }

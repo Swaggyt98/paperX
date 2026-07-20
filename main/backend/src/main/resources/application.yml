@@ -11,5 +11,8 @@ server:
 
 paperx:
   internal-token: ${PAPERX_INTERNAL_TOKEN}
+  ai-service:
+    base-url: ${AI_SERVICE_BASE_URL:http://localhost:8000}
+    timeout: ${AI_SERVICE_TIMEOUT:65s}
   jwt:
     secret: change-me-to-a-long-local-development-secret

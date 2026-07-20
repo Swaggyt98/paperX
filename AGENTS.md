@@ -211,7 +211,7 @@ main/docker-compose.yml
 | 已完成 | PDF 解析 MVP 链路 | 已实现 RabbitMQ 消费、MinIO 读取、PDF fallback 文本解析、Backend 回调、任务日志和解析状态更新。 | commit `59f5557` |
 | 已完成 | 解析结果入库 | 已实现 `paper_paragraphs` 入库、解析结果查询和前端论文详情展示；Backend、AI 服务和前端相关测试已通过。 | commit `efdae76` |
 | 已完成 | RAG 数据层 | 已实现解析提交后 Embedding 消息、单活 RabbitMQ worker、页内混合切块、512 维校验、Milvus 幂等替换、知识库内检索及解析/Embedding 重投幂等保护；本地显式启用 `local` 后无需手工配置内部令牌。已完成人工 PDF 上传、解析、向量化与中英文检索验收；Backend 30 项、AI 42 项、Frontend 15 项及真实 Milvus `EMB-INT-001/002` 均通过。 | `docs/superpowers/specs/2026-07-20-rag-data-layer-design.md`，`docs/superpowers/plans/2026-07-20-rag-data-layer.md`，commit `14e87bd` |
-| 计划完成 | QA/Agent 问答 MVP | 已完成个人知识库同步问答、LangGraph 受控状态机、会话与引用持久化、七种回答模式、证据判断、拒答、历史问答和 Eval 的设计与 TDD 实施计划；内置知识库兜底与 PDF bbox 高亮不属于本阶段，尚未开始功能实现。 | `docs/superpowers/specs/2026-07-20-qa-agent-mvp-design.md`，`docs/superpowers/plans/2026-07-20-qa-agent-mvp.md` |
+| 实现中 | QA/Agent 问答 MVP | 已完成个人知识库同步问答设计与 TDD 计划；已实现 Agent 内部 API、Backend 会话、同步问答编排、回答/拒答/失败持久化、检索记录、引用归属校验与 Citation API，Task 5 Backend 专项 21 项和 Backend 全量 64 项测试通过；前端与最终质量验收仍待完成。 | `docs/superpowers/specs/2026-07-20-qa-agent-mvp-design.md`，`docs/superpowers/plans/2026-07-20-qa-agent-mvp.md`，`.superpowers/sdd/task-5-report.md` |
 
 # 技能使用策略
 

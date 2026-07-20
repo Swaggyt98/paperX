@@ -2,15 +2,20 @@ package com.paperx.common;
 
 import com.paperx.auth.InvalidCredentialsException;
 import com.paperx.auth.AuthTokenInvalidException;
+import com.paperx.citation.CitationForbiddenException;
+import com.paperx.citation.CitationNotFoundException;
 import com.paperx.knowledgebase.KnowledgeBaseForbiddenException;
 import com.paperx.paper.PaperCopyrightRequiredException;
 import com.paperx.paper.PaperTooLargeException;
 import com.paperx.paper.PaperTypeInvalidException;
 import com.paperx.qa.QaAccessDeniedException;
+import com.paperx.qa.QaModelFailedException;
+import com.paperx.qa.QaResponseInvalidException;
 import com.paperx.qa.QaSessionNotFoundException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
@@ -31,6 +36,12 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
     ResponseEntity<ApiError> handleValidationError() {
+        return ResponseEntity.badRequest()
+                .body(new ApiError("REQUEST_INVALID", "Request body is invalid."));
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    ResponseEntity<ApiError> handleUnreadableRequest() {
         return ResponseEntity.badRequest()
                 .body(new ApiError("REQUEST_INVALID", "Request body is invalid."));
     }
@@ -75,5 +86,29 @@ public class GlobalExceptionHandler {
     ResponseEntity<ApiError> handleQaAccessDenied() {
         return ResponseEntity.status(HttpStatus.FORBIDDEN)
                 .body(new ApiError("QA_FORBIDDEN", "QA session does not belong to the current user."));
+    }
+
+    @ExceptionHandler(QaModelFailedException.class)
+    ResponseEntity<ApiError> handleQaModelFailed() {
+        return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
+                .body(new ApiError("QA_MODEL_FAILED", "The AI model could not complete the answer."));
+    }
+
+    @ExceptionHandler(QaResponseInvalidException.class)
+    ResponseEntity<ApiError> handleQaResponseInvalid() {
+        return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
+                .body(new ApiError("QA_RESPONSE_INVALID", "The AI response did not satisfy the citation contract."));
+    }
+
+    @ExceptionHandler(CitationNotFoundException.class)
+    ResponseEntity<ApiError> handleCitationNotFound() {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(new ApiError("CITE_NOT_FOUND", "Citation was not found."));
+    }
+
+    @ExceptionHandler(CitationForbiddenException.class)
+    ResponseEntity<ApiError> handleCitationForbidden() {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                .body(new ApiError("CITE_FORBIDDEN", "Citation does not belong to the current user."));
     }
 }

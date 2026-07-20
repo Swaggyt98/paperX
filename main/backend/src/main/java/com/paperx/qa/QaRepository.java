@@ -1,21 +1,31 @@
 package com.paperx.qa;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.PreparedStatement;
 import java.sql.Statement;
+import java.sql.Types;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 @Repository
 public class QaRepository {
     private final JdbcTemplate jdbcTemplate;
+    private final ObjectMapper objectMapper;
 
-    public QaRepository(JdbcTemplate jdbcTemplate) {
+    public QaRepository(JdbcTemplate jdbcTemplate, ObjectMapper objectMapper) {
         this.jdbcTemplate = jdbcTemplate;
+        this.objectMapper = objectMapper;
     }
 
     public Optional<Long> findKnowledgeBaseOwnerId(Long knowledgeBaseId) {
@@ -104,7 +114,7 @@ public class QaRepository {
     }
 
     public List<QaMessageHistoryResponse> findMessages(Long sessionId) {
-        return jdbcTemplate.query(
+        List<QaMessageHistoryResponse> messages = jdbcTemplate.query(
                 """
                         select id, role, content, answer_mode, evidence_level, status,
                                error_code, uncertainty, created_at
@@ -126,5 +136,235 @@ public class QaRepository {
                 ),
                 sessionId
         );
+        return messages.stream()
+                .map(message -> new QaMessageHistoryResponse(
+                        message.messageId(), message.role(), message.content(), message.answerMode(),
+                        message.evidenceLevel(), message.status(), message.errorCode(), message.uncertainty(),
+                        message.createdAt(), findCitationsForMessage(message.messageId())))
+                .toList();
     }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public Long insertUserMessage(Long sessionId, String question) {
+        return insertMessage(sessionId, "USER", question, null, null, "SUCCEEDED", null, null);
+    }
+
+    public List<ValidatedCitation> validateCitationSources(
+            Long knowledgeBaseId,
+            List<AiAgentResponse.Citation> citations
+    ) {
+        List<ValidatedCitation> validated = new ArrayList<>();
+        for (AiAgentResponse.Citation citation : citations) {
+            ValidatedCitation source = jdbcTemplate.query(
+                    """
+                            select pp.id as paragraph_id, pp.page_no, pp.text, pp.bbox_json,
+                                   p.id as paper_id, p.original_filename
+                            from paper_paragraphs pp
+                            join papers p on p.id = pp.paper_id
+                            join knowledge_bases kb on kb.id = p.knowledge_base_id
+                            where pp.id = ? and p.id = ? and kb.id = ?
+                            """,
+                    (rs, rowNum) -> new ValidatedCitation(
+                            citation.label(), rs.getLong("paper_id"), rs.getString("original_filename"),
+                            rs.getLong("paragraph_id"), rs.getInt("page_no"), rs.getString("text"),
+                            rs.getString("bbox_json"), citation.supportClaim()),
+                    citation.paragraphId(), citation.paperId(), knowledgeBaseId
+            ).stream().findFirst().orElseThrow(QaResponseInvalidException::new);
+            validated.add(source);
+        }
+        return validated;
+    }
+
+    @Transactional
+    public QaAnswerResponse saveAnswered(
+            QaSessionAccess session,
+            Long userMessageId,
+            SubmitQuestionRequest request,
+            AiAgentResponse ai,
+            List<ValidatedCitation> citations
+    ) {
+        Long messageId = insertMessage(session.sessionId(), "ASSISTANT", ai.answer(), request.answerMode().value(),
+                ai.evidenceLevel(), "SUCCEEDED", null, ai.uncertainty());
+        List<QaAnswerResponse.Citation> savedCitations = citations.stream()
+                .map(citation -> insertCitation(messageId, citation))
+                .toList();
+        List<QaAnswerResponse.RetrievedPaper> papers = validateRetrievedPapers(session.knowledgeBaseId(), ai.retrievedPapers());
+        insertRetrievalRecord(messageId, request.question(), ai, citations);
+        touchSession(session.sessionId());
+        return new QaAnswerResponse(messageId, "ANSWERED", ai.answer(), savedCitations, ai.evidenceLevel(), papers,
+                ai.uncertainty(), null, List.of(), List.of());
+    }
+
+    @Transactional
+    public QaAnswerResponse saveRefusal(
+            QaSessionAccess session,
+            Long userMessageId,
+            SubmitQuestionRequest request,
+            AiAgentResponse ai
+    ) {
+        List<QaAnswerResponse.RetrievedPaper> papers = validateRetrievedPapers(session.knowledgeBaseId(), ai.retrievedPapers());
+        Long messageId = insertMessage(session.sessionId(), "ASSISTANT", ai.answer(), request.answerMode().value(),
+                null, "REFUSED", "QA_EVIDENCE_NOT_FOUND", ai.uncertainty());
+        insertRetrievalRecord(messageId, request.question(), ai, List.of());
+        touchSession(session.sessionId());
+        return new QaAnswerResponse(messageId, "REFUSED", ai.answer(), List.of(), null, papers, ai.uncertainty(),
+                "QA_EVIDENCE_NOT_FOUND", ai.missingEvidence(), ai.suggestedPaperDirections());
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void saveFailure(QaSessionAccess session, SubmitQuestionRequest request, String errorCode) {
+        insertMessage(session.sessionId(), "ASSISTANT", "", request.answerMode().value(), null,
+                "FAILED", errorCode, null);
+        touchSession(session.sessionId());
+    }
+
+    private Long insertMessage(
+            Long sessionId,
+            String role,
+            String content,
+            String answerMode,
+            String evidenceLevel,
+            String status,
+            String errorCode,
+            String uncertainty
+    ) {
+        KeyHolder keyHolder = new GeneratedKeyHolder();
+        jdbcTemplate.update(connection -> {
+            PreparedStatement statement = connection.prepareStatement(
+                    """
+                            insert into qa_messages
+                            (session_id, role, content, answer_mode, evidence_level, status, error_code, uncertainty, created_at)
+                            values (?, ?, ?, ?, ?, ?, ?, ?, current_timestamp)
+                            """,
+                    Statement.RETURN_GENERATED_KEYS);
+            statement.setLong(1, sessionId);
+            statement.setString(2, role);
+            statement.setString(3, content);
+            setNullable(statement, 4, answerMode);
+            setNullable(statement, 5, evidenceLevel);
+            statement.setString(6, status);
+            setNullable(statement, 7, errorCode);
+            setNullable(statement, 8, uncertainty);
+            return statement;
+        }, keyHolder);
+        Number key = keyHolder.getKey();
+        if (key == null) {
+            throw new IllegalStateException("QA message id was not generated.");
+        }
+        return key.longValue();
+    }
+
+    private QaAnswerResponse.Citation insertCitation(Long messageId, ValidatedCitation citation) {
+        KeyHolder keyHolder = new GeneratedKeyHolder();
+        jdbcTemplate.update(connection -> {
+            PreparedStatement statement = connection.prepareStatement(
+                    """
+                            insert into qa_citations
+                            (message_id, paper_id, paragraph_id, page_no, quote_text, bbox_json, support_claim, citation_label)
+                            values (?, ?, ?, ?, ?, cast(? as json), ?, ?)
+                            """,
+                    Statement.RETURN_GENERATED_KEYS);
+            statement.setLong(1, messageId);
+            statement.setLong(2, citation.paperId());
+            statement.setLong(3, citation.paragraphId());
+            statement.setInt(4, citation.pageNo());
+            statement.setString(5, citation.quoteText());
+            setNullable(statement, 6, citation.bboxJson());
+            statement.setString(7, citation.supportClaim());
+            statement.setString(8, citation.label());
+            return statement;
+        }, keyHolder);
+        Number key = keyHolder.getKey();
+        if (key == null) {
+            throw new IllegalStateException("Citation id was not generated.");
+        }
+        return new QaAnswerResponse.Citation(key.longValue(), citation.label(), citation.paperId(),
+                citation.paperTitle(), citation.paragraphId(), citation.pageNo(), citation.quoteText(),
+                citation.supportClaim());
+    }
+
+    private void insertRetrievalRecord(
+            Long messageId,
+            String question,
+            AiAgentResponse ai,
+            List<ValidatedCitation> citations
+    ) {
+        List<Long> paperIds = ai.retrievedPapers().stream().map(AiAgentResponse.RetrievedPaper::paperId).toList();
+        List<Long> paragraphIds = citations.stream().map(ValidatedCitation::paragraphId).distinct().toList();
+        jdbcTemplate.update(
+                """
+                        insert into retrieval_records
+                        (message_id, query, top_k, retrieved_paper_ids, retrieved_paragraph_ids, fallback_used, created_at)
+                        values (?, ?, ?, cast(? as json), cast(? as json), false, current_timestamp)
+                        """,
+                messageId, question, ai.retrieval().topK(), json(paperIds), json(paragraphIds));
+    }
+
+    private List<QaAnswerResponse.RetrievedPaper> validateRetrievedPapers(
+            Long knowledgeBaseId,
+            List<AiAgentResponse.RetrievedPaper> papers
+    ) {
+        List<QaAnswerResponse.RetrievedPaper> result = new ArrayList<>();
+        Set<Long> seen = new HashSet<>();
+        for (AiAgentResponse.RetrievedPaper paper : papers) {
+            if (!seen.add(paper.paperId())) {
+                continue;
+            }
+            String title = jdbcTemplate.query(
+                    "select original_filename from papers where id = ? and knowledge_base_id = ?",
+                    (rs, rowNum) -> rs.getString("original_filename"), paper.paperId(), knowledgeBaseId)
+                    .stream().findFirst().orElseThrow(QaResponseInvalidException::new);
+            result.add(new QaAnswerResponse.RetrievedPaper(paper.paperId(), title, paper.score()));
+        }
+        return result;
+    }
+
+    private List<QaAnswerResponse.Citation> findCitationsForMessage(Long messageId) {
+        return jdbcTemplate.query(
+                """
+                        select c.id, c.citation_label, c.paper_id, p.original_filename, c.paragraph_id,
+                               c.page_no, c.quote_text, c.support_claim
+                        from qa_citations c
+                        join papers p on p.id = c.paper_id
+                        where c.message_id = ?
+                        order by c.id
+                        """,
+                (rs, rowNum) -> new QaAnswerResponse.Citation(
+                        rs.getLong("id"), rs.getString("citation_label"), rs.getLong("paper_id"),
+                        rs.getString("original_filename"), rs.getLong("paragraph_id"), rs.getInt("page_no"),
+                        rs.getString("quote_text"), rs.getString("support_claim")),
+                messageId);
+    }
+
+    private void touchSession(Long sessionId) {
+        jdbcTemplate.update("update qa_sessions set updated_at = current_timestamp where id = ?", sessionId);
+    }
+
+    private String json(Object value) {
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("Could not serialize retrieval record.", exception);
+        }
+    }
+
+    private void setNullable(PreparedStatement statement, int index, String value) throws java.sql.SQLException {
+        if (value == null) {
+            statement.setNull(index, Types.VARCHAR);
+        } else {
+            statement.setString(index, value);
+        }
+    }
+}
+
+record ValidatedCitation(
+        String label,
+        Long paperId,
+        String paperTitle,
+        Long paragraphId,
+        Integer pageNo,
+        String quoteText,
+        String bboxJson,
+        String supportClaim
+) {
 }
