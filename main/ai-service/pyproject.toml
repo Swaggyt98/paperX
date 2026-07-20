@@ -1,19 +1,16 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "paperx-ai-service"
 version = "0.1.0"
 requires-python = ">=3.11"
-dependencies = [
-  "fastapi",
-  "uvicorn",
-  "pydantic",
-  "minio",
-  "pika",
-  "pypdf",
-  "pytest",
-]
+dynamic = ["dependencies"]
 
 [project.scripts]
 paperx-parse-worker = "app.core.rabbitmq_worker:main"
+paperx-embedding-worker = "app.core.embedding_worker:main"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -21,3 +18,6 @@ testpaths = ["tests"]
 [tool.setuptools.packages.find]
 include = ["app*"]
 exclude = ["fixtures*", "tests*"]
+
+[tool.setuptools.dynamic]
+dependencies = {file = ["requirements.txt"]}

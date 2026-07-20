@@ -27,6 +27,7 @@ public class SecurityConfig {
     SecurityFilterChain securityFilterChain(
             HttpSecurity http,
             JwtAuthenticationFilter jwtAuthenticationFilter,
+            InternalServiceTokenFilter internalServiceTokenFilter,
             ObjectMapper objectMapper
     ) throws Exception {
         return http
@@ -45,6 +46,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/internal/**").permitAll()
                         .anyRequest().authenticated()
                 )
+                .addFilterBefore(internalServiceTokenFilter, UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
                 .build();
     }

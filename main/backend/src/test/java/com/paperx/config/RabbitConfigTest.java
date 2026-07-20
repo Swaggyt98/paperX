@@ -21,4 +21,17 @@ class RabbitConfigTest {
         assertThat(binding.getExchange()).isEqualTo("paperx.paper.parse");
         assertThat(binding.getRoutingKey()).isEqualTo("paper.parse.requested");
     }
+
+    @Test
+    void declaresDurableEmbeddingQueueAndBinding() {
+        TopicExchange exchange = rabbitConfig.paperEmbeddingExchange();
+        Queue queue = rabbitConfig.paperEmbeddingQueue();
+        Binding binding = rabbitConfig.paperEmbeddingBinding(queue, exchange);
+
+        assertThat(queue.getName()).isEqualTo("paperx.ai.embedding");
+        assertThat(queue.isDurable()).isTrue();
+        assertThat(queue.getArguments()).containsEntry("x-single-active-consumer", true);
+        assertThat(binding.getExchange()).isEqualTo("paperx.paper.embedding");
+        assertThat(binding.getRoutingKey()).isEqualTo("paper.embedding.requested");
+    }
 }

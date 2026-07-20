@@ -251,10 +251,15 @@ paper_chunks_bge_small_zh_v1_5_v1
 - `EMB_MODEL_FAILED`
 - `EMB_MILVUS_FAILED`
 - `EMB_SOURCE_NOT_FOUND`
+- `EMB_PUBLISH_FAILED`（Backend 无法发布 Embedding 消息时记录）
 
 写入前先在内存中完成全部切块和向量维度校验。写入 Milvus 时按 `paper_id` 清理旧数据后批量插入；插入失败时尽力再次清理该论文向量，避免检索到半份数据。随后回写失败状态并确认消息，防止无延迟重投形成死循环。
 
+若解析事务提交后的 RabbitMQ 发布失败，Backend 在独立事务中将索引状态记为 `FAILED/EMB_PUBLISH_FAILED`，避免论文无提示地永久停留在 `PENDING`。内部接口共享令牌不提供代码内默认值，Backend 与 AI 服务缺少 `PAPERX_INTERNAL_TOKEN` 时必须拒绝启动或首次构造运行配置。
+
 自动重试不在本阶段范围。由于 chunk ID 确定且按 `paper_id` 替换，同一消息可由运维或后续重试入口安全地重新投递。
+
+MVP 的 Embedding 队列使用 `x-single-active-consumer=true` 且 worker `prefetch_count=1`，确保重复任务串行执行，避免“按论文删除再插入”在多 worker 并发时互相清理。该约束允许备用消费者自动接管，但会限制索引吞吐；后续需要水平扩展时，再引入按论文分区或 attempt/version 隔离。
 
 ## 配置与依赖
 

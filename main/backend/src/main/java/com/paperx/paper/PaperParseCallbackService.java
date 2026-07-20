@@ -5,10 +5,17 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class PaperParseCallbackService {
-    private final PaperRepository paperRepository;
+    private static final String EMBEDDING_VERSION = "bge-small-zh-v1.5-v1";
 
-    public PaperParseCallbackService(PaperRepository paperRepository) {
+    private final PaperRepository paperRepository;
+    private final PaperEmbeddingPublisher paperEmbeddingPublisher;
+
+    public PaperParseCallbackService(
+            PaperRepository paperRepository,
+            PaperEmbeddingPublisher paperEmbeddingPublisher
+    ) {
         this.paperRepository = paperRepository;
+        this.paperEmbeddingPublisher = paperEmbeddingPublisher;
     }
 
     @Transactional
@@ -20,6 +27,8 @@ public class PaperParseCallbackService {
                     request.paragraphCount(),
                     request.paragraphs()
             );
+            PaperEmbeddingMessage message = paperRepository.findEmbeddingMessageByTaskId(taskId, EMBEDDING_VERSION);
+            paperEmbeddingPublisher.publishAfterCommit(message);
             return;
         }
         paperRepository.markParseFailed(taskId, request.errorCode(), request.errorMessage());

@@ -4,6 +4,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.PreparedStatement;
 import java.sql.Statement;
@@ -140,6 +142,72 @@ public class PaperRepository {
         );
     }
 
+    public Optional<PaperEmbeddingSourceResponse> findEmbeddingSourceByPaperId(Long paperId) {
+        Optional<Long> knowledgeBaseId = jdbcTemplate.query(
+                "select knowledge_base_id from papers where id = ?",
+                (rs, rowNum) -> rs.getLong("knowledge_base_id"),
+                paperId
+        ).stream().findFirst();
+        return knowledgeBaseId.map(id -> new PaperEmbeddingSourceResponse(
+                paperId,
+                id,
+                findParagraphsByPaperId(paperId)
+        ));
+    }
+
+    public PaperEmbeddingMessage findEmbeddingMessageByTaskId(Long taskId, String embeddingVersion) {
+        return jdbcTemplate.query(
+                """
+                        select p.id, p.knowledge_base_id
+                        from paper_parse_tasks t
+                        join papers p on p.id = t.paper_id
+                        where t.id = ?
+                        """,
+                (rs, rowNum) -> new PaperEmbeddingMessage(
+                        rs.getLong("id"),
+                        rs.getLong("knowledge_base_id"),
+                        embeddingVersion
+                ),
+                taskId
+        ).stream().findFirst().orElseThrow(() -> new IllegalArgumentException("Parse task not found."));
+    }
+
+    public void updateEmbeddingStatus(
+            Long paperId,
+            PaperEmbeddingStatus status,
+            String errorCode,
+            String errorMessage
+    ) {
+        int updated = jdbcTemplate.update(
+                """
+                        update papers
+                        set embedding_status = ?,
+                            embedding_error_code = ?,
+                            embedding_error_message = ?,
+                            indexed_at = case when ? = 'SUCCEEDED' then current_timestamp else null end
+                        where id = ?
+                        """,
+                status.name(),
+                status == PaperEmbeddingStatus.FAILED ? errorCode : null,
+                status == PaperEmbeddingStatus.FAILED ? errorMessage : null,
+                status.name(),
+                paperId
+        );
+        if (updated == 0) {
+            throw new IllegalArgumentException("Paper not found.");
+        }
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void markEmbeddingPublishFailed(Long paperId) {
+        updateEmbeddingStatus(
+                paperId,
+                PaperEmbeddingStatus.FAILED,
+                "EMB_PUBLISH_FAILED",
+                "Embedding message could not be published."
+        );
+    }
+
     public void markParseSucceeded(
             Long taskId,
             Integer pageCount,
@@ -152,7 +220,16 @@ public class PaperRepository {
                 paragraphCount,
                 taskId
         );
-        jdbcTemplate.update("update papers set status = 'PARSED', page_count = ? where id = ?", pageCount, paperId);
+        jdbcTemplate.update(
+                """
+                        update papers
+                        set status = 'PARSED', page_count = ?, embedding_status = 'PENDING',
+                            embedding_error_code = null, embedding_error_message = null, indexed_at = null
+                        where id = ?
+                        """,
+                pageCount,
+                paperId
+        );
         replaceParagraphs(paperId, paragraphs == null ? Collections.emptyList() : paragraphs);
     }
 

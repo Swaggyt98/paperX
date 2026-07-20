@@ -1,12 +1,15 @@
 import json
+from urllib.error import HTTPError
 from urllib import request
 
+from app.embedding.models import EmbeddingSource, SourceParagraph
 from app.parser.models import DocumentParseResult
 
 
 class BackendCallbackClient:
-    def __init__(self, backend_base_url: str) -> None:
+    def __init__(self, backend_base_url: str, internal_token: str) -> None:
         self._backend_base_url = backend_base_url.rstrip("/")
+        self._internal_token = internal_token
 
     def report_success(self, parse_task_id: int, result: DocumentParseResult) -> None:
         self._post(
@@ -36,12 +39,66 @@ class BackendCallbackClient:
             },
         )
 
+    def get_embedding_source(self, paper_id: int) -> EmbeddingSource | None:
+        http_request = request.Request(
+            f"{self._backend_base_url}/api/v1/internal/papers/{paper_id}/paragraphs",
+            headers={"X-PaperX-Internal-Token": self._internal_token},
+            method="GET",
+        )
+        try:
+            with request.urlopen(http_request, timeout=10) as response:
+                payload = json.loads(response.read().decode("utf-8"))
+        except HTTPError as error:
+            if error.code == 404:
+                return None
+            raise
+        return EmbeddingSource(
+            paper_id=payload["paperId"],
+            knowledge_base_id=payload["knowledgeBaseId"],
+            paragraphs=tuple(
+                SourceParagraph(
+                    id=paragraph["id"],
+                    page_no=paragraph["pageNo"],
+                    paragraph_index=paragraph["paragraphIndex"],
+                    text=paragraph["text"],
+                )
+                for paragraph in payload["paragraphs"]
+            ),
+        )
+
+    def report_embedding_status(
+        self,
+        paper_id: int,
+        status: str,
+        error_code: str | None = None,
+        error_message: str | None = None,
+    ) -> None:
+        payload: dict[str, object] = {"status": status}
+        if error_code is not None:
+            payload["errorCode"] = error_code
+            payload["errorMessage"] = error_message
+        body = json.dumps(payload).encode("utf-8")
+        http_request = request.Request(
+            f"{self._backend_base_url}/api/v1/internal/papers/{paper_id}/embedding-status",
+            data=body,
+            headers={
+                "Content-Type": "application/json",
+                "X-PaperX-Internal-Token": self._internal_token,
+            },
+            method="POST",
+        )
+        with request.urlopen(http_request, timeout=10):
+            pass
+
     def _post(self, parse_task_id: int, payload: dict[str, object]) -> None:
         body = json.dumps(payload).encode("utf-8")
         http_request = request.Request(
             f"{self._backend_base_url}/api/v1/internal/paper-parse-tasks/{parse_task_id}/callback",
             data=body,
-            headers={"Content-Type": "application/json"},
+            headers={
+                "Content-Type": "application/json",
+                "X-PaperX-Internal-Token": self._internal_token,
+            },
             method="POST",
         )
         with request.urlopen(http_request, timeout=10):

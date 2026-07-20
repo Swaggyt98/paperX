@@ -12,5 +12,6 @@ server:
   port: 8080
 
 paperx:
+  internal-token: ${PAPERX_INTERNAL_TOKEN}
   jwt:
     secret: change-me-to-a-long-local-development-secret

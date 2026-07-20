@@ -1,0 +1,11 @@
+fastapi
+uvicorn
+pydantic
+minio
+pika
+pypdf
+numpy>=1.26,<2
+pymilvus>=2.4,<2.5
+torch==2.11.0
+sentence-transformers
+pytest

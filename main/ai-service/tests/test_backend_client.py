@@ -1,4 +1,7 @@
 import json
+from urllib.error import HTTPError
+
+import pytest
 
 from app.core import backend_client
 from app.core.backend_client import BackendCallbackClient
@@ -6,11 +9,17 @@ from app.parser.models import DocumentParseResult, ParsedPage, ParsedParagraph
 
 
 class FakeResponse:
+    def __init__(self, body: bytes = b"") -> None:
+        self._body = body
+
     def __enter__(self):
         return self
 
     def __exit__(self, exc_type, exc, traceback) -> None:
         pass
+
+    def read(self) -> bytes:
+        return self._body
 
 
 def test_success_callback_payload_includes_paragraphs(monkeypatch) -> None:
@@ -29,9 +38,10 @@ def test_success_callback_payload_includes_paragraphs(monkeypatch) -> None:
         parse_quality="OK",
     )
 
-    BackendCallbackClient("http://localhost:8080").report_success(5001, result)
+    BackendCallbackClient("http://localhost:8080", "test-internal-token").report_success(5001, result)
 
     body = json.loads(requests[0][0].data.decode("utf-8"))
+    assert requests[0][0].headers["X-paperx-internal-token"] == "test-internal-token"
     assert body["paragraphs"] == [
         {
             "pageNo": 1,
@@ -39,3 +49,55 @@ def test_success_callback_payload_includes_paragraphs(monkeypatch) -> None:
             "text": "sample paragraph",
         }
     ]
+
+
+def test_embedding_source_and_status_contract(monkeypatch) -> None:
+    requests = []
+
+    def fake_urlopen(http_request, timeout):
+        requests.append((http_request, timeout))
+        if http_request.method == "GET":
+            return FakeResponse(
+                b'{"paperId":4001,"knowledgeBaseId":3001,"paragraphs":['
+                b'{"id":7001,"pageNo":1,"paragraphIndex":0,"text":"traceable"}]}'
+            )
+        return FakeResponse()
+
+    monkeypatch.setattr(backend_client.request, "urlopen", fake_urlopen)
+    client = BackendCallbackClient("http://localhost:8080", "test-internal-token")
+
+    source = client.get_embedding_source(4001)
+    client.report_embedding_status(4001, "FAILED", "EMB_MODEL_FAILED", "model unavailable")
+
+    assert source is not None
+    assert source.paper_id == 4001
+    assert source.knowledge_base_id == 3001
+    assert source.paragraphs[0].id == 7001
+    assert requests[0][0].full_url.endswith("/api/v1/internal/papers/4001/paragraphs")
+    assert requests[0][0].headers["X-paperx-internal-token"] == "test-internal-token"
+    assert json.loads(requests[1][0].data.decode("utf-8")) == {
+        "status": "FAILED",
+        "errorCode": "EMB_MODEL_FAILED",
+        "errorMessage": "model unavailable",
+    }
+
+
+def test_embedding_source_maps_only_http_404_to_missing(monkeypatch) -> None:
+    def missing(*args, **kwargs):
+        raise HTTPError("http://backend", 404, "not found", None, None)
+
+    monkeypatch.setattr(backend_client.request, "urlopen", missing)
+
+    assert BackendCallbackClient("http://localhost:8080", "token").get_embedding_source(4001) is None
+
+
+def test_embedding_source_propagates_backend_failures(monkeypatch) -> None:
+    def unavailable(*args, **kwargs):
+        raise HTTPError("http://backend", 503, "unavailable", None, None)
+
+    monkeypatch.setattr(backend_client.request, "urlopen", unavailable)
+
+    with pytest.raises(HTTPError) as error:
+        BackendCallbackClient("http://localhost:8080", "token").get_embedding_source(4001)
+
+    assert error.value.code == 503

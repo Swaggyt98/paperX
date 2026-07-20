@@ -1,88 +1,47 @@
-# PaperX 本地开发环境配置说明
+# PaperX 本地开发环境配置
 
-这个文件用于解决一个问题：
+本文档是 PaperX 环境安装、依赖同步、服务启动和本地验收的唯一操作说明。以下命令以 Windows PowerShell 为例，并默认当前目录是项目根目录。
 
-从 GitHub 把项目下载到一台新电脑后，应该安装什么、检查什么、怎么启动项目。
+## 1. 前置软件
 
-## 1. 需要提前安装的软件
+| 软件 | 版本或要求 | 用途 |
+|---|---|---|
+| Git | 稳定版 | 获取和提交代码 |
+| Docker Desktop | 稳定版，启用 WSL 2 | 运行 MySQL、RabbitMQ、MinIO 和 Milvus |
+| Java JDK | 21 | 运行 Spring Boot 后端 |
+| Maven | 3.9+ | 安装后端依赖并运行测试 |
+| Node.js | 22 LTS | 运行 Next.js 前端 |
+| Conda | Anaconda 或 Miniconda | 隔离 AI 服务 Python 环境 |
+| NVIDIA 驱动 | 支持 CUDA 13 | 本地 GPU 推理 |
 
-先在电脑上安装下面这些东西。
-
-| 软件 | 建议版本 | 用途 |
-|---|---:|---|
-| Git | 最新稳定版 | 下载代码、提交代码、推送到 GitHub |
-| Docker Desktop | 最新稳定版 | 本地启动 MySQL、RabbitMQ、MinIO、Milvus |
-| WSL 2 | 最新稳定版 | Windows 上 Docker Desktop 需要用 |
-| Java JDK | 21 | 运行 Java Spring Boot 后端 |
-| Maven | 3.9 或以上 | 管理后端依赖、运行后端测试 |
-| Node.js | 22 LTS 推荐 | 运行 Next.js 前端 |
-| npm | 跟随 Node.js 安装 | 安装前端依赖 |
-| Python | 3.11 或以上 | 运行 Python AI 服务 |
-
-## 2. 检查环境是否安装成功
-
-在 PowerShell 中执行：
+检查命令：
 
 ```powershell
 git --version
 docker --version
 docker compose version
-wsl --status
 java -version
 mvn -version
 node -v
 npm -v
-python --version
+conda --version
+nvidia-smi
 ```
 
-重点确认：
-
-- `java -version` 能看到 Java 21。
-- `docker compose version` 能正常输出版本。
-- `python --version` 是 3.11 或更高。
-- Docker Desktop 能正常启动，没有 virtualization 相关报错。
-
-## 3. 下载项目代码
+## 2. 获取代码和环境变量
 
 ```powershell
-git clone <你的 GitHub 仓库地址> paperX
+git clone <仓库地址> paperX
 cd paperX
+Copy-Item main/.env.example main/.env
 ```
 
-如果 Git 提示：
+本地默认端口：
 
-```text
-fatal: detected dubious ownership in repository
-```
-
-可以执行：
-
-```powershell
-git config --global --add safe.directory E:/paperX
-```
-
-如果项目不在 `E:/paperX`，就把路径改成你自己的项目路径。
-
-## 4. 初始化环境变量文件
-
-项目的环境变量模板在：
-
-```text
-main/.env.example
-```
-
-第一次下载项目后，复制一份：
-
-```powershell
-cd main
-Copy-Item .env.example .env
-```
-
-当前本地开发端口如下：
-
-| 服务 | 本机端口 |
+| 服务 | 端口 |
 |---|---:|
-| 后端服务 | 8080 |
+| 前端 | 3000 |
+| 后端 | 8080 |
 | AI 服务 | 8000 |
 | MySQL | 3307 |
 | RabbitMQ | 5672 |
@@ -91,366 +50,207 @@ Copy-Item .env.example .env
 | MinIO 管理页面 | 9001 |
 | Milvus | 19530 |
 
-注意：本项目 MySQL 使用的是本机 `3307` 端口，因为很多电脑本地已经有 MySQL 占用了 `3306`。
+## 3. AI 服务环境和依赖
 
-## 5. 启动本地基础设施
-
-基础设施包括：
-
-- MySQL
-- RabbitMQ
-- MinIO
-- Milvus
-
-启动命令：
+不要把 PaperX AI 依赖安装到 Conda `base`。首次配置时创建项目专用环境：
 
 ```powershell
-cd E:\paperX\main
-docker compose up -d
+conda create -n paperx-ai python=3.11 pip -y
+conda activate paperx-ai
 ```
 
-查看容器是否启动成功：
+如不希望新终端自动进入 `base`，执行一次：
 
 ```powershell
-docker ps
+conda config --set auto_activate_base false
 ```
 
-正常应该能看到：
-
-```text
-paperx-mysql
-paperx-rabbitmq
-paperx-minio
-paperx-milvus
-```
-
-常用管理页面：
-
-- RabbitMQ 管理页面：`http://localhost:15672`
-- MinIO 管理页面：`http://localhost:9001`
-
-账号密码看：
-
-```text
-main/.env.example
-```
-
-## 6. 后端环境配置
-
-后端目录：
-
-```text
-main/backend
-```
-
-安装依赖并运行测试：
+RTX 4060 等 NVIDIA 显卡先从 PyTorch 官方 CUDA 软件源安装 GPU 版本：
 
 ```powershell
-cd E:\paperX\main\backend
-mvn test
+python -m pip install torch==2.11.0 --index-url https://download.pytorch.org/whl/cu130
 ```
 
-启动后端：
+再安装 PaperX AI 服务及其余依赖：
 
 ```powershell
-mvn spring-boot:run
-```
-
-后端地址：
-
-```text
-http://localhost:8080
-```
-
-## 7. AI 服务环境配置
-
-AI 服务目录：
-
-```text
-main/ai-service
-```
-
-创建 Python 虚拟环境：
-
-```powershell
-cd E:\paperX\main\ai-service
-python -m venv .venv
-```
-
-激活虚拟环境：
-
-```powershell
-.\.venv\Scripts\Activate.ps1
-```
-
-如果 PowerShell 不允许激活虚拟环境，先执行一次：
-
-```powershell
-Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
-```
-
-安装依赖：
-
-```powershell
-python -m pip install --upgrade pip
+cd main/ai-service
 python -m pip install -e .
+cd ../..
 ```
 
-运行 AI 服务测试：
+`main/ai-service/requirements.txt` 是 AI 依赖的唯一清单，`pyproject.toml` 会读取该文件，因此不要在两处重复维护依赖。
+
+验证解释器、CUDA 和关键依赖：
 
 ```powershell
-python -m pytest
+conda activate paperx-ai
+python -c "import sys, torch; print(sys.executable); print(torch.__version__); print(torch.cuda.is_available()); print(torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CUDA unavailable')"
+python -c "import sentence_transformers, pymilvus; print('AI dependencies OK')"
 ```
 
-启动 RabbitMQ 论文解析 worker：
+正常情况下解释器路径包含 `envs\paperx-ai`，CUDA 可用性输出 `True`，并显示 NVIDIA 显卡名称。Embedding Worker 首次启动时会下载并缓存 BGE 模型，因此第一次处理论文会更慢。
+
+拉取代码后如果 `requirements.txt` 发生变化，重新同步即可：
 
 ```powershell
-python -m app.core.rabbitmq_worker
+conda activate paperx-ai
+cd main/ai-service
+python -m pip install -e .
+cd ../..
 ```
 
-## 8. 前端环境配置
+## 4. 前端依赖
 
-前端目录：
-
-```text
-main/frontend
-```
-
-安装依赖：
+首次安装或 `package-lock.json` 更新后执行：
 
 ```powershell
-cd E:\paperX\main\frontend
+cd main/frontend
 npm install
+cd ../..
 ```
 
-运行测试：
+## 5. 启动基础设施
+
+确保 Docker Desktop 已启动，然后执行：
 
 ```powershell
-npm run test
-```
-
-启动前端开发服务：
-
-```powershell
-npm run dev
-```
-
-前端地址：
-
-```text
-http://localhost:3000
-```
-
-## 9. 日常开发启动顺序
-
-建议每次开发按这个顺序启动。
-
-第一步，启动基础设施：
-
-```powershell
-cd E:\paperX\main
+cd main
 docker compose up -d
+docker compose ps
+cd ..
 ```
 
-第二步，启动后端：
+基础设施包括 MySQL、RabbitMQ、MinIO 和 Milvus。RabbitMQ 管理页面为 `http://localhost:15672`，MinIO 管理页面为 `http://localhost:9001`；本地账号配置见 `main/.env`。
+
+## 6. 启动全部服务
+
+每个长期运行的进程使用一个独立 PowerShell 窗口。
+
+### 后端
 
 ```powershell
 cd E:\paperX\main\backend
 mvn spring-boot:run
 ```
 
-第三步，启动 AI worker：
+### AI HTTP 服务
 
 ```powershell
+conda activate paperx-ai
 cd E:\paperX\main\ai-service
-.\.venv\Scripts\Activate.ps1
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+### PDF 解析 Worker
+
+```powershell
+conda activate paperx-ai
+cd E:\paperX\main\ai-service
 python -m app.core.rabbitmq_worker
 ```
 
-第四步，启动前端：
+### Embedding Worker
+
+```powershell
+conda activate paperx-ai
+cd E:\paperX\main\ai-service
+python -m app.core.embedding_worker
+```
+
+### 前端
 
 ```powershell
 cd E:\paperX\main\frontend
 npm run dev
 ```
 
-## 10. 后端基础接口测试
+如果项目不在 `E:\paperX`，将以上绝对路径替换为实际项目路径。
 
-登录：
+## 7. 浏览器人工验收
 
-```powershell
-$login = Invoke-RestMethod `
-  -Method Post `
-  -Uri http://localhost:8080/api/v1/auth/login `
-  -ContentType "application/json" `
-  -Body '{"username":"demo","password":"password123"}'
+1. 打开 `http://localhost:3000`。
+2. 使用测试用户登录。
+3. 创建或打开知识库。
+4. 上传一篇 PDF 论文。
+5. 确认论文依次完成解析和向量化，并能打开论文详情查看段落。
+6. 观察 PDF 解析 Worker 与 Embedding Worker 终端，确认没有异常退出。
 
-$headers = @{ Authorization = "Bearer $($login.accessToken)" }
-```
+本地服务入口：
 
-查看知识库列表：
+- 前端：`http://localhost:3000`
+- 后端：`http://localhost:8080`
+- AI 健康检查：`http://localhost:8000/health`
 
-```powershell
-Invoke-RestMethod `
-  -Method Get `
-  -Uri http://localhost:8080/api/v1/knowledge-bases `
-  -Headers $headers
-```
+## 8. 运行测试
 
-查看某个知识库下的论文列表：
-
-```powershell
-Invoke-RestMethod `
-  -Method Get `
-  -Uri http://localhost:8080/api/v1/knowledge-bases/3001/papers `
-  -Headers $headers
-```
-
-## 11. 提交代码前检查
-
-先看当前改了哪些文件：
-
-```powershell
-git status --short
-```
-
-确认没有不该提交的文件后，再运行相关测试。
-
-后端测试：
+后端：
 
 ```powershell
 cd E:\paperX\main\backend
 mvn test
 ```
 
-AI 服务测试：
+AI 服务：
 
 ```powershell
+conda activate paperx-ai
 cd E:\paperX\main\ai-service
-python -m pytest
+python -m pytest -q
 ```
 
-前端测试：
+前端：
 
 ```powershell
 cd E:\paperX\main\frontend
 npm run test
 ```
 
-暂存并提交：
+## 9. 更新 AI 依赖
+
+新增、删除或升级普通 Python 依赖时：
+
+1. 修改 `main/ai-service/requirements.txt`。
+2. 如果修改 PyTorch 版本，同时更新本文档中的 CUDA 安装命令。
+3. 执行 `python -m pip install -e .` 同步当前 `paperx-ai` 环境。
+4. 运行 AI 服务测试和 GPU 验证命令。
+
+## 10. 停止环境
+
+前端、后端、AI API 和 Worker 在对应终端按 `Ctrl+C` 停止。停止 Docker 基础设施：
 
 ```powershell
-git add .
-git commit -m "你的提交说明"
+cd E:\paperX\main
+docker compose down
 ```
 
-推送到 GitHub：
+`docker compose down` 不会删除具名数据卷。不要使用 `docker compose down -v`，除非明确需要清空本地数据。
+
+## 11. 常见问题
+
+### `ModuleNotFoundError: sentence_transformers`
+
+通常是启动 Worker 时没有进入 `paperx-ai`，或拉取代码后没有同步依赖：
 
 ```powershell
-git push
+conda activate paperx-ai
+cd E:\paperX\main\ai-service
+python -m pip install -e .
 ```
 
-说明：
+### `torch.cuda.is_available()` 返回 `False`
 
-- `commit` 只是提交到本机 Git 仓库。
-- `push` 才会同步到 GitHub。
-- 不一定每次 `commit` 后都要马上 `push`，但如果不 `push`，GitHub 上看不到最新代码。
+确认当前解释器属于 `paperx-ai`，再检查 `nvidia-smi` 是否正常。若安装过 CPU 版 PyTorch，重新执行本文档中的 CUDA 版 PyTorch 安装命令。
 
-## 12. 常见问题
-
-### Docker Desktop 报 Virtualization support not detected
-
-检查下面几项：
-
-- BIOS 中是否开启了虚拟化。
-- Windows 是否安装了 WSL 2。
-- 安装 WSL 2 和 Docker Desktop 后是否重启过电脑。
-- 执行 `wsl --status` 看 WSL 是否可用。
-
-### 3306 端口被占用
-
-本项目 MySQL 映射到本机 `3307` 端口。
-
-如果你修改端口，需要同步检查：
-
-```text
-main/.env
-main/backend/src/main/resources/application-local.yml
-main/docker-compose.yml
-```
-
-### PowerShell 无法激活 Python 虚拟环境
-
-执行：
+### PowerShell 无法执行 Conda 激活脚本
 
 ```powershell
 Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+conda init powershell
 ```
 
-然后重新激活：
+关闭并重新打开 PowerShell 后再执行 `conda activate paperx-ai`。
 
-```powershell
-.\.venv\Scripts\Activate.ps1
-```
+### 端口被占用
 
-### Maven 下载依赖失败
-
-可能原因：
-
-- 网络不通。
-- 代理或 VPN 配置有问题。
-- Maven 中央仓库访问失败。
-
-网络恢复后重新执行：
-
-```powershell
-mvn test
-```
-
-### npm audit 提示漏洞
-
-不要直接无脑执行：
-
-```powershell
-npm audit fix --force
-```
-
-原因是 `--force` 可能会强制升级大版本依赖，导致项目构建或测试出问题。
-
-更稳妥的方式是先确认：
-
-- 漏洞是否影响生产环境。
-- 漏洞是否只存在于本地开发工具。
-- 是否可以通过普通升级解决，而不是强制升级大版本。
-
-## 13. 新电脑最短启动流程
-
-如果你已经安装好了所有软件，最短流程是：
-
-```powershell
-git clone <你的 GitHub 仓库地址> paperX
-cd paperX\main
-Copy-Item .env.example .env
-docker compose up -d
-```
-
-然后分别启动：
-
-```powershell
-cd E:\paperX\main\backend
-mvn spring-boot:run
-```
-
-```powershell
-cd E:\paperX\main\ai-service
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -e .
-python -m app.core.rabbitmq_worker
-```
-
-```powershell
-cd E:\paperX\main\frontend
-npm install
-npm run dev
-```
+先检查占用进程，不要随意修改单个服务端口。确需调整时，应同步修改 `main/.env`、`main/docker-compose.yml` 和相关应用配置。

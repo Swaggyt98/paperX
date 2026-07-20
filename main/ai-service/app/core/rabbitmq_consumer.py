@@ -57,7 +57,10 @@ class RabbitMqParseConsumer:
         worker = ParseWorker(
             MinioPaperStorage(self._settings),
             FallbackPdfParser(),
-            BackendCallbackClient(self._settings.backend_base_url),
+            BackendCallbackClient(
+                self._settings.backend_base_url,
+                self._settings.internal_token,
+            ),
         )
 
         def on_message(

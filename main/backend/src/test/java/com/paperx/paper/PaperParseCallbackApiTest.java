@@ -7,6 +7,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
@@ -16,6 +18,9 @@ import java.util.Map;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.doThrow;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -33,6 +38,9 @@ class PaperParseCallbackApiTest {
 
     @Autowired
     JdbcTemplate jdbcTemplate;
+
+    @MockBean
+    RabbitTemplate rabbitTemplate;
 
     @BeforeEach
     void setUp() {
@@ -96,6 +104,7 @@ class PaperParseCallbackApiTest {
     @Test
     void parseFailureCallbackMarksPaperAndTaskFailed() throws Exception {
         mockMvc.perform(post("/api/v1/internal/paper-parse-tasks/{taskId}/callback", 5001L)
+                        .header("X-PaperX-Internal-Token", "test-internal-token")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "status", "FAILED",
@@ -111,11 +120,13 @@ class PaperParseCallbackApiTest {
         assertThat(paperStatus).isEqualTo("FAILED");
         assertThat(taskStatus).isEqualTo("FAILED");
         assertThat(errorCode).isEqualTo("PARSER_FAILED");
+        verifyNoInteractions(rabbitTemplate);
     }
 
     @Test
     void parseSuccessCallbackMarksPaperAndTaskParsed() throws Exception {
         mockMvc.perform(post("/api/v1/internal/paper-parse-tasks/{taskId}/callback", 5001L)
+                        .header("X-PaperX-Internal-Token", "test-internal-token")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "status", "SUCCEEDED",
@@ -148,6 +159,10 @@ class PaperParseCallbackApiTest {
                 "select text from paper_paragraphs where paper_id = 4001 and page_no = 1 and paragraph_index = 0",
                 String.class
         );
+        String embeddingStatus = jdbcTemplate.queryForObject(
+                "select embedding_status from papers where id = 4001",
+                String.class
+        );
 
         assertThat(paperStatus).isEqualTo("PARSED");
         assertThat(taskStatus).isEqualTo("SUCCEEDED");
@@ -155,5 +170,59 @@ class PaperParseCallbackApiTest {
         assertThat(paragraphCount).isEqualTo(2);
         assertThat(storedParagraphCount).isEqualTo(2);
         assertThat(firstParagraph).isEqualTo("First parsed paragraph.");
+        assertThat(embeddingStatus).isEqualTo("PENDING");
+        verify(rabbitTemplate).convertAndSend(
+                "paperx.paper.embedding",
+                "paper.embedding.requested",
+                new PaperEmbeddingMessage(4001L, 3001L, "bge-small-zh-v1.5-v1")
+        );
+    }
+
+    @Test
+    void internalParseCallbackRejectsMissingServiceToken() throws Exception {
+        mockMvc.perform(post("/api/v1/internal/paper-parse-tasks/{taskId}/callback", 5001L)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "status", "FAILED",
+                                "errorCode", "PARSER_FAILED",
+                                "errorMessage", "fallback parser failed"
+                        ))))
+                .andExpect(status().isUnauthorized());
+
+        String taskStatus = jdbcTemplate.queryForObject("select status from paper_parse_tasks where id = 5001", String.class);
+        assertThat(taskStatus).isEqualTo("PENDING");
+    }
+
+    @Test
+    void embeddingPublishFailureDoesNotUndoCommittedParseSuccess() throws Exception {
+        doThrow(new org.springframework.amqp.AmqpException("rabbit unavailable"))
+                .when(rabbitTemplate)
+                .convertAndSend(
+                        "paperx.paper.embedding",
+                        "paper.embedding.requested",
+                        new PaperEmbeddingMessage(4001L, 3001L, "bge-small-zh-v1.5-v1")
+                );
+
+        mockMvc.perform(post("/api/v1/internal/paper-parse-tasks/{taskId}/callback", 5001L)
+                        .header("X-PaperX-Internal-Token", "test-internal-token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "status", "SUCCEEDED",
+                                "pageCount", 1,
+                                "paragraphCount", 1,
+                                "paragraphs", List.of(Map.of(
+                                        "pageNo", 1,
+                                        "paragraphIndex", 0,
+                                        "text", "Committed paragraph."
+                                ))
+                        ))))
+                .andExpect(status().isOk());
+
+        assertThat(jdbcTemplate.queryForObject("select status from papers where id = 4001", String.class))
+                .isEqualTo("PARSED");
+        assertThat(jdbcTemplate.queryForObject("select embedding_status from papers where id = 4001", String.class))
+                .isEqualTo("FAILED");
+        assertThat(jdbcTemplate.queryForObject("select embedding_error_code from papers where id = 4001", String.class))
+                .isEqualTo("EMB_PUBLISH_FAILED");
     }
 }

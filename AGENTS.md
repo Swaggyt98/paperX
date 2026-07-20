@@ -4,8 +4,12 @@
 
 - `docs/PRD/科研助手 AI Agent 产品需求文档 PRD v0.1.pdf`
 - `docs/TDD/科研助手AI-Agent-TDD测试驱动文档-v1.0.md`
+- `docs/superpowers/specs/` 中与当前功能相关的设计文档
+- `docs/superpowers/plans/` 中与当前功能相关的实施计划
 
 开发实现必须以 TDD 文档中的技术栈、模块职责、数据模型、API 契约和测试用例编号为准。
+
+开始新功能前，先阅读 `docs/superpowers/` 中已有的相关设计和计划，确认历史决策、当前完成范围和遗留事项，避免重复设计或误判进度。
 
 每次回复任务都要喊我一句“讨哥”。
 
@@ -179,6 +183,34 @@ main/docker-compose.yml
 7. 向量数据通过 Milvus 管理，不要写入 MySQL blob 字段。
 8. 异步解析、向量入库、图谱构建通过 RabbitMQ 编排。
 9. 删除论文或知识库时必须考虑 MySQL、MinIO、Milvus、图谱和问答关联数据的清理。
+
+# 环境与依赖文档规则
+
+- 根目录 `SETUP.md` 是环境安装、依赖同步、服务启动和本地验收步骤的唯一操作文档；不要在各模块 README 中重复维护同一套操作步骤。
+- 新增、删除或升级依赖，以及修改本地部署、启动或环境配置步骤时，必须在同一次变更中更新根目录 `SETUP.md`。
+- `SETUP.md` 必须清楚写明环境创建与激活、依赖安装与同步、服务启动和验证步骤，确保新开发者可以从干净环境运行项目。
+- AI 服务依赖统一维护在 `main/ai-service/requirements.txt`，`pyproject.toml` 只引用该文件，禁止在两处重复维护依赖列表。
+- 需要专用软件源的依赖（例如 GPU 版 PyTorch）必须在 `SETUP.md` 中单独注明安装命令及原因。
+
+# 开发进度维护规则
+
+每完成一个功能，都在该文件中“开发进度”一栏（没有则新建）标明当前开发进度。
+
+- 只有经过对应测试或验收的功能才能标记为“已完成”。
+- 仅完成设计或实施计划时，必须明确标记为“设计完成”或“计划完成”，不能标记为功能已完成。
+- 更新进度时写明日期、功能范围、当前状态，以及相关设计文档或关键 commit。
+- 开始开发前先核对本栏，完成开发后在提交代码前更新本栏。
+
+# 开发进度
+
+更新时间：2026-07-20
+
+| 状态 | 功能 | 当前进度 | 相关记录 |
+|---|---|---|---|
+| 已完成 | 前端 MVP 研究工作台 | 已实现登录、知识库列表与创建、知识库详情、PDF 上传、论文状态展示和论文详情段落查看。 | `docs/superpowers/specs/2026-07-18-frontend-mvp-workbench-design.md`，commit `4956e87` |
+| 已完成 | PDF 解析 MVP 链路 | 已实现 RabbitMQ 消费、MinIO 读取、PDF fallback 文本解析、Backend 回调、任务日志和解析状态更新。 | commit `59f5557` |
+| 已完成 | 解析结果入库 | 已实现 `paper_paragraphs` 入库、解析结果查询和前端论文详情展示；Backend、AI 服务和前端相关测试已通过。 | commit `efdae76` |
+| 已实现，待人工验收 | RAG 数据层 | 已实现解析提交后 Embedding 消息、单活 RabbitMQ worker、页内混合切块、512 维校验、Milvus 幂等替换、内部令牌与知识库内检索；本地环境无需手工配置内部令牌。Backend 26 项、AI 36 项自动化测试及真实 Milvus `EMB-INT-001/002` 已通过，真实 BGE 模型与 PDF 上传全链路待人工验收。 | `docs/superpowers/specs/2026-07-20-rag-data-layer-design.md`，`docs/superpowers/plans/2026-07-20-rag-data-layer.md` |
 
 # 技能使用策略
 

@@ -16,6 +16,7 @@ class RecordingConsumer:
 def test_worker_entrypoint_starts_rabbitmq_consumer(monkeypatch, caplog) -> None:
     caplog.set_level(logging.INFO)
     RecordingConsumer.started = False
+    monkeypatch.setenv("PAPERX_INTERNAL_TOKEN", "test-internal-token")
     monkeypatch.setattr(rabbitmq_worker, "RabbitMqParseConsumer", RecordingConsumer)
 
     rabbitmq_worker.main()

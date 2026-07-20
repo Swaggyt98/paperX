@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.amqp.core.Binding;
 import org.springframework.amqp.core.BindingBuilder;
 import org.springframework.amqp.core.Queue;
+import org.springframework.amqp.core.QueueBuilder;
 import org.springframework.amqp.core.TopicExchange;
 import org.springframework.amqp.rabbit.config.SimpleRabbitListenerContainerFactory;
 import org.springframework.amqp.rabbit.connection.ConnectionFactory;
@@ -29,6 +30,25 @@ public class RabbitConfig {
         return BindingBuilder.bind(paperParseQueue)
                 .to(paperParseExchange)
                 .with("paper.parse.requested");
+    }
+
+    @Bean
+    TopicExchange paperEmbeddingExchange() {
+        return new TopicExchange("paperx.paper.embedding", true, false);
+    }
+
+    @Bean
+    Queue paperEmbeddingQueue() {
+        return QueueBuilder.durable("paperx.ai.embedding")
+                .withArgument("x-single-active-consumer", true)
+                .build();
+    }
+
+    @Bean
+    Binding paperEmbeddingBinding(Queue paperEmbeddingQueue, TopicExchange paperEmbeddingExchange) {
+        return BindingBuilder.bind(paperEmbeddingQueue)
+                .to(paperEmbeddingExchange)
+                .with("paper.embedding.requested");
     }
 
     @Bean

@@ -16,6 +16,7 @@ spring:
     password: paperx
 
 paperx:
+  internal-token: ${PAPERX_INTERNAL_TOKEN:paperx-local-development-token}
   ai-service:
     base-url: http://localhost:8000
   minio:
