@@ -1,10 +1,10 @@
 from functools import lru_cache
-import hmac
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from app.api.dependencies import require_internal_token
 from app.core.settings import Settings
 from app.embedding.provider import SentenceTransformerEmbeddingProvider
 from app.embedding.store import MilvusChunkStore
@@ -45,13 +45,6 @@ def get_retrieval_service() -> RetrievalService:
         settings.embedding_dimension,
     )
     return RetrievalService(provider, store, settings.embedding_dimension)
-
-
-def require_internal_token(
-    supplied: Annotated[str | None, Header(alias="X-PaperX-Internal-Token")] = None,
-) -> None:
-    if supplied is None or not hmac.compare_digest(supplied, Settings().internal_token):
-        raise HTTPException(status_code=401, detail="Invalid internal service token.")
 
 
 router = APIRouter(

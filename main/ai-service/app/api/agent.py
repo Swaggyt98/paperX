@@ -1,0 +1,140 @@
+from functools import lru_cache
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field, field_validator
+
+from app.agent.graph import AgentWorkflow, build_agent_graph
+from app.agent.models import AgentResult, AnswerMode, InvalidAgentOutput
+from app.agent.nodes import AgentNodes
+from app.agent.provider import OpenAICompatibleLLMProvider
+from app.api.dependencies import require_internal_token
+from app.api.retrieval import get_retrieval_service
+from app.core.settings import Settings
+
+
+class AgentAnswerRequest(BaseModel):
+    sessionId: int = Field(gt=0)
+    knowledgeBaseId: int = Field(gt=0)
+    question: str = Field(min_length=1, max_length=4000)
+    answerMode: AnswerMode
+
+    @field_validator("question")
+    @classmethod
+    def question_must_not_be_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Question must not be blank.")
+        return value.strip()
+
+
+class AgentCitationResponse(BaseModel):
+    label: str
+    chunkId: str
+    paperId: int
+    paragraphId: int
+    pageNo: int
+    quoteText: str
+    supportClaim: str
+
+
+class RetrievedPaperResponse(BaseModel):
+    paperId: int
+    score: float
+
+
+class RetrievalMetadataResponse(BaseModel):
+    chunkIds: list[str]
+    topK: int
+    fallbackUsed: Literal[False] = False
+
+
+class AgentAnswerResponse(BaseModel):
+    status: Literal["ANSWERED", "REFUSED"]
+    answer: str
+    citations: list[AgentCitationResponse]
+    evidenceLevel: str | None
+    retrievedPapers: list[RetrievedPaperResponse]
+    uncertainty: str
+    errorCode: str | None
+    missingEvidence: list[str]
+    suggestedPaperDirections: list[str]
+    retrieval: RetrievalMetadataResponse
+
+
+@lru_cache
+def get_agent_workflow() -> AgentWorkflow:
+    settings = Settings()
+    if not settings.llm_api_key.strip() or not settings.llm_model.strip():
+        raise RuntimeError("LLM_API_KEY and LLM_MODEL must be configured.")
+    provider = OpenAICompatibleLLMProvider(
+        model=settings.llm_model,
+        api_key=settings.llm_api_key,
+        base_url=settings.llm_base_url,
+        timeout=settings.llm_timeout_seconds,
+    )
+    nodes = AgentNodes(get_retrieval_service(), provider)
+    return AgentWorkflow(build_agent_graph(nodes))
+
+
+router = APIRouter(
+    prefix="/api/v1/agent",
+    tags=["agent"],
+    dependencies=[Depends(require_internal_token)],
+)
+
+
+@router.post("/answer", response_model=AgentAnswerResponse)
+def answer(
+    request: AgentAnswerRequest,
+    workflow: Annotated[AgentWorkflow, Depends(get_agent_workflow)],
+) -> AgentAnswerResponse:
+    try:
+        result = workflow.invoke(
+            request.sessionId,
+            request.knowledgeBaseId,
+            request.question,
+            request.answerMode,
+        )
+        return _response(result)
+    except InvalidAgentOutput as exc:
+        raise HTTPException(
+            status_code=502,
+            detail={"code": "QA_RESPONSE_INVALID", "message": str(exc)},
+        ) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail={"code": "QA_MODEL_FAILED", "message": "Agent provider failed."},
+        ) from exc
+
+
+def _response(result: AgentResult) -> AgentAnswerResponse:
+    return AgentAnswerResponse(
+        status=result.status,
+        answer=result.answer,
+        citations=[
+            AgentCitationResponse(
+                label=citation.label,
+                chunkId=citation.chunk_id,
+                paperId=citation.paper_id,
+                paragraphId=citation.paragraph_id,
+                pageNo=citation.page_no,
+                quoteText=citation.quote_text,
+                supportClaim=citation.support_claim,
+            )
+            for citation in result.citations
+        ],
+        evidenceLevel=result.evidence_level.value if result.evidence_level else None,
+        retrievedPapers=[
+            RetrievedPaperResponse(paperId=paper.paper_id, score=paper.score)
+            for paper in result.retrieved_papers
+        ],
+        uncertainty=result.uncertainty,
+        errorCode=result.error_code,
+        missingEvidence=result.missing_evidence,
+        suggestedPaperDirections=result.suggested_paper_directions,
+        retrieval=RetrievalMetadataResponse(
+            chunkIds=result.retrieval_chunk_ids,
+            topK=Settings().qa_retrieval_top_k,
+        ),
+    )
