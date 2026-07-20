@@ -10,7 +10,7 @@ Completed on 2026-07-20. Implemented only Task 4: Flyway QA persistence schema, 
 - Added QA request/response/access/enum/exception records and `QaRepository`, `QaSessionService`, `QaController` under `main/backend/src/main/java/com/paperx/qa/`.
 - Added `main/backend/src/main/java/com/paperx/knowledgebase/KnowledgeBaseForbiddenException.java` so Task 4 can return the required stable `KB_FORBIDDEN` body.
 - Updated `main/backend/src/main/java/com/paperx/common/GlobalExceptionHandler.java`.
-- Added `main/backend/src/test/java/com/paperx/qa/QaSessionApiTest.java` with 12 tests.
+- Added `main/backend/src/test/java/com/paperx/qa/QaSessionApiTest.java` with 13 tests.
 
 ## RED Evidence
 
