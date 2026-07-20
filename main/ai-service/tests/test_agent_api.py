@@ -10,6 +10,8 @@ from app.agent.models import (
     InvalidAgentOutput,
     RetrievedPaper,
 )
+from app.agent.graph import AgentWorkflow
+from app.api import agent as agent_api
 from app.api.agent import get_agent_workflow, router
 
 
@@ -58,10 +60,24 @@ def answered_result() -> AgentResult:
     )
 
 
-def make_client(workflow: RecordingWorkflow) -> TestClient:
+def refused_result() -> AgentResult:
+    return AgentResult(
+        status="REFUSED",
+        error_code="QA_EVIDENCE_NOT_FOUND",
+        answer="No direct evidence was found.",
+        uncertainty="The knowledge base cannot support a reliable answer.",
+        missing_evidence=["A direct experiment result."],
+        suggested_paper_directions=["Papers evaluating the dataset."],
+        retrieved_papers=[RetrievedPaper(paper_id=4001, score=0.82)],
+        retrieval_chunk_ids=["paper-4001-v1-chunk-0"],
+    )
+
+
+def make_client(workflow: RecordingWorkflow | None = None) -> TestClient:
     app = FastAPI()
     app.include_router(router)
-    app.dependency_overrides[get_agent_workflow] = lambda: workflow
+    if workflow is not None:
+        app.dependency_overrides[get_agent_workflow] = lambda: workflow
     return TestClient(app)
 
 
@@ -92,12 +108,31 @@ def test_agent_api_returns_camel_case_answer_contract() -> None:
     assert workflow.calls == [(6101, 3001, "What dataset?", AnswerMode.CONCISE)]
 
 
+def test_agent_api_serializes_refusal_contract() -> None:
+    response = make_client(RecordingWorkflow(refused_result())).post(
+        "/api/v1/agent/answer",
+        headers={"X-PaperX-Internal-Token": "test-internal-token"},
+        json=request_body(),
+    )
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "REFUSED"
+    assert response.json()["errorCode"] == "QA_EVIDENCE_NOT_FOUND"
+    assert response.json()["citations"] == []
+    assert response.json()["missingEvidence"] == ["A direct experiment result."]
+    assert response.json()["suggestedPaperDirections"] == ["Papers evaluating the dataset."]
+    assert response.json()["retrievedPapers"] == [{"paperId": 4001, "score": 0.82}]
+
+
 @pytest.mark.parametrize(
     "body",
     [
         request_body(question=""),
+        request_body(question="   "),
         request_body(question="x" * 4001),
         request_body(answerMode="unsupported"),
+        request_body(sessionId=0),
+        request_body(knowledgeBaseId=-1),
     ],
 )
 def test_agent_api_rejects_invalid_request(body: dict) -> None:
@@ -113,26 +148,23 @@ def test_agent_api_rejects_invalid_request(body: dict) -> None:
     assert workflow.calls == []
 
 
-def test_agent_auth_runs_before_workflow_construction() -> None:
-    workflow = RecordingWorkflow(answered_result())
+@pytest.mark.parametrize("headers", [{}, {"X-PaperX-Internal-Token": "wrong-token"}])
+def test_agent_auth_runs_before_workflow_resolution(headers: dict[str, str]) -> None:
+    resolved = False
 
-    response = make_client(workflow).post("/api/v1/agent/answer", json=request_body())
+    def fail_if_resolved() -> AgentWorkflow:
+        nonlocal resolved
+        resolved = True
+        raise AssertionError("workflow must not resolve before token authentication")
 
-    assert response.status_code == 401
-    assert workflow.calls == []
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_agent_workflow] = fail_if_resolved
 
-
-def test_agent_api_rejects_wrong_internal_token() -> None:
-    workflow = RecordingWorkflow(answered_result())
-
-    response = make_client(workflow).post(
-        "/api/v1/agent/answer",
-        headers={"X-PaperX-Internal-Token": "wrong-token"},
-        json=request_body(),
-    )
+    response = TestClient(app).post("/api/v1/agent/answer", headers=headers, json=request_body())
 
     assert response.status_code == 401
-    assert workflow.calls == []
+    assert resolved is False
 
 
 def test_agent_api_maps_provider_failure_without_provider_message() -> None:
@@ -143,6 +175,29 @@ def test_agent_api_maps_provider_failure_without_provider_message() -> None:
         headers={"X-PaperX-Internal-Token": "test-internal-token"},
         json=request_body(),
     )
+
+    assert response.status_code == 502
+    assert response.json()["detail"] == {
+        "code": "QA_MODEL_FAILED",
+        "message": "Agent provider failed.",
+    }
+
+
+def test_agent_api_maps_workflow_construction_failure_without_provider_message(monkeypatch) -> None:
+    settings = agent_api.Settings(llm_api_key="test-key", llm_model="test-model")
+    monkeypatch.setattr(agent_api, "Settings", lambda: settings)
+    get_agent_workflow.cache_clear()
+
+    def fail_provider(*args, **kwargs):
+        raise RuntimeError("provider secret failure")
+
+    monkeypatch.setattr(agent_api, "OpenAICompatibleLLMProvider", fail_provider)
+    response = make_client().post(
+        "/api/v1/agent/answer",
+        headers={"X-PaperX-Internal-Token": "test-internal-token"},
+        json=request_body(),
+    )
+    get_agent_workflow.cache_clear()
 
     assert response.status_code == 502
     assert response.json()["detail"] == {
@@ -165,3 +220,16 @@ def test_agent_api_maps_invalid_agent_output() -> None:
         "code": "QA_RESPONSE_INVALID",
         "message": "unknown citation chunk ID",
     }
+
+
+def test_agent_api_uses_fixed_retrieval_top_k_when_environment_changes(monkeypatch) -> None:
+    monkeypatch.setenv("QA_RETRIEVAL_TOP_K", "3")
+
+    response = make_client(RecordingWorkflow(answered_result())).post(
+        "/api/v1/agent/answer",
+        headers={"X-PaperX-Internal-Token": "test-internal-token"},
+        json=request_body(),
+    )
+
+    assert response.status_code == 200
+    assert response.json()["retrieval"]["topK"] == 8

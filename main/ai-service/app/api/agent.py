@@ -6,7 +6,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from app.agent.graph import AgentWorkflow, build_agent_graph
 from app.agent.models import AgentResult, AnswerMode, InvalidAgentOutput
-from app.agent.nodes import AgentNodes
+from app.agent.nodes import AGENT_RETRIEVAL_TOP_K, AgentNodes
 from app.agent.provider import OpenAICompatibleLLMProvider
 from app.api.dependencies import require_internal_token
 from app.api.retrieval import get_retrieval_service
@@ -63,17 +63,23 @@ class AgentAnswerResponse(BaseModel):
 
 @lru_cache
 def get_agent_workflow() -> AgentWorkflow:
-    settings = Settings()
-    if not settings.llm_api_key.strip() or not settings.llm_model.strip():
-        raise RuntimeError("LLM_API_KEY and LLM_MODEL must be configured.")
-    provider = OpenAICompatibleLLMProvider(
-        model=settings.llm_model,
-        api_key=settings.llm_api_key,
-        base_url=settings.llm_base_url,
-        timeout=settings.llm_timeout_seconds,
-    )
-    nodes = AgentNodes(get_retrieval_service(), provider)
-    return AgentWorkflow(build_agent_graph(nodes))
+    try:
+        settings = Settings()
+        if not settings.llm_api_key.strip() or not settings.llm_model.strip():
+            raise RuntimeError("LLM_API_KEY and LLM_MODEL must be configured.")
+        provider = OpenAICompatibleLLMProvider(
+            model=settings.llm_model,
+            api_key=settings.llm_api_key,
+            base_url=settings.llm_base_url,
+            timeout=settings.llm_timeout_seconds,
+        )
+        nodes = AgentNodes(get_retrieval_service(), provider)
+        return AgentWorkflow(build_agent_graph(nodes))
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail={"code": "QA_MODEL_FAILED", "message": "Agent provider failed."},
+        ) from exc
 
 
 router = APIRouter(
@@ -135,6 +141,6 @@ def _response(result: AgentResult) -> AgentAnswerResponse:
         suggestedPaperDirections=result.suggested_paper_directions,
         retrieval=RetrievalMetadataResponse(
             chunkIds=result.retrieval_chunk_ids,
-            topK=Settings().qa_retrieval_top_k,
+            topK=AGENT_RETRIEVAL_TOP_K,
         ),
     )

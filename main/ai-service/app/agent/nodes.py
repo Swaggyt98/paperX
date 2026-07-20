@@ -17,6 +17,8 @@ from app.agent.provider import LLMProvider
 from app.embedding.models import SearchHit
 from app.retrieval.service import RetrievalService
 
+AGENT_RETRIEVAL_TOP_K = 8
+
 
 class AgentState(TypedDict, total=False):
     session_id: int
@@ -37,7 +39,7 @@ class AgentNodes:
 
     def retrieve(self, state: AgentState) -> dict:
         hits = self._retrieval.search(
-            state["knowledge_base_id"], state["question"], top_k=8
+            state["knowledge_base_id"], state["question"], top_k=AGENT_RETRIEVAL_TOP_K
         )
         return {"retrieval_hits": tuple(hits)}
 
