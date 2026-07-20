@@ -131,6 +131,13 @@ cd ..
 
 ### 后端
 
+Backend 同步调用 Agent 时读取以下环境变量；超时使用 Spring `Duration` 格式：
+
+```powershell
+$env:AI_SERVICE_BASE_URL = "http://localhost:8000"
+$env:AI_SERVICE_TIMEOUT = "65s"
+```
+
 ```powershell
 cd E:\paperX\main\backend
 $env:SPRING_PROFILES_ACTIVE = "local"
@@ -214,6 +221,13 @@ Invoke-RestMethod `
 ```powershell
 cd E:\paperX\main\backend
 mvn test
+```
+
+仅验证 Backend Agent/Citation 合同、持久化与所有权隔离：
+
+```powershell
+cd E:\paperX\main\backend
+mvn '-Dtest=AiAgentClientTest,QaMessageApiTest,QaResponseValidatorTest,CitationApiTest,QaSessionApiTest' test
 ```
 
 AI 服务：

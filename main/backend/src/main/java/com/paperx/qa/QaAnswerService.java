@@ -1,10 +1,18 @@
 package com.paperx.qa;
 
 import org.springframework.stereotype.Service;
+import org.springframework.dao.DataAccessException;
 
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Service
 public class QaAnswerService {
@@ -27,11 +35,13 @@ public class QaAnswerService {
             AiAgentResponse ai = agentClient.answer(new AiAgentRequest(
                     sessionId, session.knowledgeBaseId(), request.question(), request.answerMode()));
             responseValidator.validate(ai);
+            session = sessionService.requireOwned(username, sessionId);
+            repository.validateRetrievalSources(session, ai.retrieval().hits());
             if (ai.isRefused()) {
                 return repository.saveRefusal(session, userMessageId, request, ai);
             }
             List<ValidatedCitation> citations = repository.validateCitationSources(
-                    session.knowledgeBaseId(), ai.citations());
+                    session, ai.citations());
             return repository.saveAnswered(session, userMessageId, request, ai, citations);
         } catch (QaModelFailedException exception) {
             repository.saveFailure(session, request, "QA_MODEL_FAILED");
@@ -39,23 +49,34 @@ public class QaAnswerService {
         } catch (QaResponseInvalidException exception) {
             repository.saveFailure(session, request, "QA_RESPONSE_INVALID");
             throw exception;
+        } catch (DataAccessException exception) {
+            repository.saveFailure(session, request, "QA_RESPONSE_INVALID");
+            throw new QaResponseInvalidException();
         }
     }
 
     public static final class ResponseValidator {
+        private static final List<String> HEADINGS = List.of(
+                "## 结论", "## 依据", "## 引用来源", "## 建议补充阅读", "## 未找到证据的部分");
+        private static final Pattern CITATION_MARKER = Pattern.compile("\\[C(\\d+)]");
+
         public void validate(AiAgentResponse response) {
             if (response == null || response.retrieval() == null
                     || response.retrieval().chunkIds() == null
+                    || response.retrieval().hits() == null
                     || !Integer.valueOf(8).equals(response.retrieval().topK())
                     || !Boolean.FALSE.equals(response.retrieval().fallbackUsed())
-                    || response.answer() == null
-                    || response.uncertainty() == null
+                    || blank(response.answer())
+                    || blank(response.uncertainty())
+                    || response.uncertainty().length() > 2000
                     || response.citations() == null
                     || response.retrievedPapers() == null
                     || response.missingEvidence() == null
                     || response.suggestedPaperDirections() == null) {
                 throw new QaResponseInvalidException();
             }
+            Map<String, AiAgentResponse.RetrievalHit> hits = validateRetrieval(response.retrieval());
+            validateRetrievedPapers(response.retrievedPapers(), hits.values());
             if (response.isRefused()) {
                 validateRefusal(response);
                 return;
@@ -63,50 +84,66 @@ public class QaAnswerService {
             if (!"ANSWERED".equals(response.status())) {
                 throw new QaResponseInvalidException();
             }
-            validateAnswer(response);
+            validateAnswer(response, hits);
         }
 
         private void validateRefusal(AiAgentResponse response) {
             if (!"QA_EVIDENCE_NOT_FOUND".equals(response.errorCode())
                     || response.evidenceLevel() != null
-                    || !response.citations().isEmpty()) {
+                    || !response.citations().isEmpty()
+                    || response.missingEvidence().isEmpty()
+                    || response.suggestedPaperDirections().isEmpty()
+                    || containsBlank(response.missingEvidence())
+                    || containsBlank(response.suggestedPaperDirections())) {
                 throw new QaResponseInvalidException();
             }
-            validateRetrievedPapers(response.retrievedPapers());
         }
 
-        private void validateAnswer(AiAgentResponse response) {
+        private void validateAnswer(
+                AiAgentResponse response,
+                Map<String, AiAgentResponse.RetrievalHit> hits
+        ) {
             if (response.citations().isEmpty()
                     || response.evidenceLevel() == null
                     || !Set.of("HIGH", "MEDIUM", "LOW").contains(response.evidenceLevel())
-                    || response.errorCode() != null) {
+                    || response.errorCode() != null
+                    || !response.missingEvidence().isEmpty()
+                    || !response.suggestedPaperDirections().isEmpty()) {
                 throw new QaResponseInvalidException();
             }
-            Set<String> labels = new HashSet<>();
-            for (AiAgentResponse.Citation citation : response.citations()) {
+            validateHeadings(response.answer());
+            List<String> labels = new ArrayList<>();
+            for (int index = 0; index < response.citations().size(); index++) {
+                AiAgentResponse.Citation citation = response.citations().get(index);
+                String expectedLabel = "C" + (index + 1);
                 if (citation == null || citation.label() == null || citation.label().isBlank()
+                        || citation.label().length() > 20
+                        || !expectedLabel.equals(citation.label())
                         || citation.chunkId() == null || citation.chunkId().isBlank()
                         || citation.paperId() == null || citation.paperId() <= 0
                         || citation.paragraphId() == null || citation.paragraphId() <= 0
                         || citation.supportClaim() == null || citation.supportClaim().isBlank()
-                        || !labels.add(citation.label())
-                        || !response.retrieval().chunkIds().contains(citation.chunkId())) {
+                        || citation.supportClaim().getBytes(StandardCharsets.UTF_8).length > 65535) {
                     throw new QaResponseInvalidException();
                 }
+                AiAgentResponse.RetrievalHit hit = hits.get(citation.chunkId());
+                if (hit == null || !citation.paperId().equals(hit.paperId())
+                        || !hit.paragraphIds().contains(citation.paragraphId())) {
+                    throw new QaResponseInvalidException();
+                }
+                labels.add(citation.label());
             }
             String conclusion = conclusion(response.answer());
-            if (labels.stream().noneMatch(label -> conclusion.contains("[" + label + "]"))) {
+            Set<String> answerMarkers = markers(response.answer());
+            if (!answerMarkers.equals(new LinkedHashSet<>(labels))
+                    || labels.stream().anyMatch(label -> !response.answer().contains("[" + label + "]"))
+                    || markers(conclusion).isEmpty()) {
                 throw new QaResponseInvalidException();
             }
-            validateRetrievedPapers(response.retrievedPapers());
         }
 
         private String conclusion(String answer) {
-            int start = answer.indexOf("## 结论");
-            if (start < 0) {
-                start = answer.indexOf("## Conclusion");
-            }
-            int contentStart = start < 0 ? -1 : answer.indexOf('\n', start);
+            int contentStart = answer.indexOf('\n', HEADINGS.getFirst().length());
             if (contentStart < 0) {
                 throw new QaResponseInvalidException();
             }
@@ -114,11 +151,83 @@ public class QaAnswerService {
             return answer.substring(contentStart + 1, end < 0 ? answer.length() : end);
         }
 
-        private void validateRetrievedPapers(List<AiAgentResponse.RetrievedPaper> papers) {
-            if (papers.stream().anyMatch(paper -> paper == null || paper.paperId() == null
-                    || paper.paperId() <= 0 || paper.score() == null)) {
+        private Map<String, AiAgentResponse.RetrievalHit> validateRetrieval(AiAgentResponse.Retrieval retrieval) {
+            if (retrieval.chunkIds().size() > 8 || retrieval.hits().size() > 8
+                    || retrieval.chunkIds().size() != retrieval.hits().size()) {
                 throw new QaResponseInvalidException();
             }
+            Map<String, AiAgentResponse.RetrievalHit> hits = new LinkedHashMap<>();
+            List<String> mappedIds = new ArrayList<>();
+            for (AiAgentResponse.RetrievalHit hit : retrieval.hits()) {
+                if (hit == null || blank(hit.chunkId()) || hit.paperId() == null || hit.paperId() <= 0
+                        || hit.paragraphIds() == null || hit.paragraphIds().isEmpty()
+                        || hit.paragraphIds().stream().anyMatch(id -> id == null || id <= 0)
+                        || new HashSet<>(hit.paragraphIds()).size() != hit.paragraphIds().size()
+                        || hits.putIfAbsent(hit.chunkId(), hit) != null) {
+                    throw new QaResponseInvalidException();
+                }
+                mappedIds.add(hit.chunkId());
+            }
+            if (!retrieval.chunkIds().equals(mappedIds)
+                    || retrieval.chunkIds().stream().anyMatch(ResponseValidator::blank)
+                    || new HashSet<>(retrieval.chunkIds()).size() != retrieval.chunkIds().size()) {
+                throw new QaResponseInvalidException();
+            }
+            return hits;
+        }
+
+        private void validateRetrievedPapers(
+                List<AiAgentResponse.RetrievedPaper> papers,
+                java.util.Collection<AiAgentResponse.RetrievalHit> hits
+        ) {
+            if (papers.size() > 5) {
+                throw new QaResponseInvalidException();
+            }
+            Set<Long> paperIds = new LinkedHashSet<>();
+            for (AiAgentResponse.RetrievedPaper paper : papers) {
+                if (paper == null || paper.paperId() == null || paper.paperId() <= 0 || paper.score() == null
+                        || !Double.isFinite(paper.score()) || !paperIds.add(paper.paperId())) {
+                    throw new QaResponseInvalidException();
+                }
+            }
+            Set<Long> mappedPaperIds = new LinkedHashSet<>();
+            hits.forEach(hit -> mappedPaperIds.add(hit.paperId()));
+            if (!mappedPaperIds.containsAll(paperIds)
+                    || (mappedPaperIds.size() <= 5 && !paperIds.equals(mappedPaperIds))
+                    || (mappedPaperIds.size() > 5 && paperIds.size() != 5)) {
+                throw new QaResponseInvalidException();
+            }
+        }
+
+        private void validateHeadings(String answer) {
+            int previous = -1;
+            for (String heading : HEADINGS) {
+                int index = answer.indexOf(heading);
+                if (index <= previous || answer.lastIndexOf(heading) != index) {
+                    throw new QaResponseInvalidException();
+                }
+                previous = index;
+            }
+            if (!answer.startsWith(HEADINGS.getFirst())) {
+                throw new QaResponseInvalidException();
+            }
+        }
+
+        private Set<String> markers(String text) {
+            Set<String> markers = new LinkedHashSet<>();
+            Matcher matcher = CITATION_MARKER.matcher(text);
+            while (matcher.find()) {
+                markers.add("C" + matcher.group(1));
+            }
+            return markers;
+        }
+
+        private static boolean blank(String value) {
+            return value == null || value.isBlank();
+        }
+
+        private boolean containsBlank(List<String> values) {
+            return values.stream().anyMatch(ResponseValidator::blank);
         }
     }
 }

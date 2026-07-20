@@ -38,6 +38,15 @@ public record AiAgentResponse(
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record Retrieval(List<String> chunkIds, Integer topK, Boolean fallbackUsed) {
+    public record Retrieval(
+            List<String> chunkIds,
+            List<RetrievalHit> hits,
+            Integer topK,
+            Boolean fallbackUsed
+    ) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record RetrievalHit(String chunkId, Long paperId, List<Long> paragraphIds) {
     }
 }

@@ -5,6 +5,8 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
+import java.util.List;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.client.ExpectedCount.once;
@@ -39,6 +41,8 @@ class AiAgentClientTest {
         });
         assertThat(response.retrieval().topK()).isEqualTo(8);
         assertThat(response.retrieval().fallbackUsed()).isFalse();
+        assertThat(response.retrieval().hits()).containsExactly(
+                new AiAgentResponse.RetrievalHit("paper-4001-v1-chunk-0", 4001L, List.of(7001L, 7002L)));
         server.verify();
     }
 
@@ -94,7 +98,9 @@ class AiAgentClientTest {
                    "paragraphId":7001,"pageNo":3,"quoteText":"untrusted","supportClaim":"Dataset A"}],
                  "evidenceLevel":"HIGH","retrievedPapers":[{"paperId":4001,"score":0.82}],
                  "uncertainty":"Limited evidence.","errorCode":null,"missingEvidence":[],
-                 "suggestedPaperDirections":[],"retrieval":{"chunkIds":["paper-4001-v1-chunk-0"],"topK":8,"fallbackUsed":false}}
+                 "suggestedPaperDirections":[],"retrieval":{"chunkIds":["paper-4001-v1-chunk-0"],
+                 "hits":[{"chunkId":"paper-4001-v1-chunk-0","paperId":4001,"paragraphIds":[7001,7002]}],
+                 "topK":8,"fallbackUsed":false}}
                 """;
     }
 
@@ -103,7 +109,7 @@ class AiAgentClientTest {
                 {"status":"REFUSED","answer":"No direct evidence.","citations":[],"evidenceLevel":null,
                  "retrievedPapers":[],"uncertainty":"Unsupported.","errorCode":"QA_EVIDENCE_NOT_FOUND",
                  "missingEvidence":["Direct experiment evidence"],"suggestedPaperDirections":["Add papers"],
-                 "retrieval":{"chunkIds":[],"topK":8,"fallbackUsed":false}}
+                 "retrieval":{"chunkIds":[],"hits":[],"topK":8,"fallbackUsed":false}}
                 """;
     }
 }

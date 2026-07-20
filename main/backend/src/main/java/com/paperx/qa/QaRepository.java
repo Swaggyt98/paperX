@@ -1,6 +1,7 @@
 package com.paperx.qa;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
@@ -14,6 +15,7 @@ import java.sql.Statement;
 import java.sql.Types;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -117,7 +119,8 @@ public class QaRepository {
         List<QaMessageHistoryResponse> messages = jdbcTemplate.query(
                 """
                         select id, role, content, answer_mode, evidence_level, status,
-                               error_code, uncertainty, created_at
+                               error_code, uncertainty, missing_evidence_json,
+                               suggested_paper_directions_json, created_at
                         from qa_messages
                         where session_id = ?
                         order by created_at, id
@@ -131,6 +134,8 @@ public class QaRepository {
                         rs.getString("status"),
                         rs.getString("error_code"),
                         rs.getString("uncertainty"),
+                        parseJsonList(rs.getString("missing_evidence_json")),
+                        parseJsonList(rs.getString("suggested_paper_directions_json")),
                         rs.getTimestamp("created_at").toInstant(),
                         List.of()
                 ),
@@ -140,6 +145,7 @@ public class QaRepository {
                 .map(message -> new QaMessageHistoryResponse(
                         message.messageId(), message.role(), message.content(), message.answerMode(),
                         message.evidenceLevel(), message.status(), message.errorCode(), message.uncertainty(),
+                        message.missingEvidence(), message.suggestedPaperDirections(),
                         message.createdAt(), findCitationsForMessage(message.messageId())))
                 .toList();
     }
@@ -149,8 +155,32 @@ public class QaRepository {
         return insertMessage(sessionId, "USER", question, null, null, "SUCCEEDED", null, null);
     }
 
+    public void validateRetrievalSources(
+            QaSessionAccess session,
+            List<AiAgentResponse.RetrievalHit> hits
+    ) {
+        for (AiAgentResponse.RetrievalHit hit : hits) {
+            for (Long paragraphId : hit.paragraphIds()) {
+                Integer count = jdbcTemplate.queryForObject(
+                        """
+                                select count(*)
+                                from paper_paragraphs pp
+                                join papers p on p.id = pp.paper_id
+                                join knowledge_bases kb on kb.id = p.knowledge_base_id
+                                where pp.id = ? and p.id = ? and kb.id = ?
+                                  and p.owner_id = ? and kb.owner_id = ?
+                                """,
+                        Integer.class, paragraphId, hit.paperId(), session.knowledgeBaseId(),
+                        session.userId(), session.userId());
+                if (count == null || count != 1) {
+                    throw new QaResponseInvalidException();
+                }
+            }
+        }
+    }
+
     public List<ValidatedCitation> validateCitationSources(
-            Long knowledgeBaseId,
+            QaSessionAccess session,
             List<AiAgentResponse.Citation> citations
     ) {
         List<ValidatedCitation> validated = new ArrayList<>();
@@ -163,12 +193,14 @@ public class QaRepository {
                             join papers p on p.id = pp.paper_id
                             join knowledge_bases kb on kb.id = p.knowledge_base_id
                             where pp.id = ? and p.id = ? and kb.id = ?
+                              and p.owner_id = ? and kb.owner_id = ?
                             """,
                     (rs, rowNum) -> new ValidatedCitation(
                             citation.label(), rs.getLong("paper_id"), rs.getString("original_filename"),
                             rs.getLong("paragraph_id"), rs.getInt("page_no"), rs.getString("text"),
                             rs.getString("bbox_json"), citation.supportClaim()),
-                    citation.paragraphId(), citation.paperId(), knowledgeBaseId
+                    citation.paragraphId(), citation.paperId(), session.knowledgeBaseId(),
+                    session.userId(), session.userId()
             ).stream().findFirst().orElseThrow(QaResponseInvalidException::new);
             validated.add(source);
         }
@@ -183,13 +215,14 @@ public class QaRepository {
             AiAgentResponse ai,
             List<ValidatedCitation> citations
     ) {
+        assertSessionOwned(session);
         Long messageId = insertMessage(session.sessionId(), "ASSISTANT", ai.answer(), request.answerMode().value(),
                 ai.evidenceLevel(), "SUCCEEDED", null, ai.uncertainty());
         List<QaAnswerResponse.Citation> savedCitations = citations.stream()
                 .map(citation -> insertCitation(messageId, citation))
                 .toList();
-        List<QaAnswerResponse.RetrievedPaper> papers = validateRetrievedPapers(session.knowledgeBaseId(), ai.retrievedPapers());
-        insertRetrievalRecord(messageId, request.question(), ai, citations);
+        List<QaAnswerResponse.RetrievedPaper> papers = validateRetrievedPapers(session, ai.retrievedPapers());
+        insertRetrievalRecord(messageId, request.question(), ai);
         touchSession(session.sessionId());
         return new QaAnswerResponse(messageId, "ANSWERED", ai.answer(), savedCitations, ai.evidenceLevel(), papers,
                 ai.uncertainty(), null, List.of(), List.of());
@@ -202,10 +235,19 @@ public class QaRepository {
             SubmitQuestionRequest request,
             AiAgentResponse ai
     ) {
-        List<QaAnswerResponse.RetrievedPaper> papers = validateRetrievedPapers(session.knowledgeBaseId(), ai.retrievedPapers());
+        assertSessionOwned(session);
+        List<QaAnswerResponse.RetrievedPaper> papers = validateRetrievedPapers(session, ai.retrievedPapers());
         Long messageId = insertMessage(session.sessionId(), "ASSISTANT", ai.answer(), request.answerMode().value(),
                 null, "REFUSED", "QA_EVIDENCE_NOT_FOUND", ai.uncertainty());
-        insertRetrievalRecord(messageId, request.question(), ai, List.of());
+        jdbcTemplate.update(
+                """
+                        update qa_messages
+                        set missing_evidence_json = cast(? as json),
+                            suggested_paper_directions_json = cast(? as json)
+                        where id = ?
+                        """,
+                json(ai.missingEvidence()), json(ai.suggestedPaperDirections()), messageId);
+        insertRetrievalRecord(messageId, request.question(), ai);
         touchSession(session.sessionId());
         return new QaAnswerResponse(messageId, "REFUSED", ai.answer(), List.of(), null, papers, ai.uncertainty(),
                 "QA_EVIDENCE_NOT_FOUND", ai.missingEvidence(), ai.suggestedPaperDirections());
@@ -286,11 +328,14 @@ public class QaRepository {
     private void insertRetrievalRecord(
             Long messageId,
             String question,
-            AiAgentResponse ai,
-            List<ValidatedCitation> citations
+            AiAgentResponse ai
     ) {
-        List<Long> paperIds = ai.retrievedPapers().stream().map(AiAgentResponse.RetrievedPaper::paperId).toList();
-        List<Long> paragraphIds = citations.stream().map(ValidatedCitation::paragraphId).distinct().toList();
+        Set<Long> paperIds = new LinkedHashSet<>();
+        Set<Long> paragraphIds = new LinkedHashSet<>();
+        for (AiAgentResponse.RetrievalHit hit : ai.retrieval().hits()) {
+            paperIds.add(hit.paperId());
+            paragraphIds.addAll(hit.paragraphIds());
+        }
         jdbcTemplate.update(
                 """
                         insert into retrieval_records
@@ -301,7 +346,7 @@ public class QaRepository {
     }
 
     private List<QaAnswerResponse.RetrievedPaper> validateRetrievedPapers(
-            Long knowledgeBaseId,
+            QaSessionAccess session,
             List<AiAgentResponse.RetrievedPaper> papers
     ) {
         List<QaAnswerResponse.RetrievedPaper> result = new ArrayList<>();
@@ -311,8 +356,15 @@ public class QaRepository {
                 continue;
             }
             String title = jdbcTemplate.query(
-                    "select original_filename from papers where id = ? and knowledge_base_id = ?",
-                    (rs, rowNum) -> rs.getString("original_filename"), paper.paperId(), knowledgeBaseId)
+                    """
+                            select p.original_filename
+                            from papers p
+                            join knowledge_bases kb on kb.id = p.knowledge_base_id
+                            where p.id = ? and p.knowledge_base_id = ?
+                              and p.owner_id = ? and kb.owner_id = ?
+                            """,
+                    (rs, rowNum) -> rs.getString("original_filename"), paper.paperId(),
+                    session.knowledgeBaseId(), session.userId(), session.userId())
                     .stream().findFirst().orElseThrow(QaResponseInvalidException::new);
             result.add(new QaAnswerResponse.RetrievedPaper(paper.paperId(), title, paper.score()));
         }
@@ -340,11 +392,36 @@ public class QaRepository {
         jdbcTemplate.update("update qa_sessions set updated_at = current_timestamp where id = ?", sessionId);
     }
 
+    private void assertSessionOwned(QaSessionAccess session) {
+        Integer count = jdbcTemplate.queryForObject(
+                """
+                        select count(*)
+                        from qa_sessions s
+                        join knowledge_bases kb on kb.id = s.knowledge_base_id
+                        where s.id = ? and s.knowledge_base_id = ? and s.user_id = ? and kb.owner_id = ?
+                        """,
+                Integer.class, session.sessionId(), session.knowledgeBaseId(), session.userId(), session.userId());
+        if (count == null || count != 1) {
+            throw new QaAccessDeniedException();
+        }
+    }
+
     private String json(Object value) {
         try {
             return objectMapper.writeValueAsString(value);
         } catch (JsonProcessingException exception) {
             throw new IllegalStateException("Could not serialize retrieval record.", exception);
+        }
+    }
+
+    private List<String> parseJsonList(String value) {
+        if (value == null) {
+            return List.of();
+        }
+        try {
+            return objectMapper.readValue(value, new TypeReference<>() { });
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException("Stored QA history JSON is invalid.", exception);
         }
     }
 

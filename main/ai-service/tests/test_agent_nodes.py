@@ -19,8 +19,17 @@ def hit(
     chunk_id: str = "paper-4001-v1-chunk-0",
     paper_id: int = 4001,
     score: float = 0.82,
+    paragraph_ids: tuple[int, ...] = (7001,),
 ) -> SearchHit:
-    return SearchHit(chunk_id, "The experiment uses Dataset A.", score, paper_id, 7001, (7001,), 3)
+    return SearchHit(
+        chunk_id,
+        "The experiment uses Dataset A.",
+        score,
+        paper_id,
+        paragraph_ids[0],
+        paragraph_ids,
+        3,
+    )
 
 
 def judgment(*decisions: tuple[str, SupportLabel]) -> EvidenceJudgment:
@@ -168,7 +177,7 @@ def test_answer_passes_each_mode_and_only_supported_hits(mode: AnswerMode) -> No
 
 
 def test_refuse_returns_all_candidate_papers_for_indirect_and_irrelevant_hits() -> None:
-    indirect = hit("indirect", 4001, 0.7)
+    indirect = hit("indirect", 4001, 0.7, (7001, 7002))
     same_paper_better = hit("irrelevant-same-paper", 4001, 0.9)
     irrelevant = hit("irrelevant", 4002, 0.8)
     evidence = judgment(
@@ -198,6 +207,11 @@ def test_refuse_returns_all_candidate_papers_for_indirect_and_irrelevant_hits() 
         "irrelevant-same-paper",
         "irrelevant",
     ]
+    assert [mapping.model_dump() for mapping in result.retrieval_mappings] == [
+        {"chunk_id": "indirect", "paper_id": 4001, "paragraph_ids": [7001, 7002]},
+        {"chunk_id": "irrelevant-same-paper", "paper_id": 4001, "paragraph_ids": [7001]},
+        {"chunk_id": "irrelevant", "paper_id": 4002, "paragraph_ids": [7001]},
+    ]
 
 
 def test_cite_maps_real_hit_metadata_and_renders_fixed_headings() -> None:
@@ -217,6 +231,13 @@ def test_cite_maps_real_hit_metadata_and_renders_fixed_headings() -> None:
     assert "## 建议补充阅读" in result.answer
     assert "## 未找到证据的部分" in result.answer
     assert "[C1]" in result.answer
+    assert [mapping.model_dump() for mapping in result.retrieval_mappings] == [
+        {
+            "chunk_id": "paper-4001-v1-chunk-0",
+            "paper_id": 4001,
+            "paragraph_ids": [7001],
+        }
+    ]
 
 
 def test_cite_keeps_conflicting_paper_views_separate() -> None:

@@ -36,4 +36,17 @@ class LocalConfigurationTest {
 
         assertThat(token).isEqualTo("paperx-local-development-token");
     }
+
+    @Test
+    void localProfileDoesNotOverrideEnvironmentBackedAgentConfiguration() throws Exception {
+        YamlPropertySourceLoader loader = new YamlPropertySourceLoader();
+        MutablePropertySources sources = new MutablePropertySources();
+        loader.load("application-local", new ClassPathResource("application-local.yml"))
+                .forEach(sources::addFirst);
+
+        PropertySourcesPropertyResolver resolver = new PropertySourcesPropertyResolver(sources);
+
+        assertThat(resolver.getProperty("paperx.ai-service.base-url")).isNull();
+        assertThat(resolver.getProperty("paperx.ai-service.timeout")).isNull();
+    }
 }

@@ -12,10 +12,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.List;
@@ -25,6 +27,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -40,6 +43,7 @@ class QaMessageApiTest {
     @Autowired ObjectMapper objectMapper;
     @Autowired JdbcTemplate jdbcTemplate;
     @MockitoBean AiAgentClient agentClient;
+    @MockitoSpyBean QaRepository repository;
 
     String token;
 
@@ -57,6 +61,7 @@ class QaMessageApiTest {
         insertPaper(4001L, 3001L, 1001L, "attention.pdf");
         insertPaper(4002L, 3002L, 1002L, "other.pdf");
         insertParagraph(7001L, 4001L, 3, "Trusted paragraph.", "[72.1,130.4,520.0,168.2]", "chunk-1");
+        insertParagraph(7003L, 4001L, 4, "Unrelated same-KB paragraph.", null, "chunk-unrelated");
         insertParagraph(7002L, 4002L, 5, "Other paragraph.", null, "chunk-other");
         token = login("demo");
     }
@@ -90,6 +95,9 @@ class QaMessageApiTest {
                 .containsEntry("page_no", 3).containsEntry("quote_text", "Trusted paragraph.");
         assertThat(jdbcTemplate.queryForMap("select top_k,fallback_used from retrieval_records where message_id=?", messageId))
                 .containsEntry("top_k", 8).containsEntry("fallback_used", false);
+        assertThat(objectMapper.readTree(jdbcTemplate.queryForObject(
+                "select retrieved_paragraph_ids from retrieval_records where message_id=?", String.class, messageId)))
+                .isEqualTo(objectMapper.readTree("[7001]"));
 
         mockMvc.perform(get("/api/v1/qa/sessions/{sessionId}", 6101L).header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
@@ -114,10 +122,18 @@ class QaMessageApiTest {
                 .containsEntry("status", "REFUSED").containsEntry("error_code", "QA_EVIDENCE_NOT_FOUND");
         assertThat(jdbcTemplate.queryForObject("select count(*) from qa_citations", Integer.class)).isZero();
         assertThat(jdbcTemplate.queryForObject("select fallback_used from retrieval_records", Boolean.class)).isFalse();
+        Map<String, Object> audit = jdbcTemplate.queryForMap(
+                "select retrieved_paper_ids,retrieved_paragraph_ids from retrieval_records");
+        assertThat(objectMapper.readTree((String) audit.get("retrieved_paper_ids")))
+                .isEqualTo(objectMapper.readTree("[4001]"));
+        assertThat(objectMapper.readTree((String) audit.get("retrieved_paragraph_ids")))
+                .isEqualTo(objectMapper.readTree("[7001,7003]"));
         mockMvc.perform(get("/api/v1/qa/sessions/{sessionId}", 6101L).header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.messages[1].status").value("REFUSED"))
                 .andExpect(jsonPath("$.messages[1].errorCode").value("QA_EVIDENCE_NOT_FOUND"))
+                .andExpect(jsonPath("$.messages[1].missingEvidence[0]").value("Direct evidence"))
+                .andExpect(jsonPath("$.messages[1].suggestedPaperDirections[0]").value("Add evaluation papers"))
                 .andExpect(jsonPath("$.messages[1].citations.length()").value(0));
     }
 
@@ -188,22 +204,119 @@ class QaMessageApiTest {
     }
 
     @Test
+    void rejectsSameKnowledgeBaseParagraphThatIsNotInTheCitedChunk() throws Exception {
+        AiAgentResponse response = answered(4001L, 7001L, "chunk-1");
+        when(agentClient.answer(any())).thenReturn(new AiAgentResponse(
+                response.status(), response.answer(),
+                List.of(new AiAgentResponse.Citation("C1", "chunk-1", 4001L, 7003L, 4, "ignored", "Claim")),
+                response.evidenceLevel(), response.retrievedPapers(), response.uncertainty(), response.errorCode(),
+                response.missingEvidence(), response.suggestedPaperDirections(), response.retrieval()));
+
+        submitQuestion().andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.code").value("QA_RESPONSE_INVALID"));
+        assertFailed("QA_RESPONSE_INVALID");
+        assertNoTerminalAuditRows();
+    }
+
+    @Test
+    void persistsFullDeduplicatedRetrievalAuditIncludingUncitedParagraphs() throws Exception {
+        AiAgentResponse response = answered(4001L, 7001L, "chunk-1");
+        AiAgentResponse.Retrieval retrieval = new AiAgentResponse.Retrieval(
+                List.of("chunk-1", "chunk-2"),
+                List.of(
+                        new AiAgentResponse.RetrievalHit("chunk-1", 4001L, List.of(7001L, 7003L)),
+                        new AiAgentResponse.RetrievalHit("chunk-2", 4001L, List.of(7003L, 7001L))),
+                8, false);
+        when(agentClient.answer(any())).thenReturn(new AiAgentResponse(
+                response.status(), response.answer(), response.citations(), response.evidenceLevel(),
+                response.retrievedPapers(), response.uncertainty(), null, List.of(), List.of(), retrieval));
+
+        submitQuestion().andExpect(status().isOk());
+
+        Map<String, Object> audit = jdbcTemplate.queryForMap(
+                "select retrieved_paper_ids,retrieved_paragraph_ids from retrieval_records");
+        assertThat(objectMapper.readTree((String) audit.get("retrieved_paper_ids")))
+                .isEqualTo(objectMapper.readTree("[4001]"));
+        assertThat(objectMapper.readTree((String) audit.get("retrieved_paragraph_ids")))
+                .isEqualTo(objectMapper.readTree("[7001,7003]"));
+    }
+
+    @Test
+    void oversizedAgentFieldsPersistOneStableInvalidFailure() throws Exception {
+        AiAgentResponse response = answered(4001L, 7001L, "chunk-1");
+        String oversizedLabel = "C".repeat(21);
+        when(agentClient.answer(any()))
+                .thenReturn(new AiAgentResponse(response.status(), answer(oversizedLabel),
+                        List.of(new AiAgentResponse.Citation(oversizedLabel, "chunk-1", 4001L, 7001L, 3,
+                                "ignored", "Claim")), response.evidenceLevel(), response.retrievedPapers(),
+                        response.uncertainty(), null, List.of(), List.of(), response.retrieval()))
+                .thenReturn(new AiAgentResponse(response.status(), response.answer(), response.citations(),
+                        response.evidenceLevel(), response.retrievedPapers(), "u".repeat(2001), null,
+                        List.of(), List.of(), response.retrieval()));
+
+        submitQuestion().andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.code").value("QA_RESPONSE_INVALID"));
+        submitQuestion().andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.code").value("QA_RESPONSE_INVALID"));
+        assertThat(jdbcTemplate.queryForObject(
+                "select count(*) from qa_messages where role='ASSISTANT' and status='FAILED' and error_code='QA_RESPONSE_INVALID'",
+                Integer.class)).isEqualTo(2);
+        assertNoTerminalAuditRows();
+    }
+
+    @Test
+    void terminalDataAccessFailureAttemptsStableFailurePersistence() throws Exception {
+        when(agentClient.answer(any())).thenReturn(answered(4001L, 7001L, "chunk-1"));
+        doThrow(new DataIntegrityViolationException("forced terminal failure"))
+                .when(repository).saveAnswered(any(), any(), any(), any(), any());
+
+        submitQuestion().andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.code").value("QA_RESPONSE_INVALID"));
+
+        assertFailed("QA_RESPONSE_INVALID");
+        assertNoTerminalAuditRows();
+    }
+
+    @Test
+    void rechecksSessionOwnershipAfterAgentCall() throws Exception {
+        when(agentClient.answer(any())).thenAnswer(invocation -> {
+            jdbcTemplate.update("update knowledge_bases set owner_id=1002 where id=3001");
+            return answered(4001L, 7001L, "chunk-1");
+        });
+
+        submitQuestion().andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("QA_FORBIDDEN"));
+
+        assertThat(jdbcTemplate.queryForObject("select count(*) from qa_messages where role='USER'", Integer.class))
+                .isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject("select count(*) from qa_messages where role='ASSISTANT'", Integer.class))
+                .isZero();
+    }
+
+    @Test
     void citeUnit001RejectsAnswerWithoutCitationAndUnknownChunkId() {
         QaAnswerService.ResponseValidator validator = new QaAnswerService.ResponseValidator();
         assertThatThrownBy(() -> validator.validate(answeredWithoutCitations()))
                 .isInstanceOf(QaResponseInvalidException.class);
-        assertThatThrownBy(() -> validator.validate(answered(4001L, 7001L, "unknown-chunk")))
+        AiAgentResponse known = answered(4001L, 7001L, "chunk-1");
+        AiAgentResponse unknownChunk = new AiAgentResponse(
+                known.status(), known.answer(),
+                List.of(new AiAgentResponse.Citation("C1", "unknown-chunk", 4001L, 7001L, 3,
+                        "ignored", "Claim")),
+                known.evidenceLevel(), known.retrievedPapers(), known.uncertainty(), null,
+                List.of(), List.of(), known.retrieval());
+        assertThatThrownBy(() -> validator.validate(unknownChunk))
                 .isInstanceOf(QaResponseInvalidException.class);
         AiAgentResponse missingEvidenceLevel = new AiAgentResponse(
                 "ANSWERED", "## Conclusion\nDataset A [C1]", answered(4001L, 7001L, "chunk-1").citations(),
                 null, List.of(), "Limited.", null, List.of(), List.of(),
-                new AiAgentResponse.Retrieval(List.of("chunk-1"), 8, false));
+                retrieval("chunk-1", 4001L, List.of(7001L)));
         assertThatThrownBy(() -> validator.validate(missingEvidenceLevel))
                 .isInstanceOf(QaResponseInvalidException.class);
         AiAgentResponse uncitedConclusion = new AiAgentResponse(
                 "ANSWERED", "## Conclusion\nUnsupported\n\n## Evidence\nSupported [C1]",
                 answered(4001L, 7001L, "chunk-1").citations(), "HIGH", List.of(), "Limited.", null,
-                List.of(), List.of(), new AiAgentResponse.Retrieval(List.of("chunk-1"), 8, false));
+                List.of(), List.of(), retrieval("chunk-1", 4001L, List.of(7001L)));
         assertThatThrownBy(() -> validator.validate(uncitedConclusion))
                 .isInstanceOf(QaResponseInvalidException.class);
     }
@@ -215,21 +328,45 @@ class QaMessageApiTest {
     }
 
     private AiAgentResponse answered(long paperId, long paragraphId, String chunkId) {
-        return new AiAgentResponse("ANSWERED", "## Conclusion\nDataset A [C1]",
+        return new AiAgentResponse("ANSWERED", answer("C1"),
                 List.of(new AiAgentResponse.Citation("C1", chunkId, paperId, paragraphId, 99, "untrusted", "Dataset A")),
                 "HIGH", List.of(new AiAgentResponse.RetrievedPaper(paperId, 0.82)), "Limited.", null,
-                List.of(), List.of(), new AiAgentResponse.Retrieval(List.of("chunk-1", "chunk-other"), 8, false));
+                List.of(), List.of(), retrieval(chunkId, paperId, List.of(paragraphId)));
     }
 
     private AiAgentResponse answeredWithoutCitations() {
         return new AiAgentResponse("ANSWERED", "## Conclusion\nUnsupported", List.of(), "LOW", List.of(), "Limited.", null,
-                List.of(), List.of(), new AiAgentResponse.Retrieval(List.of("chunk-1"), 8, false));
+                List.of(), List.of(), retrieval("chunk-1", 4001L, List.of(7001L)));
     }
 
     private AiAgentResponse refused() {
-        return new AiAgentResponse("REFUSED", "No direct evidence.", List.of(), null, List.of(), "Unsupported.",
+        return new AiAgentResponse("REFUSED", "No direct evidence.", List.of(), null,
+                List.of(new AiAgentResponse.RetrievedPaper(4001L, 0.82)), "Unsupported.",
                 "QA_EVIDENCE_NOT_FOUND", List.of("Direct evidence"), List.of("Add evaluation papers"),
-                new AiAgentResponse.Retrieval(List.of(), 8, false));
+                new AiAgentResponse.Retrieval(List.of("chunk-1"),
+                        List.of(new AiAgentResponse.RetrievalHit("chunk-1", 4001L, List.of(7001L, 7003L))),
+                        8, false));
+    }
+
+    private AiAgentResponse.Retrieval retrieval(String chunkId, long paperId, List<Long> paragraphIds) {
+        return new AiAgentResponse.Retrieval(List.of(chunkId),
+                List.of(new AiAgentResponse.RetrievalHit(chunkId, paperId, paragraphIds)), 8, false);
+    }
+
+    private String answer(String label) {
+        return "## 结论\nDataset A [" + label + "]\n\n## 依据\nEvidence [" + label + "]\n\n"
+                + "## 引用来源\n- [" + label + "]\n\n## 建议补充阅读\n- More\n\n## 未找到证据的部分\n- None";
+    }
+
+    private org.springframework.test.web.servlet.ResultActions submitQuestion() throws Exception {
+        return mockMvc.perform(post("/api/v1/qa/sessions/{sessionId}/messages", 6101L)
+                .header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"question\":\"Question\",\"answerMode\":\"concise\"}"));
+    }
+
+    private void assertNoTerminalAuditRows() {
+        assertThat(jdbcTemplate.queryForObject("select count(*) from qa_citations", Integer.class)).isZero();
+        assertThat(jdbcTemplate.queryForObject("select count(*) from retrieval_records", Integer.class)).isZero();
     }
 
     private void insertUser(long id, String username) {

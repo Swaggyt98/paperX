@@ -12,6 +12,8 @@ public record QaMessageHistoryResponse(
         String status,
         String errorCode,
         String uncertainty,
+        List<String> missingEvidence,
+        List<String> suggestedPaperDirections,
         Instant createdAt,
         List<?> citations
 ) {

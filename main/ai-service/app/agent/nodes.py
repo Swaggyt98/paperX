@@ -10,6 +10,7 @@ from app.agent.models import (
     EvidenceLevel,
     InvalidAgentOutput,
     RetrievedPaper,
+    RetrievalMapping,
     SupportLabel,
 )
 from app.agent.prompts import INFERENCE_NOTICE
@@ -80,6 +81,7 @@ class AgentNodes:
                 suggested_paper_directions=["补充包含相关任务与实验设置的论文"],
                 retrieved_papers=_retrieved_papers(state["retrieval_hits"]),
                 retrieval_chunk_ids=[hit.chunk_id for hit in state["retrieval_hits"]],
+                retrieval_mappings=_retrieval_mappings(state["retrieval_hits"]),
             )
         }
 
@@ -121,6 +123,7 @@ class AgentNodes:
                 retrieved_papers=_retrieved_papers(state["retrieval_hits"]),
                 uncertainty=draft.uncertainty,
                 retrieval_chunk_ids=[hit.chunk_id for hit in state["retrieval_hits"]],
+                retrieval_mappings=_retrieval_mappings(state["retrieval_hits"]),
             )
         }
 
@@ -166,6 +169,17 @@ def _retrieved_papers(hits: tuple[SearchHit, ...]) -> list[RetrievedPaper]:
         for paper_id, score in sorted(
             best_by_paper.items(), key=lambda item: item[1], reverse=True
         )[:5]
+    ]
+
+
+def _retrieval_mappings(hits: tuple[SearchHit, ...]) -> list[RetrievalMapping]:
+    return [
+        RetrievalMapping(
+            chunk_id=hit.chunk_id,
+            paper_id=hit.paper_id,
+            paragraph_ids=list(hit.paragraph_ids),
+        )
+        for hit in hits
     ]
 
 

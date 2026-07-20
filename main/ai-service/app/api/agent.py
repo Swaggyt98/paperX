@@ -42,8 +42,15 @@ class RetrievedPaperResponse(BaseModel):
     score: float
 
 
+class RetrievalHitResponse(BaseModel):
+    chunkId: str
+    paperId: int
+    paragraphIds: list[int]
+
+
 class RetrievalMetadataResponse(BaseModel):
     chunkIds: list[str]
+    hits: list[RetrievalHitResponse]
     topK: int
     fallbackUsed: Literal[False] = False
 
@@ -141,6 +148,14 @@ def _response(result: AgentResult) -> AgentAnswerResponse:
         suggestedPaperDirections=result.suggested_paper_directions,
         retrieval=RetrievalMetadataResponse(
             chunkIds=result.retrieval_chunk_ids,
+            hits=[
+                RetrievalHitResponse(
+                    chunkId=mapping.chunk_id,
+                    paperId=mapping.paper_id,
+                    paragraphIds=mapping.paragraph_ids,
+                )
+                for mapping in result.retrieval_mappings
+            ],
             topK=AGENT_RETRIEVAL_TOP_K,
         ),
     )

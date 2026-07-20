@@ -57,6 +57,13 @@ def answered_result() -> AgentResult:
         retrieved_papers=[RetrievedPaper(paper_id=4001, score=0.82)],
         uncertainty="Only one paper supports this answer.",
         retrieval_chunk_ids=["paper-4001-v1-chunk-0"],
+        retrieval_mappings=[
+            {
+                "chunk_id": "paper-4001-v1-chunk-0",
+                "paper_id": 4001,
+                "paragraph_ids": [7001, 7002],
+            }
+        ],
     )
 
 
@@ -70,6 +77,13 @@ def refused_result() -> AgentResult:
         suggested_paper_directions=["Papers evaluating the dataset."],
         retrieved_papers=[RetrievedPaper(paper_id=4001, score=0.82)],
         retrieval_chunk_ids=["paper-4001-v1-chunk-0"],
+        retrieval_mappings=[
+            {
+                "chunk_id": "paper-4001-v1-chunk-0",
+                "paper_id": 4001,
+                "paragraph_ids": [7001, 7002],
+            }
+        ],
     )
 
 
@@ -105,6 +119,13 @@ def test_agent_api_returns_camel_case_answer_contract() -> None:
     assert response.json()["citations"][0]["chunkId"] == "paper-4001-v1-chunk-0"
     assert response.json()["retrieval"]["topK"] == 8
     assert response.json()["retrieval"]["fallbackUsed"] is False
+    assert response.json()["retrieval"]["hits"] == [
+        {
+            "chunkId": "paper-4001-v1-chunk-0",
+            "paperId": 4001,
+            "paragraphIds": [7001, 7002],
+        }
+    ]
     assert workflow.calls == [(6101, 3001, "What dataset?", AnswerMode.CONCISE)]
 
 

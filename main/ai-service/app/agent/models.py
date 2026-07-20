@@ -66,6 +66,12 @@ class RetrievedPaper(BaseModel):
     score: float
 
 
+class RetrievalMapping(BaseModel):
+    chunk_id: str = Field(min_length=1)
+    paper_id: int = Field(gt=0)
+    paragraph_ids: list[int] = Field(min_length=1)
+
+
 class AgentResult(BaseModel):
     status: Literal["ANSWERED", "REFUSED"]
     answer: str
@@ -77,6 +83,7 @@ class AgentResult(BaseModel):
     missing_evidence: list[str] = Field(default_factory=list)
     suggested_paper_directions: list[str] = Field(default_factory=list)
     retrieval_chunk_ids: list[str] = Field(default_factory=list)
+    retrieval_mappings: list[RetrievalMapping] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def validate_status_contract(self) -> "AgentResult":
