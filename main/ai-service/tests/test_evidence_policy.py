@@ -28,7 +28,18 @@ def hit(chunk_id: str, paper_id: int) -> SearchHit:
             (SupportLabel.DIRECT, SupportLabel.INDIRECT),
             EvidenceLevel.MEDIUM,
         ),
+        (
+            (hit("c1", 4001), hit("c2", 4001)),
+            (SupportLabel.DIRECT, SupportLabel.DIRECT),
+            EvidenceLevel.MEDIUM,
+        ),
+        (
+            (hit("c1", 4001), hit("c2", 4002)),
+            (SupportLabel.DIRECT, SupportLabel.IRRELEVANT),
+            EvidenceLevel.LOW,
+        ),
         ((hit("c1", 4001),), (SupportLabel.DIRECT,), EvidenceLevel.LOW),
+        ((hit("c1", 4001),), (SupportLabel.INDIRECT,), None),
         ((hit("c1", 4001),), (SupportLabel.IRRELEVANT,), None),
     ],
 )

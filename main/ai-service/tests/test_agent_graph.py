@@ -1,3 +1,5 @@
+import pytest
+
 from app.agent.graph import AgentWorkflow, build_agent_graph
 from app.agent.models import (
     AnswerDraft,
@@ -60,10 +62,26 @@ def workflow(support: SupportLabel) -> tuple[AgentWorkflow, FakeProvider]:
 
 def test_compiled_graph_contains_fixed_nodes_and_no_checkpointer() -> None:
     agent, _ = workflow(SupportLabel.DIRECT)
+    graph = agent.graph.get_graph()
 
-    assert {"retrieve", "judge", "answer", "refuse", "cite"}.issubset(
-        agent.graph.get_graph().nodes
-    )
+    assert set(graph.nodes) == {
+        "__start__",
+        "retrieve",
+        "judge",
+        "answer",
+        "refuse",
+        "cite",
+        "__end__",
+    }
+    assert {(edge.source, edge.target, edge.conditional) for edge in graph.edges} == {
+        ("__start__", "retrieve", False),
+        ("retrieve", "judge", False),
+        ("judge", "answer", True),
+        ("judge", "refuse", True),
+        ("answer", "cite", False),
+        ("cite", "__end__", False),
+        ("refuse", "__end__", False),
+    }
     assert agent.graph.checkpointer is None
 
 
@@ -77,12 +95,16 @@ def test_workflow_routes_direct_evidence_through_answer_and_cite() -> None:
     assert provider.answer_called is True
 
 
-def test_workflow_routes_without_direct_evidence_to_refusal() -> None:
-    agent, provider = workflow(SupportLabel.IRRELEVANT)
+@pytest.mark.parametrize("support", [SupportLabel.INDIRECT, SupportLabel.IRRELEVANT])
+def test_workflow_routes_without_direct_evidence_to_refusal(support: SupportLabel) -> None:
+    agent, provider = workflow(support)
 
     refused = agent.invoke(6101, 3001, "Unknown topic", AnswerMode.CONCISE)
 
     assert refused.status == "REFUSED"
     assert refused.error_code == "QA_EVIDENCE_NOT_FOUND"
     assert refused.citations == []
+    assert [(paper.paper_id, paper.score) for paper in refused.retrieved_papers] == [
+        (4001, 0.82)
+    ]
     assert provider.answer_called is False

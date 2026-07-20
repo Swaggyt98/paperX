@@ -76,6 +76,7 @@ class AgentNodes:
                 uncertainty="无法基于当前知识库形成可靠结论。",
                 missing_evidence=["与问题直接相关的实验或方法论文"],
                 suggested_paper_directions=["补充包含相关任务与实验设置的论文"],
+                retrieved_papers=_retrieved_papers(state["retrieval_hits"]),
                 retrieval_chunk_ids=[hit.chunk_id for hit in state["retrieval_hits"]],
             )
         }

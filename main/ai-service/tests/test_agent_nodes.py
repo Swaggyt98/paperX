@@ -167,16 +167,37 @@ def test_answer_passes_each_mode_and_only_supported_hits(mode: AnswerMode) -> No
     assert update == {"draft": provider.answer_draft}
 
 
-def test_refuse_returns_fixed_no_evidence_result_without_citations() -> None:
-    nodes, _, _ = make_nodes()
+def test_refuse_returns_all_candidate_papers_for_indirect_and_irrelevant_hits() -> None:
+    indirect = hit("indirect", 4001, 0.7)
+    same_paper_better = hit("irrelevant-same-paper", 4001, 0.9)
+    irrelevant = hit("irrelevant", 4002, 0.8)
+    evidence = judgment(
+        ("indirect", SupportLabel.INDIRECT),
+        ("irrelevant-same-paper", SupportLabel.IRRELEVANT),
+        ("irrelevant", SupportLabel.IRRELEVANT),
+    )
+    nodes, _, _ = make_nodes((indirect, same_paper_better, irrelevant), evidence)
 
-    result = nodes.refuse({"retrieval_hits": (hit(),)})["result"]
+    result = nodes.refuse(
+        {
+            "retrieval_hits": (indirect, same_paper_better, irrelevant),
+            "judgment": evidence,
+        }
+    )["result"]
 
     assert result.status == "REFUSED"
     assert result.error_code == "QA_EVIDENCE_NOT_FOUND"
     assert result.citations == []
     assert result.evidence_level is None
-    assert result.retrieval_chunk_ids == ["paper-4001-v1-chunk-0"]
+    assert [(paper.paper_id, paper.score) for paper in result.retrieved_papers] == [
+        (4001, 0.9),
+        (4002, 0.8),
+    ]
+    assert result.retrieval_chunk_ids == [
+        "indirect",
+        "irrelevant-same-paper",
+        "irrelevant",
+    ]
 
 
 def test_cite_maps_real_hit_metadata_and_renders_fixed_headings() -> None:
@@ -248,11 +269,43 @@ def test_cite_separates_used_citations_from_all_deduplicated_retrieved_papers() 
     ]
 
 
+def test_cite_caps_retrieved_papers_at_five() -> None:
+    hits = tuple(hit(f"c{index}", 4000 + index, index / 10) for index in range(1, 7))
+    evidence = judgment(
+        *((search_hit.chunk_id, SupportLabel.DIRECT if index == 0 else SupportLabel.IRRELEVANT)
+          for index, search_hit in enumerate(hits))
+    )
+    answer_draft = draft(conclusion_ids=["c1"])
+    nodes, _, _ = make_nodes(hits, evidence, answer_draft)
+    state = answered_state(answer_draft)
+    state["retrieval_hits"] = hits
+    state["judgment"] = evidence
+
+    result = nodes.cite(state)["result"]
+
+    assert [paper.paper_id for paper in result.retrieved_papers] == [
+        4006,
+        4005,
+        4004,
+        4003,
+        4002,
+    ]
+
+
 def test_cite_rejects_unknown_citation_chunk_id() -> None:
     nodes, _, _ = make_nodes()
 
     with pytest.raises(InvalidAgentOutput, match="unknown citation chunk"):
         nodes.cite(answered_state(draft(conclusion_ids=["invented"])))
+
+
+def test_cite_rejects_retrieved_but_irrelevant_citation_chunk_id() -> None:
+    nodes, _, _ = make_nodes()
+    state = answered_state()
+    state["judgment"] = judgment(("paper-4001-v1-chunk-0", SupportLabel.IRRELEVANT))
+
+    with pytest.raises(InvalidAgentOutput, match="unsupported citation chunk"):
+        nodes.cite(state)
 
 
 def test_cite_rejects_conclusion_without_citation() -> None:
