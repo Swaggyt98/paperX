@@ -15,6 +15,24 @@ from app.agent.prompts import answer_messages, judgment_messages
 from app.embedding.models import SearchHit
 
 
+STRUCTURED_OUTPUT_METHODS = ("json_schema", "function_calling", "json_mode")
+
+
+def _status_code(exc: Exception) -> int | None:
+    direct = getattr(exc, "status_code", None)
+    if isinstance(direct, int):
+        return direct
+    response = getattr(exc, "response", None)
+    nested = getattr(response, "status_code", None)
+    return nested if isinstance(nested, int) else None
+
+
+def _can_try_next_mode(exc: Exception) -> bool:
+    return isinstance(exc, (ValidationError, OutputParserException)) or _status_code(
+        exc
+    ) in {400, 422}
+
+
 class LLMProvider(Protocol):
     def judge(self, question: str, hits: tuple[SearchHit, ...]) -> EvidenceJudgment: ...
 
@@ -47,6 +65,7 @@ class OpenAICompatibleLLMProvider:
                 timeout=timeout,
             )
         self._chat_model = chat_model
+        self._structured_output_method: str | None = None
 
     def judge(self, question: str, hits: tuple[SearchHit, ...]) -> EvidenceJudgment:
         return self._structured_output(
@@ -67,8 +86,25 @@ class OpenAICompatibleLLMProvider:
         )
 
     def _structured_output(self, schema: type[Any], messages: object) -> Any:
-        try:
-            result = self._chat_model.with_structured_output(schema).invoke(messages)
-            return schema.model_validate(result)
-        except (ValidationError, OutputParserException) as exc:
-            raise InvalidAgentOutput("invalid structured model output") from exc
+        methods = list(STRUCTURED_OUTPUT_METHODS)
+        if self._structured_output_method is not None:
+            methods.remove(self._structured_output_method)
+            methods.insert(0, self._structured_output_method)
+
+        last_invalid: Exception | None = None
+        for method in methods:
+            try:
+                result = self._chat_model.with_structured_output(
+                    schema, method=method
+                ).invoke(messages)
+                validated = schema.model_validate(result)
+                self._structured_output_method = method
+                return validated
+            except Exception as exc:
+                if not _can_try_next_mode(exc):
+                    raise
+                if self._structured_output_method == method:
+                    self._structured_output_method = None
+                last_invalid = exc
+
+        raise InvalidAgentOutput("invalid structured model output") from last_invalid

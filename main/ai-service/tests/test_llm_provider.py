@@ -26,10 +26,14 @@ EVIDENCE_ONLY_CONCLUSION = "仅列出以下引用证据。"
 class FakeStructuredChatModel:
     def __init__(self) -> None:
         self.schemas: list[type[object]] = []
+        self.methods: list[str] = []
         self.schema: type[object] | None = None
 
-    def with_structured_output(self, schema: type[object]) -> "FakeStructuredChatModel":
+    def with_structured_output(
+        self, schema: type[object], *, method: str
+    ) -> "FakeStructuredChatModel":
         self.schemas.append(schema)
+        self.methods.append(method)
         self.schema = schema
         return self
 
@@ -198,7 +202,11 @@ class FaultyStructuredChatModel:
     def __init__(self, result: object) -> None:
         self.result = result
 
-    def with_structured_output(self, schema: type[object]) -> "FaultyStructuredChatModel":
+    def with_structured_output(
+        self, schema: type[object], *, method: str
+    ) -> "FaultyStructuredChatModel":
+        assert schema
+        assert method
         return self
 
     def invoke(self, messages: object) -> object:
@@ -254,3 +262,110 @@ def test_provider_does_not_convert_transport_failure() -> None:
         provider.answer(
             "What dataset?", AnswerMode.CONCISE, EvidenceLevel.LOW, provider_hits()
         )
+
+
+class FakeStatusError(Exception):
+    def __init__(self, status_code: int) -> None:
+        super().__init__(f"HTTP {status_code}")
+        self.status_code = status_code
+
+
+class FakeStructuredRunnable:
+    def __init__(self, owner: "NegotiatingChatModel", method: str) -> None:
+        self.owner = owner
+        self.method = method
+
+    def invoke(self, messages: object) -> object:
+        assert messages
+        self.owner.invocations.append(self.method)
+        result = self.owner.results[self.method]
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+
+class NegotiatingChatModel:
+    def __init__(self, results: dict[str, object]) -> None:
+        self.results = results
+        self.requested_methods: list[str] = []
+        self.invocations: list[str] = []
+
+    def with_structured_output(
+        self, schema: type[object], *, method: str
+    ) -> FakeStructuredRunnable:
+        assert schema
+        self.requested_methods.append(method)
+        return FakeStructuredRunnable(self, method)
+
+
+def direct_judgment() -> EvidenceJudgment:
+    return EvidenceJudgment(
+        decisions=[
+            EvidenceDecision(
+                chunk_id="paper-1-v1-chunk-0",
+                support=SupportLabel.DIRECT,
+            )
+        ]
+    )
+
+
+def negotiating_provider(model: object) -> OpenAICompatibleLLMProvider:
+    return OpenAICompatibleLLMProvider(
+        model="test-model",
+        api_key="test-key",
+        base_url="https://example.test/v1",
+        timeout=60.0,
+        chat_model=model,
+    )
+
+
+def test_provider_caches_successful_json_schema_method() -> None:
+    model = NegotiatingChatModel({"json_schema": direct_judgment()})
+    provider = negotiating_provider(model)
+
+    provider.judge("What dataset?", provider_hits())
+    provider.judge("What dataset?", provider_hits())
+
+    assert model.invocations == ["json_schema", "json_schema"]
+
+
+def test_provider_falls_back_from_json_schema_to_function_calling_and_caches_it() -> None:
+    model = NegotiatingChatModel(
+        {
+            "json_schema": FakeStatusError(400),
+            "function_calling": direct_judgment(),
+        }
+    )
+    provider = negotiating_provider(model)
+
+    provider.judge("What dataset?", provider_hits())
+    provider.judge("What dataset?", provider_hits())
+
+    assert model.invocations == [
+        "json_schema",
+        "function_calling",
+        "function_calling",
+    ]
+
+
+@pytest.mark.parametrize("status_code", [401, 403, 429, 500, 503])
+def test_provider_does_not_negotiate_after_non_compatibility_http_error(
+    status_code: int,
+) -> None:
+    model = NegotiatingChatModel({"json_schema": FakeStatusError(status_code)})
+    provider = negotiating_provider(model)
+
+    with pytest.raises(FakeStatusError):
+        provider.judge("What dataset?", provider_hits())
+
+    assert model.invocations == ["json_schema"]
+
+
+def test_provider_does_not_negotiate_after_timeout() -> None:
+    model = NegotiatingChatModel({"json_schema": TimeoutError("timed out")})
+    provider = negotiating_provider(model)
+
+    with pytest.raises(TimeoutError, match="timed out"):
+        provider.judge("What dataset?", provider_hits())
+
+    assert model.invocations == ["json_schema"]
