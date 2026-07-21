@@ -1,6 +1,15 @@
 from typing import Any, Protocol
 
-from app.agent.models import AnswerDraft, AnswerMode, EvidenceJudgment, EvidenceLevel
+from langchain_core.exceptions import OutputParserException
+from pydantic import ValidationError
+
+from app.agent.models import (
+    AnswerDraft,
+    AnswerMode,
+    EvidenceJudgment,
+    EvidenceLevel,
+    InvalidAgentOutput,
+)
 from app.agent.prompts import answer_messages, judgment_messages
 from app.embedding.models import SearchHit
 
@@ -38,10 +47,9 @@ class OpenAICompatibleLLMProvider:
         self._chat_model = chat_model
 
     def judge(self, question: str, hits: tuple[SearchHit, ...]) -> EvidenceJudgment:
-        result = self._chat_model.with_structured_output(EvidenceJudgment).invoke(
-            judgment_messages(question, hits)
+        return self._structured_output(
+            EvidenceJudgment, judgment_messages(question, hits)
         )
-        return EvidenceJudgment.model_validate(result)
 
     def answer(
         self,
@@ -50,7 +58,13 @@ class OpenAICompatibleLLMProvider:
         evidence_level: EvidenceLevel,
         hits: tuple[SearchHit, ...],
     ) -> AnswerDraft:
-        result = self._chat_model.with_structured_output(AnswerDraft).invoke(
-            answer_messages(question, mode, evidence_level, hits)
+        return self._structured_output(
+            AnswerDraft, answer_messages(question, mode, evidence_level, hits)
         )
-        return AnswerDraft.model_validate(result)
+
+    def _structured_output(self, schema: type[Any], messages: object) -> Any:
+        try:
+            result = self._chat_model.with_structured_output(schema).invoke(messages)
+            return schema.model_validate(result)
+        except (ValidationError, OutputParserException) as exc:
+            raise InvalidAgentOutput("invalid structured model output") from exc

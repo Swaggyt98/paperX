@@ -58,3 +58,31 @@ The Task 7 offline provider still executes the real production graph. Its three
 static answer drafts for conflict/table comparison, experiment design, and review
 were minimally reshaped to satisfy the production contracts. Eval metrics,
 scoring, canonical fixture validation, and CLI behavior were not changed.
+
+## Review Follow-up
+
+The production contracts were tightened after review:
+
+- The Prompt now states both inference directions explicitly.
+- Baseline, Dataset, and Ablation must map to three different cited section
+  indexes; a composite heading cannot satisfy all three.
+- Conflict detection covers the reviewed Chinese and English markers only when
+  the question also provides multi-paper/study or explicit comparison context.
+  Statistical or operational uses such as `consistent estimator` do not trigger
+  the multi-paper contract.
+- Evidence-only output now requires exactly one normalized exact-whitelist
+  heading, no suggested reading, no unsupported parts, and the fixed minimal
+  conclusion.
+- Pydantic structured-output failures and LangChain `OutputParserException` are
+  converted to `InvalidAgentOutput`; transport failures remain model failures.
+- Citations for Markdown-table sections render on a separate non-table line.
+
+Follow-up TDD evidence:
+
+- Initial RED: `12 failed, 76 passed`.
+- Conflict-trigger audit RED: seven missing-marker cases failed while six
+  existing markers triggered correctly.
+- Context tightening RED: two non-comparative `consistent` cases failed.
+- Final focused GREEN: `104 passed`.
+- Final AI full-suite GREEN: `199 passed, 1 skipped` with the same two existing
+  third-party deprecation warnings.

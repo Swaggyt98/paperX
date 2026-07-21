@@ -1,4 +1,5 @@
 import pytest
+from langchain_core.exceptions import OutputParserException
 
 from app.agent.models import (
     AnswerDraft,
@@ -6,11 +7,15 @@ from app.agent.models import (
     EvidenceDecision,
     EvidenceJudgment,
     EvidenceLevel,
+    InvalidAgentOutput,
     SupportLabel,
 )
 from app.agent.provider import OpenAICompatibleLLMProvider
 from app.agent.prompts import ANSWER_SYSTEM_PROMPT, INFERENCE_NOTICE, answer_messages
 from app.embedding.models import SearchHit
+
+
+EVIDENCE_ONLY_CONCLUSION = "仅列出以下引用证据。"
 
 
 class FakeStructuredChatModel:
@@ -133,3 +138,89 @@ def test_answer_prompt_requires_separate_conflicting_views_and_bidirectional_inf
     assert "paper/year or experimental setting" in system_prompt
     assert "Do not force conflicting views into one conclusion" in system_prompt
     assert "contains_inference=true if and only if" in system_prompt
+
+
+def test_answer_prompt_explains_inference_flag_semantics_in_both_directions() -> None:
+    system_prompt = answer_messages(
+        "What can be inferred?", AnswerMode.ACADEMIC, EvidenceLevel.LOW, ()
+    )[0][1]
+
+    assert "Whenever any content is an inference, set contains_inference=true" in system_prompt
+    assert "When no content is an inference, set contains_inference=false" in system_prompt
+    assert "do not include the inference notice" in system_prompt
+
+
+def test_answer_prompt_explains_exact_experiment_and_evidence_only_structures() -> None:
+    experiment_prompt = answer_messages(
+        "Design an experiment.", AnswerMode.EXPERIMENT_DESIGN, EvidenceLevel.LOW, ()
+    )[0][1]
+    evidence_prompt = answer_messages(
+        "Show evidence.", AnswerMode.EVIDENCE_ONLY, EvidenceLevel.LOW, ()
+    )[0][1]
+
+    assert "three separate sections" in experiment_prompt
+    assert "exactly one" in evidence_prompt
+    assert "suggested_reading=[] and unsupported_parts=[]" in evidence_prompt
+    assert EVIDENCE_ONLY_CONCLUSION in evidence_prompt
+
+
+class FaultyStructuredChatModel:
+    def __init__(self, result: object) -> None:
+        self.result = result
+
+    def with_structured_output(self, schema: type[object]) -> "FaultyStructuredChatModel":
+        return self
+
+    def invoke(self, messages: object) -> object:
+        if isinstance(self.result, Exception):
+            raise self.result
+        return self.result
+
+
+def faulty_provider(result: object) -> OpenAICompatibleLLMProvider:
+    return OpenAICompatibleLLMProvider(
+        model="test-model",
+        api_key="test-key",
+        base_url="https://example.test/v1",
+        timeout=60.0,
+        chat_model=FaultyStructuredChatModel(result),
+    )
+
+
+def provider_hits() -> tuple[SearchHit, ...]:
+    return (
+        SearchHit("paper-1-v1-chunk-0", "Dataset A.", 0.9, 1, 10, (10,), 1),
+    )
+
+
+@pytest.mark.parametrize("operation", ["judge", "answer"])
+def test_provider_converts_pydantic_structured_output_failure(
+    operation: str,
+) -> None:
+    provider = faulty_provider({})
+
+    with pytest.raises(InvalidAgentOutput, match="invalid structured model output"):
+        if operation == "judge":
+            provider.judge("What dataset?", provider_hits())
+        else:
+            provider.answer(
+                "What dataset?", AnswerMode.CONCISE, EvidenceLevel.LOW, provider_hits()
+            )
+
+
+def test_provider_converts_langchain_output_parser_failure() -> None:
+    provider = faulty_provider(OutputParserException("invalid structured JSON"))
+
+    with pytest.raises(InvalidAgentOutput, match="invalid structured model output"):
+        provider.answer(
+            "What dataset?", AnswerMode.CONCISE, EvidenceLevel.LOW, provider_hits()
+        )
+
+
+def test_provider_does_not_convert_transport_failure() -> None:
+    provider = faulty_provider(TimeoutError("model timed out"))
+
+    with pytest.raises(TimeoutError, match="model timed out"):
+        provider.answer(
+            "What dataset?", AnswerMode.CONCISE, EvidenceLevel.LOW, provider_hits()
+        )

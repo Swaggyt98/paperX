@@ -11,8 +11,10 @@ from app.agent.models import (
     RetrievedPaper,
 )
 from app.agent.graph import AgentWorkflow
+from app.agent.provider import OpenAICompatibleLLMProvider
 from app.api import agent as agent_api
 from app.api.agent import get_agent_workflow, router
+from app.embedding.models import SearchHit
 
 
 class RecordingWorkflow:
@@ -241,6 +243,41 @@ def test_agent_api_maps_invalid_agent_output() -> None:
         "code": "QA_RESPONSE_INVALID",
         "message": "unknown citation chunk ID",
     }
+
+
+def test_agent_api_maps_provider_structured_output_validation_failure() -> None:
+    class InvalidStructuredChatModel:
+        def with_structured_output(self, schema: type[object]) -> "InvalidStructuredChatModel":
+            return self
+
+        def invoke(self, messages: object) -> dict:
+            return {}
+
+    provider = OpenAICompatibleLLMProvider(
+        model="test-model",
+        api_key="test-key",
+        base_url="https://example.test/v1",
+        timeout=60.0,
+        chat_model=InvalidStructuredChatModel(),
+    )
+
+    class ProviderWorkflow:
+        def invoke(self, session_id, knowledge_base_id, question, answer_mode):
+            return provider.answer(
+                question,
+                answer_mode,
+                EvidenceLevel.LOW,
+                (SearchHit("chunk-1", "Dataset A.", 0.9, 1, 10, (10,), 1),),
+            )
+
+    response = make_client(ProviderWorkflow()).post(
+        "/api/v1/agent/answer",
+        headers={"X-PaperX-Internal-Token": "test-internal-token"},
+        json=request_body(),
+    )
+
+    assert response.status_code == 502
+    assert response.json()["detail"]["code"] == "QA_RESPONSE_INVALID"
 
 
 def test_agent_api_uses_fixed_retrieval_top_k_when_environment_changes(monkeypatch) -> None:

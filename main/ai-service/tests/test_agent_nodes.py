@@ -48,6 +48,7 @@ def draft(
     conclusion: str = "Dataset A was used.",
     contains_inference: bool = False,
     suggested_reading: list[str] | None = None,
+    unsupported_parts: list[str] | None = None,
 ) -> AnswerDraft:
     chunk_ids = conclusion_ids if conclusion_ids is not None else ["paper-4001-v1-chunk-0"]
     return AnswerDraft(
@@ -61,7 +62,11 @@ def draft(
             if suggested_reading is None
             else suggested_reading
         ),
-        unsupported_parts=["No cross-dataset comparison was found."],
+        unsupported_parts=(
+            ["No cross-dataset comparison was found."]
+            if unsupported_parts is None
+            else unsupported_parts
+        ),
         uncertainty="Only one experiment is available.",
         contains_inference=contains_inference,
     )
@@ -395,6 +400,8 @@ def test_cite_accepts_table_compare_with_cited_markdown_table() -> None:
     result = nodes.cite(state)["result"]
 
     assert "| --- | --- |" in result.answer
+    assert "| A | Dataset A |\n\n[C1]" in result.answer
+    assert "| A | Dataset A | [C1]" not in result.answer
 
 
 def test_cite_rejects_table_compare_without_cited_markdown_table() -> None:
@@ -481,6 +488,25 @@ def test_cite_rejects_incomplete_experiment_design_sections(
         nodes.cite(state)
 
 
+def test_cite_rejects_one_composite_experiment_section_for_all_requirements() -> None:
+    nodes, _, _ = make_nodes()
+    state = answered_state(
+        draft(
+            sections=[
+                AnswerSection(
+                    heading="Baseline Dataset Ablation",
+                    content="Use method A on Dataset A without module A.",
+                    citation_chunk_ids=["paper-4001-v1-chunk-0"],
+                )
+            ]
+        )
+    )
+    state["answer_mode"] = AnswerMode.EXPERIMENT_DESIGN
+
+    with pytest.raises(InvalidAgentOutput, match="three distinct sections"):
+        nodes.cite(state)
+
+
 def test_cite_rejects_additional_uncited_experiment_recommendation() -> None:
     nodes, _, _ = make_nodes()
     state = answered_state(
@@ -543,12 +569,13 @@ def test_cite_accepts_evidence_only_with_exact_minimal_structure() -> None:
             conclusion=EVIDENCE_ONLY_CONCLUSION,
             sections=[
                 AnswerSection(
-                    heading="原文片段",
+                    heading="  EVIDENCE  ",
                     content="The experiment uses Dataset A.",
                     citation_chunk_ids=["paper-4001-v1-chunk-0"],
                 )
             ],
             suggested_reading=[],
+            unsupported_parts=[],
         )
     )
     state["answer_mode"] = AnswerMode.EVIDENCE_ONLY
@@ -579,6 +606,27 @@ def test_cite_accepts_evidence_only_with_exact_minimal_structure() -> None:
             sections=[AnswerSection(heading="证据", content="Dataset A.", citation_chunk_ids=["paper-4001-v1-chunk-0"])],
             suggested_reading=["Read more."],
         ),
+        draft(
+            conclusion=EVIDENCE_ONLY_CONCLUSION,
+            sections=[AnswerSection(heading="Evidence synthesis", content="Dataset A.", citation_chunk_ids=["paper-4001-v1-chunk-0"])],
+            suggested_reading=[],
+            unsupported_parts=[],
+        ),
+        draft(
+            conclusion=EVIDENCE_ONLY_CONCLUSION,
+            sections=[
+                AnswerSection(heading="Evidence", content="Dataset A.", citation_chunk_ids=["paper-4001-v1-chunk-0"]),
+                AnswerSection(heading="Quote", content="Dataset A.", citation_chunk_ids=["paper-4001-v1-chunk-0"]),
+            ],
+            suggested_reading=[],
+            unsupported_parts=[],
+        ),
+        draft(
+            conclusion=EVIDENCE_ONLY_CONCLUSION,
+            sections=[AnswerSection(heading="Evidence", content="Dataset A.", citation_chunk_ids=["paper-4001-v1-chunk-0"])],
+            suggested_reading=[],
+            unsupported_parts=["Missing comparison."],
+        ),
     ],
 )
 def test_cite_rejects_non_minimal_evidence_only_structure(answer_draft: AnswerDraft) -> None:
@@ -590,15 +638,24 @@ def test_cite_rejects_non_minimal_evidence_only_structure(answer_draft: AnswerDr
         nodes.cite(state)
 
 
-@pytest.mark.parametrize(
-    "question",
-    [
-        "两篇论文的观点是否冲突？",
-        "两篇论文的结论是否一致？",
-        "Do these papers conflict?",
-        "Are these papers consistent?",
-    ],
-)
+CONFLICT_QUESTIONS = [
+    "两篇论文的观点是否冲突？",
+    "这些研究的观点存在分歧吗？",
+    "这些论文的结果有何差异？",
+    "两项研究的结论有何不同？",
+    "两篇论文的结论是否一致？",
+    "这些研究的结论一致性如何？",
+    "Do these papers conflict?",
+    "The papers report conflicting conclusions. Why?",
+    "How do the findings differ across studies?",
+    "What is the difference between these papers?",
+    "Do the studies disagree with each other?",
+    "Are these papers consistent?",
+    "Are the findings consistent across papers?",
+]
+
+
+@pytest.mark.parametrize("question", CONFLICT_QUESTIONS)
 def test_cite_accepts_conflict_question_with_separate_cited_paper_views(
     question: str,
 ) -> None:
@@ -619,6 +676,54 @@ def test_cite_accepts_conflict_question_with_separate_cited_paper_views(
         judgment=evidence,
         evidence_level=EvidenceLevel.HIGH,
     )
+
+    assert nodes.cite(state)["result"].status == "ANSWERED"
+
+
+@pytest.mark.parametrize("question", CONFLICT_QUESTIONS)
+def test_cite_enforces_separate_views_for_conflict_comparison_questions(
+    question: str,
+) -> None:
+    first, second = hit("first", 4001), hit("second", 4002)
+    evidence = judgment(("first", SupportLabel.DIRECT), ("second", SupportLabel.DIRECT))
+    answer_draft = draft(
+        conclusion_ids=["first", "second"],
+        sections=[
+            AnswerSection(
+                heading="Combined view",
+                content="The papers report one merged outcome.",
+                citation_chunk_ids=["first", "second"],
+            )
+        ],
+    )
+    nodes, _, _ = make_nodes((first, second), evidence, answer_draft)
+    state = answered_state(answer_draft)
+    state.update(
+        question=question,
+        retrieval_hits=(first, second),
+        judgment=evidence,
+        evidence_level=EvidenceLevel.HIGH,
+    )
+
+    with pytest.raises(InvalidAgentOutput, match="separate paper viewpoints"):
+        nodes.cite(state)
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "What is a consistent estimator?",
+        "How can training remain consistent?",
+        "Are the results consistent?",
+        "Are these conclusions consistent?",
+    ],
+)
+def test_cite_does_not_treat_non_comparative_consistent_as_paper_conflict(
+    question: str,
+) -> None:
+    nodes, _, _ = make_nodes()
+    state = answered_state()
+    state["question"] = question
 
     assert nodes.cite(state)["result"].status == "ANSWERED"
 

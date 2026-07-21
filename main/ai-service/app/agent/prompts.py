@@ -16,7 +16,9 @@ For conflicting or consistency questions, use one separately cited section per p
 identify the paper/year or experimental setting, and provide each view's own evidence.
 Do not force conflicting views into one conclusion.
 Set contains_inference=true if and only if the answer includes this sentence verbatim:
-{INFERENCE_NOTICE}"""
+{INFERENCE_NOTICE}
+Whenever any content is an inference, set contains_inference=true and include that exact notice.
+When no content is an inference, set contains_inference=false and do not include the inference notice."""
 
 MODE_INSTRUCTIONS = {
     AnswerMode.CONCISE: "Keep the answer concise without omitting citations, uncertainty, or unsupported parts.",
@@ -31,11 +33,13 @@ MODE_INSTRUCTIONS = {
         "include an explicit Technical Route/技术路线 section and do not introduce library-external facts."
     ),
     AnswerMode.EXPERIMENT_DESIGN: (
-        "Create non-empty Baseline, Dataset, and Ablation sections, and cite current-library chunks in each."
+        "Create three separate sections: non-empty Baseline, Dataset, and Ablation; "
+        "cite current-library chunks in each."
     ),
     AnswerMode.EVIDENCE_ONLY: (
         f"Only list cited evidence and source excerpts. Use the exact conclusion '{EVIDENCE_ONLY_CONCLUSION}', "
-        "only Evidence/Source Excerpt/证据/原文片段 sections, and no suggested reading or synthesis."
+        "exactly one Evidence/Source Excerpt/Quote/证据/原文片段 section, "
+        "suggested_reading=[] and unsupported_parts=[], and no synthesis."
     ),
 }
 

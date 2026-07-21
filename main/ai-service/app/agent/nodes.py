@@ -7,6 +7,7 @@ from app.agent.models import (
     AgentResult,
     AnswerDraft,
     AnswerMode,
+    AnswerSection,
     EvidenceJudgment,
     EvidenceLevel,
     InvalidAgentOutput,
@@ -20,6 +21,13 @@ from app.embedding.models import SearchHit
 from app.retrieval.service import RetrievalService
 
 AGENT_RETRIEVAL_TOP_K = 8
+EVIDENCE_ONLY_HEADINGS = {
+    "evidence",
+    "source excerpt",
+    "quote",
+    "证据",
+    "原文片段",
+}
 
 
 class AgentState(TypedDict, total=False):
@@ -149,17 +157,33 @@ def _validate_mode_contract(
     ):
         raise InvalidAgentOutput("table_compare requires a cited Markdown table")
     if mode is AnswerMode.EXPERIMENT_DESIGN:
-        required = (
-            ("Baseline", ("baseline", "基线")),
-            ("Dataset", ("dataset", "数据集")),
-            ("Ablation", ("ablation", "消融")),
+        required_aliases = (
+            ("baseline", "基线"),
+            ("dataset", "数据集"),
+            ("ablation", "消融"),
         )
-        if any(
+        matched_indices: set[int] = set()
+        for aliases in required_aliases:
+            match = next(
+                (
+                    index
+                    for index, section in enumerate(draft.sections)
+                    if index not in matched_indices
+                    and _heading_contains(section.heading, aliases)
+                    and section.content.strip()
+                    and section.citation_chunk_ids
+                ),
+                None,
+            )
+            if match is None:
+                break
+            matched_indices.add(match)
+        if len(matched_indices) != len(required_aliases) or any(
             section.content.strip() and not section.citation_chunk_ids
             for section in draft.sections
-        ) or any(not _has_cited_section(draft, aliases) for _, aliases in required):
+        ):
             raise InvalidAgentOutput(
-                "experiment recommendation requires citation: non-empty Baseline, Dataset, and Ablation sections are required"
+                "experiment recommendation requires citation: Baseline, Dataset, and Ablation must be three distinct sections, each non-empty and cited"
             )
     if mode is AnswerMode.REVIEW and not _has_cited_section(
         draft, ("technical route", "route", "技术路线", "路线")
@@ -168,16 +192,12 @@ def _validate_mode_contract(
     if mode is AnswerMode.EVIDENCE_ONLY and (
         draft.conclusion != EVIDENCE_ONLY_CONCLUSION
         or draft.suggested_reading
-        or not draft.sections
-        or any(
-            not section.content.strip()
-            or not section.citation_chunk_ids
-            or not _heading_contains(
-                section.heading,
-                ("evidence", "source excerpt", "quote", "证据", "原文片段"),
-            )
-            for section in draft.sections
-        )
+        or draft.unsupported_parts
+        or len(draft.sections) != 1
+        or not draft.sections[0].content.strip()
+        or not draft.sections[0].citation_chunk_ids
+        or _normalized_heading(draft.sections[0].heading)
+        not in EVIDENCE_ONLY_HEADINGS
     ):
         raise InvalidAgentOutput("invalid evidence-only structure")
     if _is_conflict_question(state["question"]):
@@ -210,6 +230,10 @@ def _heading_contains(heading: str, aliases: tuple[str, ...]) -> bool:
     return any(alias in normalized for alias in aliases)
 
 
+def _normalized_heading(heading: str) -> str:
+    return " ".join(heading.casefold().split())
+
+
 def _has_markdown_table(content: str) -> bool:
     lines = [line.strip() for line in content.splitlines() if line.strip()]
     for index in range(len(lines) - 2):
@@ -235,18 +259,29 @@ def _table_cells(line: str) -> list[str]:
 
 def _is_conflict_question(question: str) -> bool:
     normalized = question.casefold()
-    return any(
-        marker in normalized
-        for marker in (
-            "冲突",
-            "矛盾",
-            "是否一致",
-            "一致吗",
-            "conflict",
-            "consistent",
-            "contradict",
+    has_conflict_marker = bool(
+        re.search(r"冲突|分歧|差异|不同|是否一致|一致性", question)
+        or re.search(
+            r"\b(?:conflicts?|conflicting|differ(?:s|ed|ing)?|differences?|disagree(?:s|d|ing)?|consistent|consistency)\b",
+            normalized,
         )
     )
+    has_comparison_context = bool(
+        re.search(
+            r"(?:两|多|这些|各).{0,8}(?:论文|研究|结果|结论|观点)|"
+            r"(?:论文|研究|结果|结论|观点).{0,8}(?:之间|相互|各自)|"
+            r"(?:论文|研究).{0,20}(?:与|和).{0,20}(?:论文|研究)",
+            question,
+        )
+        or re.search(
+            r"\b(?:papers|studies)\b|"
+            r"\bwith each other\b|\bacross (?:papers|studies)\b|"
+            r"\bbetween (?:the |these )?(?:papers|studies)\b|"
+            r"\bpaper\b.{0,30}\band\b.{0,30}\bpaper\b",
+            normalized,
+        )
+    )
+    return has_conflict_marker and has_comparison_context
 
 
 def _support_claim(draft: AnswerDraft, chunk_id: str) -> str:
@@ -295,7 +330,7 @@ def _retrieval_mappings(hits: tuple[SearchHit, ...]) -> list[RetrievalMapping]:
 def _render_answer(draft: AnswerDraft, labels: dict[str, str]) -> str:
     conclusion = _with_labels(draft.conclusion, draft.conclusion_citation_chunk_ids, labels)
     evidence = "\n\n".join(
-        f"### {section.heading}\n{_with_labels(section.content, section.citation_chunk_ids, labels)}"
+        f"### {section.heading}\n{_render_section(section, labels)}"
         for section in draft.sections
     ) or "未提供额外依据。"
     sources = "\n".join(
@@ -315,8 +350,18 @@ def _render_answer(draft: AnswerDraft, labels: dict[str, str]) -> str:
 
 
 def _with_labels(content: str, chunk_ids: list[str], labels: dict[str, str]) -> str:
-    suffix = " ".join(f"[{labels[chunk_id]}]" for chunk_id in chunk_ids)
+    suffix = _label_text(chunk_ids, labels)
     return f"{content} {suffix}".rstrip()
+
+
+def _render_section(section: AnswerSection, labels: dict[str, str]) -> str:
+    if section.citation_chunk_ids and _has_markdown_table(section.content):
+        return f"{section.content}\n\n{_label_text(section.citation_chunk_ids, labels)}"
+    return _with_labels(section.content, section.citation_chunk_ids, labels)
+
+
+def _label_text(chunk_ids: list[str], labels: dict[str, str]) -> str:
+    return " ".join(f"[{labels[chunk_id]}]" for chunk_id in chunk_ids)
 
 
 def _markdown_list(items: list[str]) -> str:
