@@ -159,7 +159,6 @@ mvn spring-boot:run
 ```powershell
 conda activate paperx-ai
 cd E:\paperX\main\ai-service
-$env:APP_ENV = "local"
 $env:LLM_BASE_URL = "https://api.openai.com/v1"
 $env:LLM_API_KEY = "<your-openai-compatible-key>"
 $env:LLM_MODEL = "<your-model>"
@@ -173,7 +172,6 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```powershell
 conda activate paperx-ai
 cd E:\paperX\main\ai-service
-$env:APP_ENV = "local"
 python -m app.core.rabbitmq_worker
 ```
 
@@ -182,7 +180,6 @@ python -m app.core.rabbitmq_worker
 ```powershell
 conda activate paperx-ai
 cd E:\paperX\main\ai-service
-$env:APP_ENV = "local"
 python -m app.core.embedding_worker
 ```
 

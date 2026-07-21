@@ -1,5 +1,3 @@
-import pytest
-
 from app.core.settings import Settings
 
 
@@ -15,24 +13,13 @@ def test_agent_settings_have_stable_defaults(monkeypatch) -> None:
     assert settings.qa_retrieval_top_k == 8
 
 
-def test_settings_requires_internal_token(monkeypatch) -> None:
+def test_settings_default_to_development_internal_token(monkeypatch) -> None:
     monkeypatch.delenv("PAPERX_INTERNAL_TOKEN", raising=False)
-    monkeypatch.setenv("APP_ENV", "production")
-
-    with pytest.raises(RuntimeError, match="PAPERX_INTERNAL_TOKEN"):
-        Settings()
-
-
-def test_settings_does_not_assume_local_environment(monkeypatch) -> None:
-    monkeypatch.delenv("PAPERX_INTERNAL_TOKEN", raising=False)
-    monkeypatch.delenv("APP_ENV", raising=False)
-
-    with pytest.raises(RuntimeError, match="PAPERX_INTERNAL_TOKEN"):
-        Settings()
-
-
-def test_local_settings_use_development_internal_token(monkeypatch) -> None:
-    monkeypatch.delenv("PAPERX_INTERNAL_TOKEN", raising=False)
-    monkeypatch.setenv("APP_ENV", "local")
 
     assert Settings().internal_token == "paperx-local-development-token"
+
+
+def test_environment_internal_token_overrides_development_default(monkeypatch) -> None:
+    monkeypatch.setenv("PAPERX_INTERNAL_TOKEN", "real-token")
+
+    assert Settings().internal_token == "real-token"
