@@ -40,9 +40,8 @@ public class QaAnswerService {
             if (ai.isRefused()) {
                 return repository.saveRefusal(session, userMessageId, request, ai);
             }
-            List<ValidatedCitation> citations = repository.validateCitationSources(
-                    session, ai.citations());
-            return repository.saveAnswered(session, userMessageId, request, ai, citations);
+            repository.validateCitationSources(session, ai.citations());
+            return repository.saveAnswered(session, userMessageId, request, ai);
         } catch (QaModelFailedException exception) {
             repository.saveFailure(session, request, "QA_MODEL_FAILED");
             throw exception;
@@ -59,6 +58,7 @@ public class QaAnswerService {
         private static final List<String> HEADINGS = List.of(
                 "## 结论", "## 依据", "## 引用来源", "## 建议补充阅读", "## 未找到证据的部分");
         private static final Pattern CITATION_MARKER = Pattern.compile("\\[C(\\d+)]");
+        private static final Pattern TOP_LEVEL_HEADING = Pattern.compile("(?m)^## .*$");
 
         public void validate(AiAgentResponse response) {
             if (response == null || response.retrieval() == null
@@ -91,6 +91,7 @@ public class QaAnswerService {
             if (!"QA_EVIDENCE_NOT_FOUND".equals(response.errorCode())
                     || response.evidenceLevel() != null
                     || !response.citations().isEmpty()
+                    || CITATION_MARKER.matcher(response.answer()).find()
                     || response.missingEvidence().isEmpty()
                     || response.suggestedPaperDirections().isEmpty()
                     || containsBlank(response.missingEvidence())
@@ -113,6 +114,7 @@ public class QaAnswerService {
             }
             validateHeadings(response.answer());
             List<String> labels = new ArrayList<>();
+            Set<String> chunkIds = new HashSet<>();
             for (int index = 0; index < response.citations().size(); index++) {
                 AiAgentResponse.Citation citation = response.citations().get(index);
                 String expectedLabel = "C" + (index + 1);
@@ -123,7 +125,8 @@ public class QaAnswerService {
                         || citation.paperId() == null || citation.paperId() <= 0
                         || citation.paragraphId() == null || citation.paragraphId() <= 0
                         || citation.supportClaim() == null || citation.supportClaim().isBlank()
-                        || citation.supportClaim().getBytes(StandardCharsets.UTF_8).length > 65535) {
+                        || citation.supportClaim().getBytes(StandardCharsets.UTF_8).length > 65535
+                        || !chunkIds.add(citation.chunkId())) {
                     throw new QaResponseInvalidException();
                 }
                 AiAgentResponse.RetrievalHit hit = hits.get(citation.chunkId());
@@ -200,16 +203,27 @@ public class QaAnswerService {
         }
 
         private void validateHeadings(String answer) {
-            int previous = -1;
-            for (String heading : HEADINGS) {
-                int index = answer.indexOf(heading);
-                if (index <= previous || answer.lastIndexOf(heading) != index) {
+            Matcher matcher = TOP_LEVEL_HEADING.matcher(answer);
+            List<String> headings = new ArrayList<>();
+            List<Integer> starts = new ArrayList<>();
+            List<Integer> ends = new ArrayList<>();
+            while (matcher.find()) {
+                headings.add(matcher.group());
+                starts.add(matcher.start());
+                ends.add(matcher.end());
+            }
+            if (headings.size() != HEADINGS.size() || starts.getFirst() != 0) {
+                throw new QaResponseInvalidException();
+            }
+            for (int index = 0; index < HEADINGS.size(); index++) {
+                if (!HEADINGS.get(index).equals(headings.get(index))) {
                     throw new QaResponseInvalidException();
                 }
-                previous = index;
-            }
-            if (!answer.startsWith(HEADINGS.getFirst())) {
-                throw new QaResponseInvalidException();
+                int bodyStart = ends.get(index);
+                int bodyEnd = index + 1 < headings.size() ? starts.get(index + 1) : answer.length();
+                if (answer.substring(bodyStart, bodyEnd).isBlank()) {
+                    throw new QaResponseInvalidException();
+                }
             }
         }
 

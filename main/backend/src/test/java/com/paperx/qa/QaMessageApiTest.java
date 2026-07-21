@@ -26,6 +26,7 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
@@ -268,7 +269,7 @@ class QaMessageApiTest {
     void terminalDataAccessFailureAttemptsStableFailurePersistence() throws Exception {
         when(agentClient.answer(any())).thenReturn(answered(4001L, 7001L, "chunk-1"));
         doThrow(new DataIntegrityViolationException("forced terminal failure"))
-                .when(repository).saveAnswered(any(), any(), any(), any(), any());
+                .when(repository).saveAnswered(any(), any(), any(), any());
 
         submitQuestion().andExpect(status().isBadGateway())
                 .andExpect(jsonPath("$.code").value("QA_RESPONSE_INVALID"));
@@ -291,6 +292,40 @@ class QaMessageApiTest {
                 .isEqualTo(1);
         assertThat(jdbcTemplate.queryForObject("select count(*) from qa_messages where role='ASSISTANT'", Integer.class))
                 .isZero();
+    }
+
+    @Test
+    void answeredTerminalTransactionRevalidatesSourcesAfterPrevalidation() throws Exception {
+        insertPaper(4003L, 3001L, 1001L, "replacement.pdf");
+        when(agentClient.answer(any())).thenReturn(answered(4001L, 7001L, "chunk-1"));
+        doAnswer(invocation -> {
+            Object validated = invocation.callRealMethod();
+            jdbcTemplate.update("update paper_paragraphs set paper_id=4003 where id=7001");
+            return validated;
+        }).when(repository).validateCitationSources(any(), any());
+
+        submitQuestion().andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.code").value("QA_RESPONSE_INVALID"));
+
+        assertFailed("QA_RESPONSE_INVALID");
+        assertNoTerminalAuditRows();
+    }
+
+    @Test
+    void refusedTerminalTransactionRevalidatesHitsAfterPrevalidation() throws Exception {
+        insertPaper(4003L, 3001L, 1001L, "replacement.pdf");
+        when(agentClient.answer(any())).thenReturn(refused());
+        doAnswer(invocation -> {
+            invocation.callRealMethod();
+            jdbcTemplate.update("update paper_paragraphs set paper_id=4003 where id=7001");
+            return null;
+        }).when(repository).validateRetrievalSources(any(), any());
+
+        submitQuestion().andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.code").value("QA_RESPONSE_INVALID"));
+
+        assertFailed("QA_RESPONSE_INVALID");
+        assertNoTerminalAuditRows();
     }
 
     @Test

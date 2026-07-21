@@ -212,13 +212,14 @@ public class QaRepository {
             QaSessionAccess session,
             Long userMessageId,
             SubmitQuestionRequest request,
-            AiAgentResponse ai,
-            List<ValidatedCitation> citations
+            AiAgentResponse ai
     ) {
         assertSessionOwned(session);
+        validateRetrievalSources(session, ai.retrieval().hits());
+        List<ValidatedCitation> currentCitations = validateCitationSources(session, ai.citations());
         Long messageId = insertMessage(session.sessionId(), "ASSISTANT", ai.answer(), request.answerMode().value(),
                 ai.evidenceLevel(), "SUCCEEDED", null, ai.uncertainty());
-        List<QaAnswerResponse.Citation> savedCitations = citations.stream()
+        List<QaAnswerResponse.Citation> savedCitations = currentCitations.stream()
                 .map(citation -> insertCitation(messageId, citation))
                 .toList();
         List<QaAnswerResponse.RetrievedPaper> papers = validateRetrievedPapers(session, ai.retrievedPapers());
@@ -236,6 +237,7 @@ public class QaRepository {
             AiAgentResponse ai
     ) {
         assertSessionOwned(session);
+        validateRetrievalSources(session, ai.retrieval().hits());
         List<QaAnswerResponse.RetrievedPaper> papers = validateRetrievedPapers(session, ai.retrievedPapers());
         Long messageId = insertMessage(session.sessionId(), "ASSISTANT", ai.answer(), request.answerMode().value(),
                 null, "REFUSED", "QA_EVIDENCE_NOT_FOUND", ai.uncertainty());
