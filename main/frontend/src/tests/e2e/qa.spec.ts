@@ -72,11 +72,12 @@ test("QA-E2E-001 creates the first session, asks, then restores the persisted gr
 
 test("FE-E2E-005 forwards table_compare and disables duplicate sends", async ({ page }) => {
   await routeEmptySessions(page);
-  let requestBody: unknown;
+  let captureRequestBody!: (body: unknown) => void;
+  const requestBody = new Promise<unknown>((resolve) => (captureRequestBody = resolve));
   let resolveRequest!: () => void;
   const pending = new Promise<void>((resolve) => (resolveRequest = resolve));
   await page.route("**/api/v1/qa/sessions/6101/messages", async (route) => {
-    requestBody = route.request().postDataJSON();
+    captureRequestBody(route.request().postDataJSON());
     await pending;
     await fulfill(route, { messageId: 6202, status: "REFUSED", answer: "证据不足", citations: [], evidenceLevel: null, retrievedPapers: [], uncertainty: "证据不足", errorCode: "QA_EVIDENCE_NOT_FOUND", missingEvidence: [], suggestedPaperDirections: [] });
   });
@@ -89,9 +90,12 @@ test("FE-E2E-005 forwards table_compare and disables duplicate sends", async ({ 
   await page.getByLabel("研究问题").fill("比较这些方法");
   await page.getByRole("button", { name: "发送问题" }).click();
 
-  await expect(page.getByRole("button", { name: "正在分析证据…" })).toBeDisabled();
-  expect(requestBody).toEqual({ question: "比较这些方法", answerMode: "table_compare" });
-  resolveRequest();
+  try {
+    await expect(page.getByRole("button", { name: "正在分析证据…" })).toBeDisabled();
+    expect(await requestBody).toEqual({ question: "比较这些方法", answerMode: "table_compare" });
+  } finally {
+    resolveRequest();
+  }
 });
 
 test("FE-E2E-006 opens an older session and restores refusal history", async ({ page }) => {
