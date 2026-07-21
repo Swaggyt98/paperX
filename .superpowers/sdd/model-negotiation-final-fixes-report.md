@@ -93,3 +93,15 @@ Provider、Agent Graph 与 Agent API 专项：
 
 - 真实 Provider 冒烟已有历史记录，但个人知识库端到端问答链路尚未运行，因此不能标记为“已完成”。
 - 两条第三方弃用警告不影响本轮结果，且修复它们需要依赖升级，超出本轮范围。
+
+## 追加：并发测试稳定性修复
+
+2026-07-21 将冷协商并发测试中等待第二线程尝试协商锁的超时从 `0.5s` 调整为 `5s`，与同一测试内其他并发等待保持一致，避免慢调度环境产生假阴性。未修改生产代码。
+
+验证命令：
+
+```powershell
+& 'D:\anaconda3\envs\paperx-ai\python.exe' -m pytest tests/test_llm_provider.py -q
+```
+
+结果：`38 passed in 5.16s`；`git diff --check` 通过。

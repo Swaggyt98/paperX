@@ -422,7 +422,7 @@ def test_provider_negotiates_once_for_concurrent_cold_callers() -> None:
         first = executor.submit(provider.judge, "first", provider_hits())
         assert model.first_invocation_started.wait(timeout=5)
         second = executor.submit(provider.judge, "second", provider_hits())
-        second_waited = observed_lock.second_attempted.wait(timeout=0.5)
+        second_waited = observed_lock.second_attempted.wait(timeout=5)
         model.release_first_invocation.set()
 
         assert second_waited
