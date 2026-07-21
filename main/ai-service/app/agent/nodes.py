@@ -1,3 +1,4 @@
+import re
 from typing import TypedDict
 
 from app.agent.evidence import evidence_level, validate_decisions
@@ -13,7 +14,7 @@ from app.agent.models import (
     RetrievalMapping,
     SupportLabel,
 )
-from app.agent.prompts import INFERENCE_NOTICE
+from app.agent.prompts import EVIDENCE_ONLY_CONCLUSION, INFERENCE_NOTICE
 from app.agent.provider import LLMProvider
 from app.embedding.models import SearchHit
 from app.retrieval.service import RetrievalService
@@ -89,11 +90,8 @@ class AgentNodes:
         draft = state["draft"]
         if not draft.conclusion_citation_chunk_ids:
             raise InvalidAgentOutput("conclusion requires citation")
-        if draft.contains_inference and INFERENCE_NOTICE not in _draft_text(draft):
-            raise InvalidAgentOutput("inference notice is required")
-        if state["answer_mode"] is AnswerMode.EXPERIMENT_DESIGN:
-            if any(section.content and not section.citation_chunk_ids for section in draft.sections):
-                raise InvalidAgentOutput("experiment recommendation requires citation")
+        if draft.contains_inference != (INFERENCE_NOTICE in _draft_text(draft)):
+            raise InvalidAgentOutput("inference flag and inference notice must agree")
 
         hits_by_id = {hit.chunk_id: hit for hit in state["retrieval_hits"]}
         support_by_id = {
@@ -108,6 +106,7 @@ class AgentNodes:
                 SupportLabel.INDIRECT,
             }:
                 raise InvalidAgentOutput(f"unsupported citation chunk ID: {chunk_id}")
+        _validate_mode_contract(state, draft, hits_by_id)
 
         labels = {chunk_id: f"C{index}" for index, chunk_id in enumerate(citation_ids, 1)}
         citations = [
@@ -138,6 +137,116 @@ def _citation_ids(draft: AnswerDraft) -> list[str]:
 
 def _draft_text(draft: AnswerDraft) -> str:
     return "\n".join([draft.conclusion, *(section.content for section in draft.sections)])
+
+
+def _validate_mode_contract(
+    state: AgentState, draft: AnswerDraft, hits_by_id: dict[str, SearchHit]
+) -> None:
+    mode = state["answer_mode"]
+    if mode is AnswerMode.TABLE_COMPARE and not any(
+        section.citation_chunk_ids and _has_markdown_table(section.content)
+        for section in draft.sections
+    ):
+        raise InvalidAgentOutput("table_compare requires a cited Markdown table")
+    if mode is AnswerMode.EXPERIMENT_DESIGN:
+        required = (
+            ("Baseline", ("baseline", "基线")),
+            ("Dataset", ("dataset", "数据集")),
+            ("Ablation", ("ablation", "消融")),
+        )
+        if any(
+            section.content.strip() and not section.citation_chunk_ids
+            for section in draft.sections
+        ) or any(not _has_cited_section(draft, aliases) for _, aliases in required):
+            raise InvalidAgentOutput(
+                "experiment recommendation requires citation: non-empty Baseline, Dataset, and Ablation sections are required"
+            )
+    if mode is AnswerMode.REVIEW and not _has_cited_section(
+        draft, ("technical route", "route", "技术路线", "路线")
+    ):
+        raise InvalidAgentOutput("review requires a cited technical route section")
+    if mode is AnswerMode.EVIDENCE_ONLY and (
+        draft.conclusion != EVIDENCE_ONLY_CONCLUSION
+        or draft.suggested_reading
+        or not draft.sections
+        or any(
+            not section.content.strip()
+            or not section.citation_chunk_ids
+            or not _heading_contains(
+                section.heading,
+                ("evidence", "source excerpt", "quote", "证据", "原文片段"),
+            )
+            for section in draft.sections
+        )
+    ):
+        raise InvalidAgentOutput("invalid evidence-only structure")
+    if _is_conflict_question(state["question"]):
+        cited_view_papers: set[int] = set()
+        for section in draft.sections:
+            if not section.content.strip() or not section.citation_chunk_ids:
+                continue
+            paper_ids = {
+                hits_by_id[chunk_id].paper_id for chunk_id in section.citation_chunk_ids
+            }
+            if len(paper_ids) == 1:
+                cited_view_papers.update(paper_ids)
+        if len(cited_view_papers) < 2:
+            raise InvalidAgentOutput(
+                "conflict questions require separate paper viewpoints with their own citations"
+            )
+
+
+def _has_cited_section(draft: AnswerDraft, aliases: tuple[str, ...]) -> bool:
+    return any(
+        _heading_contains(section.heading, aliases)
+        and bool(section.content.strip())
+        and bool(section.citation_chunk_ids)
+        for section in draft.sections
+    )
+
+
+def _heading_contains(heading: str, aliases: tuple[str, ...]) -> bool:
+    normalized = heading.casefold()
+    return any(alias in normalized for alias in aliases)
+
+
+def _has_markdown_table(content: str) -> bool:
+    lines = [line.strip() for line in content.splitlines() if line.strip()]
+    for index in range(len(lines) - 2):
+        header, delimiter, row = lines[index : index + 3]
+        header_cells = _table_cells(header)
+        delimiter_cells = _table_cells(delimiter)
+        row_cells = _table_cells(row)
+        if (
+            len(header_cells) >= 2
+            and len(header_cells) == len(delimiter_cells)
+            and len(header_cells) == len(row_cells)
+            and all(header_cells)
+            and any(row_cells)
+            and all(re.fullmatch(r":?-{3,}:?", cell) for cell in delimiter_cells)
+        ):
+            return True
+    return False
+
+
+def _table_cells(line: str) -> list[str]:
+    return [cell.strip() for cell in line.strip().strip("|").split("|")]
+
+
+def _is_conflict_question(question: str) -> bool:
+    normalized = question.casefold()
+    return any(
+        marker in normalized
+        for marker in (
+            "冲突",
+            "矛盾",
+            "是否一致",
+            "一致吗",
+            "conflict",
+            "consistent",
+            "contradict",
+        )
+    )
 
 
 def _support_claim(draft: AnswerDraft, chunk_id: str) -> str:

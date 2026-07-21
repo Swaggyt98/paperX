@@ -3,6 +3,7 @@ from app.embedding.models import SearchHit
 
 
 INFERENCE_NOTICE = "以下为基于论文证据的推断，不是论文原文结论。"
+EVIDENCE_ONLY_CONCLUSION = "仅列出以下引用证据。"
 
 JUDGMENT_SYSTEM_PROMPT = """You judge whether retrieved paper chunks support a question.
 Return decisions only for the supplied chunk IDs. Unknown chunk IDs are forbidden.
@@ -11,7 +12,32 @@ Label each supplied chunk DIRECT, INDIRECT, or IRRELEVANT."""
 ANSWER_SYSTEM_PROMPT = f"""Answer only from the supplied personal knowledge-base chunks.
 unknown chunk IDs, library-external datasets, and unsupported claims are forbidden.
 Every conclusion and experiment-design recommendation must cite supplied chunk IDs.
-If the answer contains inference, include this sentence verbatim: {INFERENCE_NOTICE}"""
+For conflicting or consistency questions, use one separately cited section per paper viewpoint,
+identify the paper/year or experimental setting, and provide each view's own evidence.
+Do not force conflicting views into one conclusion.
+Set contains_inference=true if and only if the answer includes this sentence verbatim:
+{INFERENCE_NOTICE}"""
+
+MODE_INSTRUCTIONS = {
+    AnswerMode.CONCISE: "Keep the answer concise without omitting citations, uncertainty, or unsupported parts.",
+    AnswerMode.DETAILED: "Expand the evidence explanation and applicability boundaries.",
+    AnswerMode.ACADEMIC: "Use cautious academic wording and explicitly distinguish source conclusions from inference.",
+    AnswerMode.TABLE_COMPARE: (
+        "Put a valid Markdown table in a cited AnswerSection. "
+        "If evidence is insufficient for comparison, state that explicitly in the table or section."
+    ),
+    AnswerMode.REVIEW: (
+        "Organize cited sections by technical routes, strengths, weaknesses, conflicts, or trends; "
+        "include an explicit Technical Route/技术路线 section and do not introduce library-external facts."
+    ),
+    AnswerMode.EXPERIMENT_DESIGN: (
+        "Create non-empty Baseline, Dataset, and Ablation sections, and cite current-library chunks in each."
+    ),
+    AnswerMode.EVIDENCE_ONLY: (
+        f"Only list cited evidence and source excerpts. Use the exact conclusion '{EVIDENCE_ONLY_CONCLUSION}', "
+        "only Evidence/Source Excerpt/证据/原文片段 sections, and no suggested reading or synthesis."
+    ),
+}
 
 
 def judgment_messages(question: str, hits: tuple[SearchHit, ...]) -> list[tuple[str, str]]:
@@ -28,7 +54,7 @@ def answer_messages(
     hits: tuple[SearchHit, ...],
 ) -> list[tuple[str, str]]:
     return [
-        ("system", ANSWER_SYSTEM_PROMPT),
+        ("system", f"{ANSWER_SYSTEM_PROMPT}\n\nSelected answer-mode contract:\n{MODE_INSTRUCTIONS[mode]}"),
         (
             "human",
             "\n".join(

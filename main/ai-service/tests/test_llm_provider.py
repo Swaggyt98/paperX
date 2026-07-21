@@ -1,3 +1,5 @@
+import pytest
+
 from app.agent.models import (
     AnswerDraft,
     AnswerMode,
@@ -7,7 +9,7 @@ from app.agent.models import (
     SupportLabel,
 )
 from app.agent.provider import OpenAICompatibleLLMProvider
-from app.agent.prompts import ANSWER_SYSTEM_PROMPT, INFERENCE_NOTICE
+from app.agent.prompts import ANSWER_SYSTEM_PROMPT, INFERENCE_NOTICE, answer_messages
 from app.embedding.models import SearchHit
 
 
@@ -82,3 +84,52 @@ def test_answer_prompt_forbids_ungrounded_output() -> None:
     assert "unknown chunk IDs" in ANSWER_SYSTEM_PROMPT
     assert "library-external datasets" in ANSWER_SYSTEM_PROMPT
     assert "unsupported claims" in ANSWER_SYSTEM_PROMPT
+
+
+@pytest.mark.parametrize(
+    ("mode", "required_instruction"),
+    [
+        (AnswerMode.CONCISE, "Keep the answer concise"),
+        (AnswerMode.DETAILED, "Expand the evidence explanation and applicability boundaries"),
+        (AnswerMode.ACADEMIC, "distinguish source conclusions from inference"),
+        (AnswerMode.TABLE_COMPARE, "valid Markdown table"),
+        (AnswerMode.REVIEW, "technical routes, strengths, weaknesses, conflicts, or trends"),
+        (AnswerMode.EXPERIMENT_DESIGN, "Baseline, Dataset, and Ablation"),
+        (AnswerMode.EVIDENCE_ONLY, "Only list cited evidence and source excerpts"),
+    ],
+)
+def test_answer_prompt_applies_the_selected_mode_contract(
+    mode: AnswerMode, required_instruction: str
+) -> None:
+    messages = answer_messages(
+        "What does the paper report?",
+        mode,
+        EvidenceLevel.LOW,
+        (
+            SearchHit(
+                "paper-1-v1-chunk-0",
+                "Dataset A is used.",
+                0.9,
+                1,
+                10,
+                (10,),
+                1,
+            ),
+        ),
+    )
+
+    assert required_instruction in messages[0][1]
+
+
+def test_answer_prompt_requires_separate_conflicting_views_and_bidirectional_inference_flag() -> None:
+    system_prompt = answer_messages(
+        "Are the papers consistent?",
+        AnswerMode.ACADEMIC,
+        EvidenceLevel.HIGH,
+        (),
+    )[0][1]
+
+    assert "one separately cited section per paper viewpoint" in system_prompt
+    assert "paper/year or experimental setting" in system_prompt
+    assert "Do not force conflicting views into one conclusion" in system_prompt
+    assert "contains_inference=true if and only if" in system_prompt

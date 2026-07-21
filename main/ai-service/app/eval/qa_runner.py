@@ -354,11 +354,20 @@ def _hit(chunk_id: str, index: int, fixture_id: str) -> SearchHit:
     )
 
 
-def _draft(conclusion: str, evidence: str, chunk_ids: list[str], *, inference: bool = False) -> AnswerDraft:
+def _draft(
+    conclusion: str,
+    evidence: str,
+    chunk_ids: list[str],
+    *,
+    inference: bool = False,
+    sections: list[AnswerSection] | None = None,
+) -> AnswerDraft:
     return AnswerDraft(
         conclusion=conclusion,
         conclusion_citation_chunk_ids=chunk_ids,
-        sections=[AnswerSection(heading="离线证据", content=evidence, citation_chunk_ids=chunk_ids)],
+        sections=sections
+        if sections is not None
+        else [AnswerSection(heading="离线证据", content=evidence, citation_chunk_ids=chunk_ids)],
         suggested_reading=["阅读引用论文的相关章节。"],
         unsupported_parts=["其他未被当前证据支持的细节。"],
         uncertainty="这是确定性离线 smoke fixture。",
@@ -370,10 +379,21 @@ OFFLINE_CORPUS = {
     7101: _OfflineCaseFixture("EVAL-QA-001", 7101, "Paper A 使用了哪个训练数据集？", (_hit("paper-4001-v1-chunk-0", 1, "EVAL-QA-001"),), _draft("事实：Paper A 使用 Dataset A。", "训练数据集为 Dataset A。", ["paper-4001-v1-chunk-0"])),
     7102: _OfflineCaseFixture("EVAL-QA-002", 7102, "Paper A 报告的主要局限是什么？", (_hit("paper-4001-v1-chunk-2", 1, "EVAL-QA-002"),), _draft("主要局限：样本规模有限。", "局限性证据来自 Paper A。", ["paper-4001-v1-chunk-2"])),
     7103: _OfflineCaseFixture("EVAL-QA-003", 7103, "这些论文如何治疗糖尿病？", (), None),
-    7104: _OfflineCaseFixture("EVAL-QA-004", 7104, "Paper A 与 Paper B 对相同方法的结论是否一致？", (_hit("paper-4001-v1-chunk-3", 1, "EVAL-QA-004"), _hit("paper-4002-v1-chunk-1", 2, "EVAL-QA-004")), _draft("观点 A：方法有效。 [C1]\n观点 B：方法效果有限。 [C2]", "观点 A 来源于 Paper A。 [C1]\n观点 B 来源于 Paper B。 [C2]", ["paper-4001-v1-chunk-3", "paper-4002-v1-chunk-1"])),
+    7104: _OfflineCaseFixture("EVAL-QA-004", 7104, "Paper A 与 Paper B 对相同方法的结论是否一致？", (_hit("paper-4001-v1-chunk-3", 1, "EVAL-QA-004"), _hit("paper-4002-v1-chunk-1", 2, "EVAL-QA-004")), _draft("观点 A：方法有效。 [C1]\n观点 B：方法效果有限。 [C2]", "观点 A 来源于 Paper A。 [C1]\n观点 B 来源于 Paper B。 [C2]", ["paper-4001-v1-chunk-3", "paper-4002-v1-chunk-1"], sections=[
+        AnswerSection(heading="对比表", content="| 论文 | 观点 |\n| --- | --- |\n| Paper A | 方法有效 |\n| Paper B | 方法效果有限 |", citation_chunk_ids=["paper-4001-v1-chunk-3", "paper-4002-v1-chunk-1"]),
+        AnswerSection(heading="Paper A 观点", content="观点 A：方法有效。", citation_chunk_ids=["paper-4001-v1-chunk-3"]),
+        AnswerSection(heading="Paper B 观点", content="观点 B：方法效果有限。", citation_chunk_ids=["paper-4002-v1-chunk-1"]),
+    ])),
     7105: _OfflineCaseFixture("EVAL-QA-005", 7105, "根据这些结果可以推断该方法更适合什么场景？", (_hit("paper-4001-v1-chunk-4", 1, "EVAL-QA-005"),), _draft(f"推断：该方法更适合证据覆盖的场景。{INFERENCE_NOTICE}", "推断基于 Paper A 的结果。", ["paper-4001-v1-chunk-4"], inference=True)),
-    7106: _OfflineCaseFixture("EVAL-QA-006", 7106, "基于库内论文设计 baseline、数据集和消融实验。", (_hit("paper-4003-v1-chunk-0", 1, "EVAL-QA-006"), _hit("paper-4003-v1-chunk-2", 2, "EVAL-QA-006")), _draft("实验设计：Baseline：库内方法。 [C1]\n数据集：库内 Dataset A。 [C1]\n消融：移除关键模块。 [C2]", "Baseline、数据集和消融均由库内论文支持。 [C1] [C2]", ["paper-4003-v1-chunk-0", "paper-4003-v1-chunk-2"])),
-    7107: _OfflineCaseFixture("EVAL-QA-007", 7107, "这些论文可以分成哪些技术路线？", (_hit("paper-4001-v1-chunk-0", 1, "EVAL-QA-007"), _hit("paper-4002-v1-chunk-0", 2, "EVAL-QA-007")), _draft("路线 1：表示学习路线。 [C1]\n路线 2：检索增强路线。 [C2]", "两条路线均有库内论文证据。 [C1] [C2]", ["paper-4001-v1-chunk-0", "paper-4002-v1-chunk-0"])),
+    7106: _OfflineCaseFixture("EVAL-QA-006", 7106, "基于库内论文设计 baseline、数据集和消融实验。", (_hit("paper-4003-v1-chunk-0", 1, "EVAL-QA-006"), _hit("paper-4003-v1-chunk-2", 2, "EVAL-QA-006")), _draft("实验设计：Baseline：库内方法。 [C1]\n数据集：库内 Dataset A。 [C1]\n消融：移除关键模块。 [C2]", "Baseline、数据集和消融均由库内论文支持。 [C1] [C2]", ["paper-4003-v1-chunk-0", "paper-4003-v1-chunk-2"], sections=[
+        AnswerSection(heading="Baseline", content="使用库内方法作为 baseline。", citation_chunk_ids=["paper-4003-v1-chunk-0"]),
+        AnswerSection(heading="数据集", content="使用库内 Dataset A。", citation_chunk_ids=["paper-4003-v1-chunk-0"]),
+        AnswerSection(heading="消融实验", content="移除关键模块。", citation_chunk_ids=["paper-4003-v1-chunk-2"]),
+    ])),
+    7107: _OfflineCaseFixture("EVAL-QA-007", 7107, "这些论文可以分成哪些技术路线？", (_hit("paper-4001-v1-chunk-0", 1, "EVAL-QA-007"), _hit("paper-4002-v1-chunk-0", 2, "EVAL-QA-007")), _draft("路线 1：表示学习路线。 [C1]\n路线 2：检索增强路线。 [C2]", "两条路线均有库内论文证据。 [C1] [C2]", ["paper-4001-v1-chunk-0", "paper-4002-v1-chunk-0"], sections=[
+        AnswerSection(heading="技术路线 1", content="路线 1：表示学习路线。", citation_chunk_ids=["paper-4001-v1-chunk-0"]),
+        AnswerSection(heading="技术路线 2", content="路线 2：检索增强路线。", citation_chunk_ids=["paper-4002-v1-chunk-0"]),
+    ])),
 }
 
 
