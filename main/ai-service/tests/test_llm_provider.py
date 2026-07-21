@@ -292,7 +292,6 @@ class NegotiatingChatModel:
     ) -> None:
         self.results = results
         self.plain_result = plain_result
-        self.requested_methods: list[str] = []
         self.invocations: list[str] = []
         self.messages_by_method: dict[str, object] = {}
         self.plain_messages: object | None = None
@@ -308,7 +307,6 @@ class NegotiatingChatModel:
         self, schema: type[object], *, method: str
     ) -> FakeStructuredRunnable:
         assert schema
-        self.requested_methods.append(method)
         return FakeStructuredRunnable(self, method)
 
 
