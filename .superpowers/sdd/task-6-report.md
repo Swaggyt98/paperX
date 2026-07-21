@@ -81,6 +81,27 @@ A separate screenshot pass was not practical because the Playwright-owned Window
 
 ## Concerns
 
-- The brief requested jsdom `^29.1.1`, but it requires Node `^22.13.0` while this workspace runs Node `22.11.0` and failed with `ERR_REQUIRE_ESM`. The lockfile uses the newest compatible line, jsdom `^26.1.0`, so tests are runnable without changing the project's Node setup.
+- The human review explicitly accepted jsdom `^26.1.0`: jsdom 29 requires Node `^22.13.0`, while this workspace runs Node `22.11.0`. `SETUP.md` now records the Markdown/GFM/jsdom dependencies and this compatibility decision.
 - `npm install` reports seven dependency audit findings (five moderate, one high, one critical). No force upgrade was applied because that would exceed Task 6 and may introduce breaking changes.
-- SETUP.md was not changed: the existing npm install workflow is unchanged; dependencies and lockfile are the installation source of truth.
+- On Windows, the Playwright-owned Next dev server still prevents the command wrapper from exiting after all assertions finish. The final bounded run completed all 10/10 assertions before the 180-second wrapper timeout, and port 3100 had no listener afterward.
+
+## Human review fixes
+
+- Made citation `bbox` nullable end to end and render a stable `暂无 bbox` fallback.
+- Made selection atomic by clearing stale messages before a new session load, and added request/operation generations so obsolete loads cannot overwrite data or release the current interaction lock.
+- Applied one synchronous busy guard to first-session creation, manual creation, sending, and session switching; duplicate same-tick submits are rejected and a failed manual create preserves its title.
+- Aligned persisted answered-history fixtures with the backend `SUCCEEDED` status.
+- Reworked citation navigation E2E to start from the rendered citation card, load the Citation API, expand the quote, follow the generated link, and verify paragraph focus.
+- Added safe-Markdown coverage proving GFM tables render while raw HTML is not mounted as an element.
+- Scoped the narrow-screen workspace padding rule to the QA layout and made repeated evidence-list React keys collision-safe.
+
+### Review RED/GREEN evidence
+
+- Initial review regression run: 5 failed / 5 passed with one uncaught render error (nullable bbox, stale messages, duplicate first-session submit, incomplete busy lock, and lost manual title).
+- Cross-workspace operation-generation regression: 1 failed / 11 skipped before the tokenized lock; it proved an obsolete selected-session request could release the newer workspace lock.
+- Stale-create regression: 1 failed / 12 skipped before the operation-generation check; it proved a completed create for the previous knowledge base could enter the new workspace.
+- Focused final run: `npx vitest run src/tests/api.test.ts src/tests/qa-components.test.tsx --reporter=verbose` — 2 files / 23 tests passed.
+- Full final run: `npx vitest run` — 4 files / 30 tests passed.
+- Production build: `npm run build` passed and emitted `/knowledge-bases/[id]/qa`.
+- Selected Playwright run: 10/10 assertions passed (six workbench plus four QA/citation-navigation scenarios); only the owned-server wrapper teardown exceeded the 180-second bound.
+- `git diff --check` passed.

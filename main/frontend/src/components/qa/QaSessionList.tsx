@@ -3,12 +3,13 @@ import type { Id, QaSession } from "@/types";
 type QaSessionListProps = {
   sessions: QaSession[];
   selectedSessionId: Id | null;
+  busy: boolean;
   creating: boolean;
   onSelect: (sessionId: Id) => void;
-  onCreate: (title: string) => Promise<void>;
+  onCreate: (title: string) => Promise<boolean>;
 };
 
-export function QaSessionList({ sessions, selectedSessionId, creating, onSelect, onCreate }: QaSessionListProps) {
+export function QaSessionList({ sessions, selectedSessionId, busy, creating, onSelect, onCreate }: QaSessionListProps) {
   return (
     <aside className="qa-session-rail" aria-label="问答会话">
       <div className="qa-rail-heading">
@@ -22,13 +23,12 @@ export function QaSessionList({ sessions, selectedSessionId, creating, onSelect,
           const form = event.currentTarget;
           const title = new FormData(form).get("title")?.toString().trim();
           if (!title) return;
-          await onCreate(title);
-          form.reset();
+          if (await onCreate(title)) form.reset();
         }}
       >
         <label htmlFor="qa-session-title">新会话标题</label>
-        <input id="qa-session-title" className="input" name="title" maxLength={120} placeholder="例如：比较实验设置" />
-        <button className="button button-secondary" type="submit" disabled={creating}>
+        <input id="qa-session-title" className="input" name="title" maxLength={120} placeholder="例如：比较实验设置" disabled={busy} />
+        <button className="button button-secondary" type="submit" disabled={busy}>
           {creating ? "正在创建…" : "新建会话"}
         </button>
       </form>
@@ -40,6 +40,7 @@ export function QaSessionList({ sessions, selectedSessionId, creating, onSelect,
             className="qa-session-item"
             key={session.sessionId}
             type="button"
+            disabled={busy}
             onClick={() => onSelect(session.sessionId)}
           >
             <strong>{session.title}</strong>

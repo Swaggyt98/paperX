@@ -7,6 +7,8 @@ import { QaSessionList } from "@/components/qa/QaSessionList";
 import { apiClient, ApiClientError } from "@/lib/api";
 import type { AnswerMode, Id, QaMessage, QaSession } from "@/types";
 
+type BusyAction = "loading" | "creating" | "sending";
+
 export function QaWorkspace({ kbId }: { kbId: Id }) {
   const [sessions, setSessions] = useState<QaSession[]>([]);
   const [selectedSessionId, setSelectedSessionId] = useState<Id | null>(null);
@@ -15,20 +17,40 @@ export function QaWorkspace({ kbId }: { kbId: Id }) {
   const [question, setQuestion] = useState("");
   const [loading, setLoading] = useState(true);
   const [loadingMessages, setLoadingMessages] = useState(false);
-  const [creating, setCreating] = useState(false);
-  const [sending, setSending] = useState(false);
+  const [busyAction, setBusyAction] = useState<BusyAction | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const sessionRequestId = useRef(0);
+  const operationId = useRef(0);
+  const busyRef = useRef(false);
   const questionInput = useRef<HTMLTextAreaElement>(null);
+  const busy = loading || busyAction !== null;
 
-  const loadSession = useCallback(async (sessionId: Id) => {
+  const beginOperation = useCallback((action: BusyAction) => {
+    if (busyRef.current) return null;
+    busyRef.current = true;
+    const id = ++operationId.current;
+    setBusyAction(action);
+    return id;
+  }, []);
+
+  const finishOperation = useCallback((id: number) => {
+    if (id !== operationId.current) return;
+    busyRef.current = false;
+    setBusyAction(null);
+  }, []);
+
+  const loadSession = useCallback(async (sessionId: Id, guarded = true) => {
+    const operation = guarded ? beginOperation("loading") : null;
+    if (guarded && operation === null) return false;
     const requestId = ++sessionRequestId.current;
     setSelectedSessionId(sessionId);
+    setMessages([]);
     setLoadingMessages(true);
     setErrorCode(null);
     try {
       const detail = await apiClient.getQaSession(sessionId);
       if (requestId === sessionRequestId.current) setMessages(detail.messages);
+      return true;
     } catch (error) {
       if (requestId === sessionRequestId.current) {
         setErrorCode(error instanceof ApiClientError ? error.code : "QA_SESSION_LOAD_FAILED");
@@ -36,11 +58,22 @@ export function QaWorkspace({ kbId }: { kbId: Id }) {
       throw error;
     } finally {
       if (requestId === sessionRequestId.current) setLoadingMessages(false);
+      if (operation !== null) finishOperation(operation);
     }
-  }, []);
+  }, [beginOperation, finishOperation]);
 
   useEffect(() => {
     let cancelled = false;
+    sessionRequestId.current += 1;
+    operationId.current += 1;
+    busyRef.current = false;
+    setBusyAction(null);
+    setLoading(true);
+    setLoadingMessages(false);
+    setSessions([]);
+    setSelectedSessionId(null);
+    setMessages([]);
+    setErrorCode(null);
     apiClient
       .listQaSessions(kbId)
       .then(async (response) => {
@@ -57,11 +90,15 @@ export function QaWorkspace({ kbId }: { kbId: Id }) {
     return () => {
       cancelled = true;
       sessionRequestId.current += 1;
+      operationId.current += 1;
+      busyRef.current = false;
     };
   }, [kbId, loadSession]);
 
-  async function createSession(title: string): Promise<Id> {
+  async function createSession(title: string, operation: number): Promise<Id | null> {
     const response = await apiClient.createQaSession(kbId, title);
+    if (operation !== operationId.current) return null;
+    sessionRequestId.current += 1;
     const now = new Date().toISOString();
     const session: QaSession = {
       sessionId: response.sessionId,
@@ -76,44 +113,54 @@ export function QaWorkspace({ kbId }: { kbId: Id }) {
     return response.sessionId;
   }
 
-  async function handleCreate(title: string) {
-    setCreating(true);
+  async function handleCreate(title: string): Promise<boolean> {
+    const operation = beginOperation("creating");
+    if (operation === null) return false;
     setErrorCode(null);
     try {
-      await createSession(title);
+      const sessionId = await createSession(title, operation);
+      if (sessionId === null) return false;
       questionInput.current?.focus();
+      return true;
     } catch (error) {
       setErrorCode(error instanceof ApiClientError ? error.code : "QA_SESSION_CREATE_FAILED");
+      return false;
     } finally {
-      setCreating(false);
+      finishOperation(operation);
     }
   }
 
   async function handleSend(event: FormEvent) {
     event.preventDefault();
     const trimmedQuestion = question.trim();
-    if (!trimmedQuestion || sending) return;
+    if (!trimmedQuestion) return;
+    const operation = beginOperation("sending");
+    if (operation === null) return;
 
-    setSending(true);
     setErrorCode(null);
     let sessionId = selectedSessionId;
     try {
-      if (sessionId === null) sessionId = await createSession(trimmedQuestion.slice(0, 120));
+      if (sessionId === null) {
+        sessionId = await createSession(trimmedQuestion.slice(0, 120), operation);
+        if (sessionId === null) return;
+      }
       await apiClient.sendQaMessage(sessionId, { question: trimmedQuestion, answerMode });
+      if (operation !== operationId.current) return;
       setQuestion("");
-      await loadSession(sessionId);
+      await loadSession(sessionId, false);
     } catch (error) {
+      if (operation !== operationId.current) return;
       const sendErrorCode = error instanceof ApiClientError ? error.code : "QA_MESSAGE_SEND_FAILED";
       if (sessionId !== null) {
         try {
-          await loadSession(sessionId);
+          await loadSession(sessionId, false);
         } catch {
           // loadSession already preserves the stable history-load error code.
         }
       }
       setErrorCode(sendErrorCode);
     } finally {
-      setSending(false);
+      finishOperation(operation);
     }
   }
 
@@ -125,13 +172,15 @@ export function QaWorkspace({ kbId }: { kbId: Id }) {
   return (
     <div className="qa-layout">
       <QaSessionList
+        key={kbId}
         sessions={sessions}
         selectedSessionId={selectedSessionId}
-        creating={creating}
+        busy={busy}
+        creating={busyAction === "creating"}
         onCreate={handleCreate}
         onSelect={(sessionId) => loadSession(sessionId).catch(() => undefined)}
       />
-      <section className="qa-main" aria-busy={sending || loadingMessages}>
+      <section className="qa-main" aria-busy={busy}>
         <header className="qa-main-header">
           <div>
             <span className="eyebrow">GROUNDED RESEARCH</span>
@@ -151,13 +200,13 @@ export function QaWorkspace({ kbId }: { kbId: Id }) {
             maxLength={4000}
             placeholder="例如：这些论文如何比较不同注意力机制？"
             value={question}
-            disabled={sending}
+            disabled={busy}
             onChange={(event) => setQuestion(event.target.value)}
           />
           <div className="qa-composer-actions">
-            <AnswerModeSelect value={answerMode} disabled={sending} onChange={setAnswerMode} />
-            <button className="button" type="submit" disabled={sending || !question.trim()}>
-              {sending ? "正在分析证据…" : "发送问题"}
+            <AnswerModeSelect value={answerMode} disabled={busy} onChange={setAnswerMode} />
+            <button className="button" type="submit" disabled={busy || !question.trim()}>
+              {busyAction === "sending" ? "正在分析证据…" : "发送问题"}
             </button>
           </div>
           <p className="meta">只基于当前个人知识库；证据不足时会明确拒答。</p>

@@ -104,6 +104,12 @@ cd ../..
 
 ## 4. 前端依赖
 
+QA 工作区新增以下前端依赖：
+
+- `react-markdown`：安全渲染回答 Markdown（不启用原始 HTML）。
+- `remark-gfm`：支持回答中的 GFM 表格。
+- `jsdom@^26.1.0`：Vitest 组件测试环境。项目当前支持的工作区 Node.js 是 `22.11`；jsdom 29 要求 Node.js `^22.13.0` 且在当前环境无法运行，因此固定使用兼容的 jsdom 26，不要单独升级到 29。
+
 首次安装或 `package-lock.json` 更新后执行：
 
 ```powershell

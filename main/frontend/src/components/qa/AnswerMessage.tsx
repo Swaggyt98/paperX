@@ -46,13 +46,13 @@ export function AnswerMessage({ message, previousQuestion, onRetry }: AnswerMess
       {message.missingEvidence.length ? (
         <section className="qa-note">
           <strong>当前缺少的证据</strong>
-          <ul>{message.missingEvidence.map((item) => <li key={item}>{item}</li>)}</ul>
+          <ul>{message.missingEvidence.map((item, index) => <li key={`${index}-${item}`}>{item}</li>)}</ul>
         </section>
       ) : null}
       {message.suggestedPaperDirections.length ? (
         <section className="qa-note">
           <strong>建议补充</strong>
-          <ul>{message.suggestedPaperDirections.map((item) => <li key={item}>{item}</li>)}</ul>
+          <ul>{message.suggestedPaperDirections.map((item, index) => <li key={`${index}-${item}`}>{item}</li>)}</ul>
         </section>
       ) : null}
       <CitationList citations={message.citations} />

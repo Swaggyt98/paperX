@@ -167,6 +167,6 @@ export type CitationDetail = {
   paperTitle: string;
   paragraphId: Id;
   pageNo: number;
-  bbox: number[];
+  bbox: number[] | null;
 };
 

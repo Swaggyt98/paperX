@@ -606,7 +606,7 @@ textarea.input {
     border-right: 0;
   }
 
-  .workspace {
+  .workspace:has(.qa-layout) {
     padding: 20px 16px;
   }
 
