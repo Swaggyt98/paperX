@@ -1,0 +1,37 @@
+# Task 7 Report: QA Eval smoke runner
+
+Date: 2026-07-21
+
+## Status
+
+Implemented and verified. The runner evaluates the seven fixed personal-knowledge-base smoke cases with an injected workflow; its CLI uses an explicit deterministic offline fake and does not contact an LLM, Milvus, or the network.
+
+## Files
+
+- `main/ai-service/app/eval/qa_models.py`: typed Eval case, result, and summary models.
+- `main/ai-service/app/eval/qa_runner.py`: pure loading, scoring, aggregation, JSON reporting, and offline smoke CLI.
+- `main/ai-service/fixtures/qa_eval_cases.json`: one stable case for each required category.
+- `main/ai-service/tests/test_qa_eval.py`: Eval model, deterministic scoring, refusal/inference, metric, and fixture coverage.
+- `AGENTS.md`: accurate QA/Agent progress update.
+
+## RED / GREEN evidence
+
+- RED: `conda run -n paperx-ai python -m pytest tests/test_qa_eval.py -q` failed during collection with `ModuleNotFoundError: No module named 'app.eval.qa_models'`, before production Eval code existed.
+- GREEN: `conda run -n paperx-ai python -m pytest tests/test_qa_eval.py tests/test_agent_graph.py -q` completed with `8 passed`.
+- Full: `conda run -n paperx-ai python -m pytest -q` completed with `102 passed, 1 skipped`; the existing FastAPI/httpx and pymilvus/pkg_resources deprecation warnings remain non-blocking.
+
+## Smoke evidence
+
+`conda run -n paperx-ai python -m app.eval.qa_runner fixtures/qa_eval_cases.json --offline` exited `0` and emitted JSON in fixture order. Sample summary: `total=7`, all automatic rates (`structure_complete`, citation labels, required evidence, forbidden-behavior-free, refusal correctness, inference notice) were `1.0`; unset human `acceptable` and `citation_hit` metrics remained `null` and therefore did not enter their denominators.
+
+## Self-review
+
+- Fixed headings are checked in exact order; citation labels and required chunk IDs are checked separately.
+- Empty required evidence succeeds only as an empty subset; empty result sets and absent human reviews return `null` rates, avoiding division by zero and false failures.
+- Human thresholds are stable at 80% acceptable and 85% citation hit, but only evaluate when corresponding reviews exist.
+- Fixture order is preserved, JSON keys are stable, and CLI exit is nonzero for a failed automatic rule or an evaluated human threshold.
+- No evaluation framework, database, dashboard, network client, LLM, Milvus, or fallback scoring was added.
+
+## Concerns
+
+No blocking concerns. The seven-case fixture is intentionally a deterministic smoke suite; the separate reviewed 50-question dataset remains the required final quality gate.

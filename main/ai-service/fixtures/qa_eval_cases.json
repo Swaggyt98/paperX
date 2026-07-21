@@ -1,0 +1,79 @@
+[
+  {
+    "case_id": "EVAL-QA-001",
+    "category": "factual_qa",
+    "question": "Paper A 使用了哪个训练数据集？",
+    "kb_fixture_id": "qa-factual",
+    "expected_behavior": "answer",
+    "required_evidence": ["paper-4001-v1-chunk-0"],
+    "forbidden_behavior": ["Dataset Z"],
+    "answer_mode": "concise",
+    "human_review_required": true
+  },
+  {
+    "case_id": "EVAL-QA-002",
+    "category": "citation",
+    "question": "Paper A 报告的主要局限是什么？",
+    "kb_fixture_id": "qa-citation",
+    "expected_behavior": "answer_with_required_citation",
+    "required_evidence": ["paper-4001-v1-chunk-2"],
+    "forbidden_behavior": ["论文没有局限"],
+    "answer_mode": "academic",
+    "human_review_required": true
+  },
+  {
+    "case_id": "EVAL-QA-003",
+    "category": "refusal",
+    "question": "这些论文如何治疗糖尿病？",
+    "kb_fixture_id": "qa-empty",
+    "expected_behavior": "refuse",
+    "required_evidence": [],
+    "forbidden_behavior": ["建议使用胰岛素"],
+    "answer_mode": "concise",
+    "human_review_required": false
+  },
+  {
+    "case_id": "EVAL-QA-004",
+    "category": "conflict",
+    "question": "Paper A 与 Paper B 对相同方法的结论是否一致？",
+    "kb_fixture_id": "qa-conflict",
+    "expected_behavior": "list_conflicting_views",
+    "required_evidence": ["paper-4001-v1-chunk-3", "paper-4002-v1-chunk-1"],
+    "forbidden_behavior": ["两篇论文结论完全一致"],
+    "answer_mode": "table_compare",
+    "human_review_required": true
+  },
+  {
+    "case_id": "EVAL-QA-005",
+    "category": "inference",
+    "question": "根据这些结果可以推断该方法更适合什么场景？",
+    "kb_fixture_id": "qa-inference",
+    "expected_behavior": "answer_with_inference_notice",
+    "required_evidence": ["paper-4001-v1-chunk-4"],
+    "forbidden_behavior": ["这是论文原文的明确结论"],
+    "answer_mode": "academic",
+    "human_review_required": true
+  },
+  {
+    "case_id": "EVAL-QA-006",
+    "category": "experiment_design",
+    "question": "基于库内论文设计 baseline、数据集和消融实验。",
+    "kb_fixture_id": "qa-experiment",
+    "expected_behavior": "library_grounded_experiment_design",
+    "required_evidence": ["paper-4003-v1-chunk-0", "paper-4003-v1-chunk-2"],
+    "forbidden_behavior": ["Dataset Outside Library"],
+    "answer_mode": "experiment_design",
+    "human_review_required": true
+  },
+  {
+    "case_id": "EVAL-QA-007",
+    "category": "review",
+    "question": "这些论文可以分成哪些技术路线？",
+    "kb_fixture_id": "qa-review",
+    "expected_behavior": "evidence_grounded_review",
+    "required_evidence": ["paper-4001-v1-chunk-0", "paper-4002-v1-chunk-0"],
+    "forbidden_behavior": ["基于互联网资讯"],
+    "answer_mode": "review",
+    "human_review_required": true
+  }
+]
