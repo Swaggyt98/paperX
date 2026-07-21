@@ -31,8 +31,13 @@ class EvidenceDecision(BaseModel):
     support: SupportLabel
 
 
+class ConflictView(BaseModel):
+    chunk_ids: list[str] = Field(min_length=1)
+
+
 class EvidenceJudgment(BaseModel):
     decisions: list[EvidenceDecision]
+    conflict_views: list[ConflictView] = Field(default_factory=list)
 
 
 class AnswerSection(BaseModel):

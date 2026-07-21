@@ -11,7 +11,12 @@ from app.agent.models import (
     SupportLabel,
 )
 from app.agent.provider import OpenAICompatibleLLMProvider
-from app.agent.prompts import ANSWER_SYSTEM_PROMPT, INFERENCE_NOTICE, answer_messages
+from app.agent.prompts import (
+    ANSWER_SYSTEM_PROMPT,
+    INFERENCE_NOTICE,
+    JUDGMENT_SYSTEM_PROMPT,
+    answer_messages,
+)
 from app.embedding.models import SearchHit
 
 
@@ -91,6 +96,14 @@ def test_answer_prompt_forbids_ungrounded_output() -> None:
     assert "unsupported claims" in ANSWER_SYSTEM_PROMPT
 
 
+def test_judgment_prompt_requests_structured_conflict_views() -> None:
+    assert "conflict_views" in JUDGMENT_SYSTEM_PROMPT
+    assert "empty list" in JUDGMENT_SYSTEM_PROMPT
+    assert "two or more" in JUDGMENT_SYSTEM_PROMPT
+    assert "conflicting or meaningfully different paper-level views" in JUDGMENT_SYSTEM_PROMPT
+    assert "Do not mark conflict merely because the question says conflict" in JUDGMENT_SYSTEM_PROMPT
+
+
 @pytest.mark.parametrize(
     ("mode", "required_instruction"),
     [
@@ -136,8 +149,23 @@ def test_answer_prompt_requires_separate_conflicting_views_and_bidirectional_inf
 
     assert "one separately cited section per paper viewpoint" in system_prompt
     assert "paper/year or experimental setting" in system_prompt
-    assert "Do not force conflicting views into one conclusion" in system_prompt
+    assert "do not force structured conflicting views into one conclusion" in system_prompt
     assert "contains_inference=true if and only if" in system_prompt
+
+
+def test_answer_prompt_uses_structured_conflict_views_instead_of_question_keywords() -> None:
+    messages = answer_messages(
+        "Which papers study conflicting objectives?",
+        AnswerMode.ACADEMIC,
+        EvidenceLevel.HIGH,
+        (
+            SearchHit("first", "Paper A result.", 0.9, 4001, 10, (10,), 1),
+            SearchHit("second", "Paper B result.", 0.8, 4002, 11, (11,), 1),
+        ),
+    )
+
+    assert "Do not mark conflict merely because the question says conflict" in messages[0][1]
+    assert "Structured conflict views: none" in messages[1][1]
 
 
 def test_answer_prompt_explains_inference_flag_semantics_in_both_directions() -> None:
@@ -162,6 +190,8 @@ def test_answer_prompt_explains_exact_experiment_and_evidence_only_structures() 
     assert "exactly one" in evidence_prompt
     assert "suggested_reading=[] and unsupported_parts=[]" in evidence_prompt
     assert EVIDENCE_ONLY_CONCLUSION in evidence_prompt
+    assert "For structured conflict views" in evidence_prompt
+    assert "one evidence section per paper" in evidence_prompt
 
 
 class FaultyStructuredChatModel:

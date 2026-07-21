@@ -15,6 +15,20 @@ def hit(chunk_id: str, paper_id: int) -> SearchHit:
     return SearchHit(chunk_id, f"text for {chunk_id}", 0.8, paper_id, 7001, (7001,), 3)
 
 
+def judgment(
+    *decisions: tuple[str, SupportLabel], conflict_views: tuple[tuple[str, ...], ...] = ()
+) -> EvidenceJudgment:
+    return EvidenceJudgment.model_validate(
+        {
+            "decisions": [
+                {"chunk_id": chunk_id, "support": support}
+                for chunk_id, support in decisions
+            ],
+            "conflict_views": [{"chunk_ids": chunk_ids} for chunk_ids in conflict_views],
+        }
+    )
+
+
 @pytest.mark.parametrize(
     ("hits", "supports", "expected"),
     [
@@ -90,3 +104,71 @@ def test_validate_decisions_only_requires_all_hits_when_completeness_is_claimed(
     validate_decisions(hits, partial)
     with pytest.raises(InvalidAgentOutput, match="missing decision"):
         validate_decisions(hits, partial, require_complete=True)
+
+
+@pytest.mark.parametrize(
+    ("hits", "evidence", "message"),
+    [
+        (
+            (hit("c1", 4001),),
+            judgment(("c1", SupportLabel.DIRECT), conflict_views=(("c1",),)),
+            "at least two",
+        ),
+        (
+            (hit("c1", 4001),),
+            judgment(("c1", SupportLabel.DIRECT), conflict_views=(("unknown",), ("c1",))),
+            "unknown conflict chunk",
+        ),
+        (
+            (hit("c1", 4001), hit("c2", 4002)),
+            judgment(
+                ("c1", SupportLabel.DIRECT),
+                ("c2", SupportLabel.IRRELEVANT),
+                conflict_views=(("c1",), ("c2",)),
+            ),
+            "unsupported conflict chunk",
+        ),
+        (
+            (hit("c1", 4001), hit("c2", 4002)),
+            judgment(
+                ("c1", SupportLabel.DIRECT),
+                ("c2", SupportLabel.DIRECT),
+                conflict_views=(("c1", "c2"), ("c1",)),
+            ),
+            "exactly one paper",
+        ),
+        (
+            (hit("c1", 4001), hit("c2", 4002)),
+            judgment(
+                ("c1", SupportLabel.DIRECT),
+                ("c2", SupportLabel.DIRECT),
+                conflict_views=(("c1",), ("c1",)),
+            ),
+            "duplicate conflict view",
+        ),
+        (
+            (hit("c1", 4001), hit("c2", 4001)),
+            judgment(
+                ("c1", SupportLabel.DIRECT),
+                ("c2", SupportLabel.DIRECT),
+                conflict_views=(("c1",), ("c2",)),
+            ),
+            "distinct papers",
+        ),
+        (
+            (hit("c1", 4001), hit("c2", 4001), hit("c3", 4002)),
+            judgment(
+                ("c1", SupportLabel.DIRECT),
+                ("c2", SupportLabel.DIRECT),
+                ("c3", SupportLabel.DIRECT),
+                conflict_views=(("c1",), ("c2",), ("c3",)),
+            ),
+            "one conflict view per paper",
+        ),
+    ],
+)
+def test_validate_decisions_rejects_invalid_conflict_views(
+    hits: tuple[SearchHit, ...], evidence: EvidenceJudgment, message: str
+) -> None:
+    with pytest.raises(InvalidAgentOutput, match=message):
+        validate_decisions(hits, evidence)

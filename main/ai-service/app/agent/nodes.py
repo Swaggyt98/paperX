@@ -75,7 +75,11 @@ class AgentNodes:
             hit for hit in state["retrieval_hits"] if hit.chunk_id in supported_ids
         )
         draft = self._provider.answer(
-            state["question"], state["answer_mode"], level, supported_hits
+            state["question"],
+            state["answer_mode"],
+            level,
+            supported_hits,
+            tuple(state["judgment"].conflict_views),
         )
         return {"draft": draft}
 
@@ -151,6 +155,10 @@ def _validate_mode_contract(
     state: AgentState, draft: AnswerDraft, hits_by_id: dict[str, SearchHit]
 ) -> None:
     mode = state["answer_mode"]
+    conflict_views = tuple(state["judgment"].conflict_views)
+    conflict_papers_by_chunk = _conflict_papers_by_chunk(conflict_views, hits_by_id)
+    conflict_papers = set(conflict_papers_by_chunk.values())
+    has_conflict_views = bool(conflict_views)
     if mode is AnswerMode.TABLE_COMPARE and not any(
         section.citation_chunk_ids and _has_markdown_table(section.content)
         for section in draft.sections
@@ -189,30 +197,53 @@ def _validate_mode_contract(
         draft, ("technical route", "route", "技术路线", "路线")
     ):
         raise InvalidAgentOutput("review requires a cited technical route section")
-    if mode is AnswerMode.EVIDENCE_ONLY and (
-        draft.conclusion != EVIDENCE_ONLY_CONCLUSION
-        or draft.suggested_reading
-        or draft.unsupported_parts
-        or len(draft.sections) != 1
-        or not draft.sections[0].content.strip()
-        or not draft.sections[0].citation_chunk_ids
-        or _normalized_heading(draft.sections[0].heading)
-        not in EVIDENCE_ONLY_HEADINGS
-    ):
-        raise InvalidAgentOutput("invalid evidence-only structure")
-    if _is_conflict_question(state["question"]):
+    if mode is AnswerMode.EVIDENCE_ONLY:
+        valid_sections = all(
+            section.content.strip()
+            and section.citation_chunk_ids
+            and _normalized_heading(section.heading) in EVIDENCE_ONLY_HEADINGS
+            for section in draft.sections
+        )
+        valid_section_count = (
+            len(draft.sections) == len(conflict_views)
+            if has_conflict_views
+            else len(draft.sections) == 1
+        )
+        section_papers = [
+            _single_section_paper(section, hits_by_id)
+            for section in draft.sections
+        ]
+        exact_conflict_sections = not has_conflict_views or (
+            all(paper_id is not None for paper_id in section_papers)
+            and set(section_papers) == conflict_papers
+            and len(section_papers) == len(set(section_papers))
+            and all(
+                _section_uses_only_conflict_chunks(
+                    section, conflict_papers_by_chunk, hits_by_id
+                )
+                for section in draft.sections
+            )
+        )
+        if (
+            draft.conclusion != EVIDENCE_ONLY_CONCLUSION
+            or draft.suggested_reading
+            or draft.unsupported_parts
+            or not valid_section_count
+            or not valid_sections
+            or not exact_conflict_sections
+        ):
+            raise InvalidAgentOutput("invalid evidence-only structure")
+    if has_conflict_views:
         cited_view_papers: set[int] = set()
         for section in draft.sections:
             if not section.content.strip() or not section.citation_chunk_ids:
                 continue
-            paper_ids = {
-                hits_by_id[chunk_id].paper_id for chunk_id in section.citation_chunk_ids
-            }
-            if len(paper_ids) == 1:
-                cited_view_papers.update(paper_ids)
-        if len(cited_view_papers) < 2:
+            paper_id = _single_section_paper(section, hits_by_id)
+            if paper_id in conflict_papers:
+                cited_view_papers.add(paper_id)
+        if not conflict_papers.issubset(cited_view_papers):
             raise InvalidAgentOutput(
-                "conflict questions require separate paper viewpoints with their own citations"
+                "structured conflict views require separate paper viewpoints with their own citations"
             )
 
 
@@ -254,34 +285,61 @@ def _has_markdown_table(content: str) -> bool:
 
 
 def _table_cells(line: str) -> list[str]:
-    return [cell.strip() for cell in line.strip().strip("|").split("|")]
+    content = line.strip()
+    if content.startswith("|"):
+        content = content[1:]
+    if content.endswith("|") and not _is_escaped_pipe(content, len(content) - 1):
+        content = content[:-1]
+    cells: list[str] = []
+    start = 0
+    for index, char in enumerate(content):
+        if char == "|" and not _is_escaped_pipe(content, index):
+            cells.append(content[start:index].strip())
+            start = index + 1
+    cells.append(content[start:].strip())
+    return cells
 
 
-def _is_conflict_question(question: str) -> bool:
-    normalized = question.casefold()
-    has_conflict_marker = bool(
-        re.search(r"冲突|分歧|差异|不同|是否一致|一致性", question)
-        or re.search(
-            r"\b(?:conflicts?|conflicting|differ(?:s|ed|ing)?|differences?|disagree(?:s|d|ing)?|consistent|consistency)\b",
-            normalized,
-        )
+def _is_escaped_pipe(content: str, pipe_index: int) -> bool:
+    slash_count = 0
+    index = pipe_index - 1
+    while index >= 0 and content[index] == "\\":
+        slash_count += 1
+        index -= 1
+    return slash_count % 2 == 1
+
+
+def _conflict_papers_by_chunk(
+    conflict_views: tuple[object, ...], hits_by_id: dict[str, SearchHit]
+) -> dict[str, int]:
+    papers: dict[str, int] = {}
+    for view in conflict_views:
+        for chunk_id in view.chunk_ids:
+            papers[chunk_id] = hits_by_id[chunk_id].paper_id
+    return papers
+
+
+def _single_section_paper(
+    section: AnswerSection, hits_by_id: dict[str, SearchHit]
+) -> int | None:
+    paper_ids = {hits_by_id[chunk_id].paper_id for chunk_id in section.citation_chunk_ids}
+    if len(paper_ids) != 1:
+        return None
+    return next(iter(paper_ids))
+
+
+def _section_uses_only_conflict_chunks(
+    section: AnswerSection,
+    conflict_papers_by_chunk: dict[str, int],
+    hits_by_id: dict[str, SearchHit],
+) -> bool:
+    section_paper = _single_section_paper(section, hits_by_id)
+    if section_paper is None:
+        return False
+    return all(
+        conflict_papers_by_chunk.get(chunk_id) == section_paper
+        for chunk_id in section.citation_chunk_ids
     )
-    has_comparison_context = bool(
-        re.search(
-            r"(?:两|多|这些|各).{0,8}(?:论文|研究|结果|结论|观点)|"
-            r"(?:论文|研究|结果|结论|观点).{0,8}(?:之间|相互|各自)|"
-            r"(?:论文|研究).{0,20}(?:与|和).{0,20}(?:论文|研究)",
-            question,
-        )
-        or re.search(
-            r"\b(?:papers|studies)\b|"
-            r"\bwith each other\b|\bacross (?:papers|studies)\b|"
-            r"\bbetween (?:the |these )?(?:papers|studies)\b|"
-            r"\bpaper\b.{0,30}\band\b.{0,30}\bpaper\b",
-            normalized,
-        )
-    )
-    return has_conflict_marker and has_comparison_context
 
 
 def _support_claim(draft: AnswerDraft, chunk_id: str) -> str:

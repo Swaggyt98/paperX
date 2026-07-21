@@ -35,7 +35,7 @@ class FakeProvider:
             decisions=[EvidenceDecision(chunk_id=search_hit.chunk_id, support=self.support) for search_hit in hits]
         )
 
-    def answer(self, question, mode, evidence_level, hits) -> AnswerDraft:
+    def answer(self, question, mode, evidence_level, hits, conflict_views=()) -> AnswerDraft:
         self.answer_called = True
         return AnswerDraft(
             conclusion="Dataset A was used.",

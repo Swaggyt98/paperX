@@ -11,6 +11,7 @@ from app.agent.models import (
     AnswerDraft,
     AnswerMode,
     AnswerSection,
+    ConflictView,
     EvidenceDecision,
     EvidenceJudgment,
     EvidenceLevel,
@@ -314,8 +315,14 @@ class _OfflineProvider:
         }
 
     def judge(self, question: str, hits: tuple[SearchHit, ...]) -> EvidenceJudgment:
+        conflict_views: list[ConflictView] = []
+        if hits:
+            fixture = self._fixture_for_hits(question, hits)
+            if fixture.case_id == "EVAL-QA-004":
+                conflict_views = [ConflictView(chunk_ids=[hit.chunk_id]) for hit in hits]
         return EvidenceJudgment(
-            decisions=[EvidenceDecision(chunk_id=hit.chunk_id, support=SupportLabel.DIRECT) for hit in hits]
+            decisions=[EvidenceDecision(chunk_id=hit.chunk_id, support=SupportLabel.DIRECT) for hit in hits],
+            conflict_views=conflict_views,
         )
 
     def answer(
@@ -324,6 +331,7 @@ class _OfflineProvider:
         mode: AnswerMode,
         evidence_level: EvidenceLevel,
         hits: tuple[SearchHit, ...],
+        conflict_views: tuple[ConflictView, ...] = (),
     ) -> AnswerDraft:
         fixture = self._fixture_for_hits(question, hits)
         assert fixture.draft is not None

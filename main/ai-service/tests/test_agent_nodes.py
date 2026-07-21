@@ -35,9 +35,17 @@ def hit(
     )
 
 
-def judgment(*decisions: tuple[str, SupportLabel]) -> EvidenceJudgment:
-    return EvidenceJudgment(
-        decisions=[EvidenceDecision(chunk_id=chunk_id, support=support) for chunk_id, support in decisions]
+def judgment(
+    *decisions: tuple[str, SupportLabel], conflict_views: tuple[tuple[str, ...], ...] = ()
+) -> EvidenceJudgment:
+    return EvidenceJudgment.model_validate(
+        {
+            "decisions": [
+                {"chunk_id": chunk_id, "support": support}
+                for chunk_id, support in decisions
+            ],
+            "conflict_views": [{"chunk_ids": chunk_ids} for chunk_ids in conflict_views],
+        }
     )
 
 
@@ -87,7 +95,7 @@ class RecordingProvider:
         self.evidence = evidence
         self.answer_draft = answer_draft or draft()
         self.judge_calls: list[tuple[str, tuple[SearchHit, ...]]] = []
-        self.answer_calls: list[tuple[str, AnswerMode, EvidenceLevel, tuple[SearchHit, ...]]] = []
+        self.answer_calls: list[tuple[object, ...]] = []
 
     def judge(self, question: str, hits: tuple[SearchHit, ...]) -> EvidenceJudgment:
         self.judge_calls.append((question, hits))
@@ -99,8 +107,9 @@ class RecordingProvider:
         mode: AnswerMode,
         evidence_level: EvidenceLevel,
         hits: tuple[SearchHit, ...],
+        conflict_views: tuple[object, ...] = (),
     ) -> AnswerDraft:
-        self.answer_calls.append((question, mode, evidence_level, hits))
+        self.answer_calls.append((question, mode, evidence_level, hits, conflict_views))
         return self.answer_draft
 
 
@@ -152,6 +161,28 @@ def test_judge_uses_provider_output_and_computes_evidence_level() -> None:
     assert update["evidence_level"] is EvidenceLevel.LOW
 
 
+def test_answer_passes_validated_structured_conflict_views_to_provider() -> None:
+    first, second = hit("first", 4001), hit("second", 4002)
+    evidence = judgment(
+        ("first", SupportLabel.DIRECT),
+        ("second", SupportLabel.DIRECT),
+        conflict_views=(("first",), ("second",)),
+    )
+    nodes, _, provider = make_nodes((first, second), evidence)
+
+    nodes.answer(
+        {
+            "question": "Compare the results.",
+            "answer_mode": AnswerMode.ACADEMIC,
+            "retrieval_hits": (first, second),
+            "judgment": evidence,
+            "evidence_level": EvidenceLevel.HIGH,
+        }
+    )
+
+    assert provider.answer_calls[0][4] == tuple(evidence.conflict_views)
+
+
 def test_judge_requires_a_decision_for_every_retrieved_hit() -> None:
     first, second = hit("first"), hit("second")
     nodes, _, _ = make_nodes(
@@ -184,7 +215,7 @@ def test_answer_passes_each_mode_and_only_supported_hits(mode: AnswerMode) -> No
     )
 
     assert provider.answer_calls == [
-        ("What dataset?", mode, EvidenceLevel.MEDIUM, (direct, indirect))
+        ("What dataset?", mode, EvidenceLevel.MEDIUM, (direct, indirect), ())
     ]
     assert update == {"draft": provider.answer_draft}
 
@@ -442,6 +473,61 @@ def test_cite_rejects_table_compare_without_a_data_row() -> None:
         nodes.cite(state)
 
 
+def test_cite_accepts_markdown_table_with_escaped_pipe_in_cell() -> None:
+    nodes, _, _ = make_nodes()
+    state = answered_state(
+        draft(
+            sections=[
+                AnswerSection(
+                    heading="结果对比",
+                    content="| Paper | Result |\n| --- | --- |\n| A | 1 \\| 2 |",
+                    citation_chunk_ids=["paper-4001-v1-chunk-0"],
+                )
+            ]
+        )
+    )
+    state["answer_mode"] = AnswerMode.TABLE_COMPARE
+
+    assert nodes.cite(state)["result"].status == "ANSWERED"
+
+
+def test_cite_rejects_markdown_table_with_real_extra_column_after_escaped_pipe() -> None:
+    nodes, _, _ = make_nodes()
+    state = answered_state(
+        draft(
+            sections=[
+                AnswerSection(
+                    heading="结果对比",
+                    content="| Paper | Result |\n| --- | --- |\n| A | 1 \\| 2 | extra |",
+                    citation_chunk_ids=["paper-4001-v1-chunk-0"],
+                )
+            ]
+        )
+    )
+    state["answer_mode"] = AnswerMode.TABLE_COMPARE
+
+    with pytest.raises(InvalidAgentOutput, match="Markdown table"):
+        nodes.cite(state)
+
+
+def test_cite_accepts_markdown_table_with_even_backslashes_before_delimiter() -> None:
+    nodes, _, _ = make_nodes()
+    state = answered_state(
+        draft(
+            sections=[
+                AnswerSection(
+                    heading="结果对比",
+                    content="| Paper | Result | Notes |\n| --- | --- | --- |\n| A | 1 \\\\| 2 |",
+                    citation_chunk_ids=["paper-4001-v1-chunk-0"],
+                )
+            ]
+        )
+    )
+    state["answer_mode"] = AnswerMode.TABLE_COMPARE
+
+    assert nodes.cite(state)["result"].status == "ANSWERED"
+
+
 def test_cite_accepts_experiment_design_with_cited_required_sections() -> None:
     nodes, _, _ = make_nodes()
     state = answered_state(
@@ -638,11 +724,86 @@ def test_cite_rejects_non_minimal_evidence_only_structure(answer_draft: AnswerDr
         nodes.cite(state)
 
 
+def test_cite_accepts_evidence_only_conflict_with_one_section_per_paper() -> None:
+    first, second = hit("first", 4001), hit("second", 4002)
+    evidence = judgment(
+        ("first", SupportLabel.DIRECT),
+        ("second", SupportLabel.DIRECT),
+        conflict_views=(("first",), ("second",)),
+    )
+    answer_draft = draft(
+        conclusion=EVIDENCE_ONLY_CONCLUSION,
+        conclusion_ids=["first", "second"],
+        sections=[
+            AnswerSection(heading="Evidence", content="Paper A reports improvement.", citation_chunk_ids=["first"]),
+            AnswerSection(heading="证据", content="Paper B reports decline.", citation_chunk_ids=["second"]),
+        ],
+        suggested_reading=[],
+        unsupported_parts=[],
+    )
+    nodes, _, _ = make_nodes((first, second), evidence, answer_draft)
+    state = answered_state(answer_draft)
+    state.update(
+        question="两篇论文的结论是否一致？",
+        answer_mode=AnswerMode.EVIDENCE_ONLY,
+        retrieval_hits=(first, second),
+        judgment=evidence,
+        evidence_level=EvidenceLevel.HIGH,
+    )
+
+    assert nodes.cite(state)["result"].status == "ANSWERED"
+
+
+@pytest.mark.parametrize(
+    "sections",
+    [
+        [AnswerSection(heading="Evidence", content="Merged evidence.", citation_chunk_ids=["first", "second"])],
+        [
+            AnswerSection(heading="Evidence", content="Paper A.", citation_chunk_ids=["first"]),
+            AnswerSection(heading="Evidence synthesis", content="Paper B.", citation_chunk_ids=["second"]),
+        ],
+        [
+            AnswerSection(heading="Evidence", content="Merged evidence.", citation_chunk_ids=["first", "second"]),
+            AnswerSection(heading="证据", content="Paper B.", citation_chunk_ids=["second"]),
+        ],
+    ],
+)
+def test_cite_rejects_invalid_evidence_only_conflict_sections(
+    sections: list[AnswerSection],
+) -> None:
+    first, second = hit("first", 4001), hit("second", 4002)
+    evidence = judgment(
+        ("first", SupportLabel.DIRECT),
+        ("second", SupportLabel.DIRECT),
+        conflict_views=(("first",), ("second",)),
+    )
+    answer_draft = draft(
+        conclusion=EVIDENCE_ONLY_CONCLUSION,
+        conclusion_ids=["first", "second"],
+        sections=sections,
+        suggested_reading=[],
+        unsupported_parts=[],
+    )
+    nodes, _, _ = make_nodes((first, second), evidence, answer_draft)
+    state = answered_state(answer_draft)
+    state.update(
+        question="两篇论文的结论是否一致？",
+        answer_mode=AnswerMode.EVIDENCE_ONLY,
+        retrieval_hits=(first, second),
+        judgment=evidence,
+        evidence_level=EvidenceLevel.HIGH,
+    )
+
+    with pytest.raises(InvalidAgentOutput, match="evidence-only structure"):
+        nodes.cite(state)
+
+
 CONFLICT_QUESTIONS = [
     "两篇论文的观点是否冲突？",
     "这些研究的观点存在分歧吗？",
     "这些论文的结果有何差异？",
     "两项研究的结论有何不同？",
+    "这些论文的结论是否矛盾？",
     "两篇论文的结论是否一致？",
     "这些研究的结论一致性如何？",
     "Do these papers conflict?",
@@ -650,8 +811,13 @@ CONFLICT_QUESTIONS = [
     "How do the findings differ across studies?",
     "What is the difference between these papers?",
     "Do the studies disagree with each other?",
+    "Do the papers contradict each other?",
+    "Is there a contradiction between the studies?",
     "Are these papers consistent?",
+    "Are the results consistent?",
+    "Are these conclusions consistent?",
     "Are the findings consistent across papers?",
+    "Are the results consistent across studies?",
 ]
 
 
@@ -660,7 +826,11 @@ def test_cite_accepts_conflict_question_with_separate_cited_paper_views(
     question: str,
 ) -> None:
     first, second = hit("first", 4001), hit("second", 4002)
-    evidence = judgment(("first", SupportLabel.DIRECT), ("second", SupportLabel.DIRECT))
+    evidence = judgment(
+        ("first", SupportLabel.DIRECT),
+        ("second", SupportLabel.DIRECT),
+        conflict_views=(("first",), ("second",)),
+    )
     answer_draft = draft(
         conclusion_ids=["first", "second"],
         sections=[
@@ -685,7 +855,11 @@ def test_cite_enforces_separate_views_for_conflict_comparison_questions(
     question: str,
 ) -> None:
     first, second = hit("first", 4001), hit("second", 4002)
-    evidence = judgment(("first", SupportLabel.DIRECT), ("second", SupportLabel.DIRECT))
+    evidence = judgment(
+        ("first", SupportLabel.DIRECT),
+        ("second", SupportLabel.DIRECT),
+        conflict_views=(("first",), ("second",)),
+    )
     answer_draft = draft(
         conclusion_ids=["first", "second"],
         sections=[
@@ -714,8 +888,8 @@ def test_cite_enforces_separate_views_for_conflict_comparison_questions(
     [
         "What is a consistent estimator?",
         "How can training remain consistent?",
-        "Are the results consistent?",
-        "Are these conclusions consistent?",
+        "Which papers use a consistent estimator?",
+        "哪些论文使用一致估计量？",
     ],
 )
 def test_cite_does_not_treat_non_comparative_consistent_as_paper_conflict(
@@ -726,6 +900,131 @@ def test_cite_does_not_treat_non_comparative_consistent_as_paper_conflict(
     state["question"] = question
 
     assert nodes.cite(state)["result"].status == "ANSWERED"
+
+
+def test_cite_treats_conflict_wording_without_structured_views_as_ordinary() -> None:
+    first, second = hit("first", 4001), hit("second", 4002)
+    evidence = judgment(("first", SupportLabel.DIRECT), ("second", SupportLabel.DIRECT))
+    answer_draft = draft(
+        conclusion_ids=["first", "second"],
+        sections=[
+            AnswerSection(
+                heading="Combined result",
+                content="The papers study conflicting objectives.",
+                citation_chunk_ids=["first", "second"],
+            )
+        ],
+    )
+    nodes, _, _ = make_nodes((first, second), evidence, answer_draft)
+    state = answered_state(answer_draft)
+    state.update(
+        question="Which papers study conflicting objectives?",
+        retrieval_hits=(first, second),
+        judgment=evidence,
+        evidence_level=EvidenceLevel.HIGH,
+    )
+
+    assert nodes.cite(state)["result"].status == "ANSWERED"
+
+
+def test_cite_requires_structured_conflict_views_without_conflict_keywords() -> None:
+    first, second = hit("first", 4001), hit("second", 4002)
+    evidence = judgment(
+        ("first", SupportLabel.DIRECT),
+        ("second", SupportLabel.DIRECT),
+        conflict_views=(("first",), ("second",)),
+    )
+    answer_draft = draft(
+        conclusion_ids=["first", "second"],
+        sections=[
+            AnswerSection(
+                heading="Combined result",
+                content="The results are summarized together.",
+                citation_chunk_ids=["first", "second"],
+            )
+        ],
+    )
+    nodes, _, _ = make_nodes((first, second), evidence, answer_draft)
+    state = answered_state(answer_draft)
+    state.update(
+        question="Compare the results.",
+        retrieval_hits=(first, second),
+        judgment=evidence,
+        evidence_level=EvidenceLevel.HIGH,
+    )
+
+    with pytest.raises(InvalidAgentOutput, match="separate paper viewpoints"):
+        nodes.cite(state)
+
+
+def test_cite_accepts_conflict_sections_with_extra_supported_chunks_from_same_papers() -> None:
+    first = hit("first", 4001)
+    first_context = hit("first-context", 4001)
+    second = hit("second", 4002)
+    second_context = hit("second-context", 4002)
+    evidence = judgment(
+        ("first", SupportLabel.DIRECT),
+        ("first-context", SupportLabel.INDIRECT),
+        ("second", SupportLabel.DIRECT),
+        ("second-context", SupportLabel.INDIRECT),
+        conflict_views=(("first",), ("second",)),
+    )
+    answer_draft = draft(
+        conclusion_ids=["first", "second"],
+        sections=[
+            AnswerSection(
+                heading="Paper A view",
+                content="Paper A reports improvement with context.",
+                citation_chunk_ids=["first", "first-context"],
+            ),
+            AnswerSection(
+                heading="Paper B view",
+                content="Paper B reports decline with context.",
+                citation_chunk_ids=["second", "second-context"],
+            ),
+        ],
+    )
+    nodes, _, _ = make_nodes((first, first_context, second, second_context), evidence, answer_draft)
+    state = answered_state(answer_draft)
+    state.update(
+        question="Compare the results.",
+        retrieval_hits=(first, first_context, second, second_context),
+        judgment=evidence,
+        evidence_level=EvidenceLevel.HIGH,
+    )
+
+    assert nodes.cite(state)["result"].status == "ANSWERED"
+
+
+def test_cite_rejects_evidence_only_conflict_with_duplicate_paper_sections() -> None:
+    first, second = hit("first", 4001), hit("second", 4002)
+    evidence = judgment(
+        ("first", SupportLabel.DIRECT),
+        ("second", SupportLabel.DIRECT),
+        conflict_views=(("first",), ("second",)),
+    )
+    answer_draft = draft(
+        conclusion=EVIDENCE_ONLY_CONCLUSION,
+        conclusion_ids=["first", "second"],
+        sections=[
+            AnswerSection(heading="Evidence", content="Paper A.", citation_chunk_ids=["first"]),
+            AnswerSection(heading="Quote", content="Paper A again.", citation_chunk_ids=["first"]),
+        ],
+        suggested_reading=[],
+        unsupported_parts=[],
+    )
+    nodes, _, _ = make_nodes((first, second), evidence, answer_draft)
+    state = answered_state(answer_draft)
+    state.update(
+        question="Compare the results.",
+        answer_mode=AnswerMode.EVIDENCE_ONLY,
+        retrieval_hits=(first, second),
+        judgment=evidence,
+        evidence_level=EvidenceLevel.HIGH,
+    )
+
+    with pytest.raises(InvalidAgentOutput, match="evidence-only structure"):
+        nodes.cite(state)
 
 
 @pytest.mark.parametrize(
@@ -742,7 +1041,11 @@ def test_cite_rejects_conflict_question_without_two_distinct_paper_view_sections
     sections: list[AnswerSection],
 ) -> None:
     first, second = hit("first", 4001), hit("second", 4002)
-    evidence = judgment(("first", SupportLabel.DIRECT), ("second", SupportLabel.DIRECT))
+    evidence = judgment(
+        ("first", SupportLabel.DIRECT),
+        ("second", SupportLabel.DIRECT),
+        conflict_views=(("first",), ("second",)),
+    )
     answer_draft = draft(conclusion_ids=["first", "second"], sections=sections)
     nodes, _, _ = make_nodes((first, second), evidence, answer_draft)
     state = answered_state(answer_draft)

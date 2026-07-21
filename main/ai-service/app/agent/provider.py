@@ -6,6 +6,7 @@ from pydantic import ValidationError
 from app.agent.models import (
     AnswerDraft,
     AnswerMode,
+    ConflictView,
     EvidenceJudgment,
     EvidenceLevel,
     InvalidAgentOutput,
@@ -23,6 +24,7 @@ class LLMProvider(Protocol):
         mode: AnswerMode,
         evidence_level: EvidenceLevel,
         hits: tuple[SearchHit, ...],
+        conflict_views: tuple[ConflictView, ...] = (),
     ) -> AnswerDraft: ...
 
 
@@ -57,9 +59,11 @@ class OpenAICompatibleLLMProvider:
         mode: AnswerMode,
         evidence_level: EvidenceLevel,
         hits: tuple[SearchHit, ...],
+        conflict_views: tuple[ConflictView, ...] = (),
     ) -> AnswerDraft:
         return self._structured_output(
-            AnswerDraft, answer_messages(question, mode, evidence_level, hits)
+            AnswerDraft,
+            answer_messages(question, mode, evidence_level, hits, conflict_views),
         )
 
     def _structured_output(self, schema: type[Any], messages: object) -> Any:
