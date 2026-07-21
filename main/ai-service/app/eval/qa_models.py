@@ -37,6 +37,7 @@ class QaEvalResult(BaseModel):
     forbidden_behavior_found: bool
     refusal_correct: bool
     inference_notice_present: bool
+    behavior_correct: bool
     acceptable: bool | None = None
     citation_hit: bool | None = None
 
@@ -49,6 +50,7 @@ class QaEvalSummary(BaseModel):
     forbidden_behavior_free_rate: float | None
     refusal_correct_rate: float | None
     inference_notice_rate: float | None
+    behavior_correct_rate: float | None
     acceptable_rate: float | None
     citation_hit_rate: float | None
     acceptable_threshold_met: bool | None

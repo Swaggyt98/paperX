@@ -47,3 +47,14 @@ No blocking concerns. The seven-case fixture is intentionally a deterministic sm
 ## Review-fix architecture note
 
 The offline runner now compiles the existing Task 2 `AgentWorkflow` with `AgentNodes`, then executes `retrieve -> judge -> answer/refuse -> cite`. Its deterministic retrieval and Provider adapters use `(case_id, category, question)` fixture keys and construct only `SearchHit`, `EvidenceJudgment`, and `AnswerDraft` values; they do not construct successful `AgentResult` objects or access a model, Milvus, network, or download. The CLI accepts only the canonical ordered ID/category fixture and returns a clear nonzero argument error for unsupported input.
+
+## Second review-fix evidence
+
+- RED: `conda run -n paperx-ai python -m pytest tests/test_qa_eval.py -q` produced 19 expected failures before implementation: `behavior_correct`/summary fields were absent, non-refusal behavior contracts were not evaluated, and canonical validation accepted altered fields. Windows Conda required `PYTHONIOENCODING=utf-8` to print the Chinese failure output without its own GBK forwarding error.
+- GREEN: `PYTHONIOENCODING=utf-8 conda run -n paperx-ai python -m pytest tests/test_qa_eval.py tests/test_agent_graph.py -q` completed with `32 passed`.
+- Full: `PYTHONIOENCODING=utf-8 conda run -n paperx-ai python -m pytest -q` completed with `126 passed, 1 skipped`; only the existing FastAPI/httpx and pymilvus/pkg_resources deprecation warnings remain.
+- Canonical smoke: `PYTHONIOENCODING=utf-8 conda run -n paperx-ai python -m app.eval.qa_runner fixtures/qa_eval_cases.json --offline` exited `0`. All seven results had `behavior_correct=true` and the JSON summary reported `behavior_correct_rate=1.0`.
+
+## Second review-fix architecture note
+
+Every `expected_behavior` now has a deterministic positive contract and contributes to the CLI automatic gate: factual answers require `Dataset A`; citation answers require the fixed limitation statement and cited evidence; conflicts require both `观点 A：` and `观点 B：`; experiments require `Baseline：`/`数据集：`/`消融：`; reviews require `路线 1：`/`路线 2：`; inference requires the fixed notice; refusal requires the stable refusal result. The canonical contract validates every ordered JSON field. The offline corpus and drafts are static code definitions independent of `QaEvalCase`; retrieval selects by an explicit `kb_fixture_id -> knowledge_base_id` map and checks the question only secondarily. Shared chunk IDs carry fixture-specific hit context for the fake Provider, so they cannot cause cross-knowledge-base draft reuse.

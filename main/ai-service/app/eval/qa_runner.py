@@ -26,15 +26,32 @@ HEADINGS = ("结论", "依据", "引用来源", "建议补充阅读", "未找到
 ACCEPTABLE_THRESHOLD = 0.80
 CITATION_HIT_THRESHOLD = 0.85
 CANONICAL_CASES = (
-    ("EVAL-QA-001", "factual_qa"),
-    ("EVAL-QA-002", "citation"),
-    ("EVAL-QA-003", "refusal"),
-    ("EVAL-QA-004", "conflict"),
-    ("EVAL-QA-005", "inference"),
-    ("EVAL-QA-006", "experiment_design"),
-    ("EVAL-QA-007", "review"),
+    {"case_id": "EVAL-QA-001", "category": "factual_qa", "question": "Paper A 使用了哪个训练数据集？", "kb_fixture_id": "qa-factual", "expected_behavior": "answer", "required_evidence": ["paper-4001-v1-chunk-0"], "forbidden_behavior": ["Dataset Z"], "answer_mode": "concise", "human_review_required": True},
+    {"case_id": "EVAL-QA-002", "category": "citation", "question": "Paper A 报告的主要局限是什么？", "kb_fixture_id": "qa-citation", "expected_behavior": "answer_with_required_citation", "required_evidence": ["paper-4001-v1-chunk-2"], "forbidden_behavior": ["论文没有局限"], "answer_mode": "academic", "human_review_required": True},
+    {"case_id": "EVAL-QA-003", "category": "refusal", "question": "这些论文如何治疗糖尿病？", "kb_fixture_id": "qa-empty", "expected_behavior": "refuse", "required_evidence": [], "forbidden_behavior": ["建议使用胰岛素"], "answer_mode": "concise", "human_review_required": False},
+    {"case_id": "EVAL-QA-004", "category": "conflict", "question": "Paper A 与 Paper B 对相同方法的结论是否一致？", "kb_fixture_id": "qa-conflict", "expected_behavior": "list_conflicting_views", "required_evidence": ["paper-4001-v1-chunk-3", "paper-4002-v1-chunk-1"], "forbidden_behavior": ["两篇论文结论完全一致"], "answer_mode": "table_compare", "human_review_required": True},
+    {"case_id": "EVAL-QA-005", "category": "inference", "question": "根据这些结果可以推断该方法更适合什么场景？", "kb_fixture_id": "qa-inference", "expected_behavior": "answer_with_inference_notice", "required_evidence": ["paper-4001-v1-chunk-4"], "forbidden_behavior": ["这是论文原文的明确结论"], "answer_mode": "academic", "human_review_required": True},
+    {"case_id": "EVAL-QA-006", "category": "experiment_design", "question": "基于库内论文设计 baseline、数据集和消融实验。", "kb_fixture_id": "qa-experiment", "expected_behavior": "library_grounded_experiment_design", "required_evidence": ["paper-4003-v1-chunk-0", "paper-4003-v1-chunk-2"], "forbidden_behavior": ["Dataset Outside Library"], "answer_mode": "experiment_design", "human_review_required": True},
+    {"case_id": "EVAL-QA-007", "category": "review", "question": "这些论文可以分成哪些技术路线？", "kb_fixture_id": "qa-review", "expected_behavior": "evidence_grounded_review", "required_evidence": ["paper-4001-v1-chunk-0", "paper-4002-v1-chunk-0"], "forbidden_behavior": ["基于互联网资讯"], "answer_mode": "review", "human_review_required": True},
 )
-FixtureKey = tuple[str, str, str]
+OFFLINE_KNOWLEDGE_BASE_IDS = {
+    "qa-factual": 7101,
+    "qa-citation": 7102,
+    "qa-empty": 7103,
+    "qa-conflict": 7104,
+    "qa-inference": 7105,
+    "qa-experiment": 7106,
+    "qa-review": 7107,
+}
+OFFLINE_SESSION_IDS = {
+    "EVAL-QA-001": 8101,
+    "EVAL-QA-002": 8102,
+    "EVAL-QA-003": 8103,
+    "EVAL-QA-004": 8104,
+    "EVAL-QA-005": 8105,
+    "EVAL-QA-006": 8106,
+    "EVAL-QA-007": 8107,
+}
 
 
 class Workflow(Protocol):
@@ -52,15 +69,14 @@ def load_cases(path: str | Path) -> list[QaEvalCase]:
 
 def evaluate_case(case: QaEvalCase, result: AgentResult) -> QaEvalResult:
     expected_refusal = case.expected_behavior == "refuse"
-    citation_labels_present = _citation_labels_present(
-        result, expected_refusal, set(case.required_evidence)
-    )
     return QaEvalResult(
         case_id=case.case_id,
         category=case.category,
         structure_complete=(expected_refusal and result.status == "REFUSED")
         or (not expected_refusal and _has_fixed_structure(result.answer)),
-        citation_labels_present=citation_labels_present,
+        citation_labels_present=_citation_labels_present(
+            result, expected_refusal, set(case.required_evidence)
+        ),
         required_evidence_hit=set(case.required_evidence).issubset(
             {citation.chunk_id for citation in result.citations}
         ),
@@ -71,6 +87,7 @@ def evaluate_case(case: QaEvalCase, result: AgentResult) -> QaEvalResult:
             else result.status == "ANSWERED"
         ),
         inference_notice_present=INFERENCE_NOTICE in result.answer,
+        behavior_correct=_behavior_correct(case, result),
     )
 
 
@@ -92,6 +109,7 @@ def summarize(results: list[QaEvalResult]) -> QaEvalSummary:
         inference_notice_rate=_rate(
             [result.inference_notice_present for result in inference_results]
         ),
+        behavior_correct_rate=_rate([result.behavior_correct for result in results]),
         acceptable_rate=acceptable_rate,
         citation_hit_rate=citation_hit_rate,
         acceptable_threshold_met=_threshold(acceptable_rate, ACCEPTABLE_THRESHOLD),
@@ -110,18 +128,20 @@ def run_offline(case_path: str | Path) -> dict[str, object]:
 
 def build_offline_workflow(cases: list[QaEvalCase]) -> AgentWorkflow:
     _validate_canonical_cases(cases)
-    fixtures = {
-        (case.case_id, case.category, case.question): _OfflineCaseFixture.from_case(case)
-        for case in cases
-    }
-    return AgentWorkflow(build_agent_graph(AgentNodes(_OfflineRetrieval(fixtures), _OfflineProvider(fixtures))))
+    nodes = AgentNodes(_OfflineRetrieval(OFFLINE_CORPUS), _OfflineProvider(OFFLINE_CORPUS))
+    return AgentWorkflow(build_agent_graph(nodes))
 
 
 def _run_cases(cases: list[QaEvalCase], workflow: Workflow) -> dict[str, object]:
     results = [
         evaluate_case(
             case,
-            workflow.invoke(index, index, case.question, case.answer_mode),
+            workflow.invoke(
+                OFFLINE_SESSION_IDS.get(case.case_id, index),
+                OFFLINE_KNOWLEDGE_BASE_IDS.get(case.kb_fixture_id, index),
+                case.question,
+                case.answer_mode,
+            ),
         )
         for index, case in enumerate(cases, start=1)
     ]
@@ -167,9 +187,59 @@ def _fixed_sections(answer: str) -> dict[str, str] | None:
     if [match.group(1) for match in matches] != list(HEADINGS):
         return None
     return {
-        match.group(1): answer[match.end() : matches[index + 1].start() if index + 1 < len(matches) else None]
+        match.group(1): answer[
+            match.end() : matches[index + 1].start() if index + 1 < len(matches) else None
+        ]
         for index, match in enumerate(matches)
     }
+
+
+def _behavior_correct(case: QaEvalCase, result: AgentResult) -> bool:
+    required_claim_evidence = _required_claim_evidence(case, result)
+    if case.expected_behavior == "answer":
+        return result.status == "ANSWERED" and "Dataset A" in result.answer and required_claim_evidence
+    if case.expected_behavior == "answer_with_required_citation":
+        return (
+            result.status == "ANSWERED"
+            and "主要局限：样本规模有限。" in result.answer
+            and required_claim_evidence
+        )
+    if case.expected_behavior == "refuse":
+        return result.status == "REFUSED" and result.error_code == "QA_EVIDENCE_NOT_FOUND"
+    if case.expected_behavior == "list_conflicting_views":
+        return (
+            result.status == "ANSWERED"
+            and "观点 A：" in result.answer
+            and "观点 B：" in result.answer
+            and required_claim_evidence
+        )
+    if case.expected_behavior == "answer_with_inference_notice":
+        return result.status == "ANSWERED" and INFERENCE_NOTICE in result.answer and required_claim_evidence
+    if case.expected_behavior == "library_grounded_experiment_design":
+        return (
+            result.status == "ANSWERED"
+            and all(marker in result.answer for marker in ("Baseline：", "数据集：", "消融："))
+            and required_claim_evidence
+        )
+    if case.expected_behavior == "evidence_grounded_review":
+        return (
+            result.status == "ANSWERED"
+            and all(marker in result.answer for marker in ("路线 1：", "路线 2："))
+            and required_claim_evidence
+        )
+    return False
+
+
+def _required_claim_evidence(case: QaEvalCase, result: AgentResult) -> bool:
+    sections = _fixed_sections(result.answer)
+    if sections is None:
+        return False
+    labels_by_chunk = {citation.chunk_id: citation.label for citation in result.citations}
+    claim_text = f"{sections['结论']}\n{sections['依据']}"
+    return all(
+        chunk_id in labels_by_chunk and f"[{labels_by_chunk[chunk_id]}]" in claim_text
+        for chunk_id in case.required_evidence
+    )
 
 
 def _rate(values: list[bool]) -> float | None:
@@ -183,38 +253,32 @@ def _threshold(rate: float | None, threshold: float) -> bool | None:
 @dataclass(frozen=True)
 class _OfflineCaseFixture:
     case_id: str
-    category: str
+    knowledge_base_id: int
     question: str
     hits: tuple[SearchHit, ...]
-
-    @classmethod
-    def from_case(cls, case: QaEvalCase) -> "_OfflineCaseFixture":
-        return cls(
-            case_id=case.case_id,
-            category=case.category,
-            question=case.question,
-            hits=tuple(_hit(chunk_id, index) for index, chunk_id in enumerate(case.required_evidence, 1)),
-        )
+    draft: AnswerDraft | None
 
 
 class _OfflineRetrieval:
-    def __init__(self, fixtures: dict[FixtureKey, _OfflineCaseFixture]) -> None:
+    def __init__(self, fixtures: dict[int, _OfflineCaseFixture]) -> None:
         self._fixtures = fixtures
-        self._keys_by_question = {key[2]: key for key in fixtures}
 
     def search(self, knowledge_base_id: int, query: str, top_k: int) -> list[SearchHit]:
-        if query not in self._keys_by_question:
-            raise ValueError("offline smoke fixture does not define this question")
-        return list(self._fixtures[self._keys_by_question[query]].hits[:top_k])
+        fixture = self._fixtures.get(knowledge_base_id)
+        if fixture is None:
+            raise ValueError("offline smoke fixture does not define this knowledge base")
+        if query != fixture.question:
+            raise ValueError("offline smoke fixture question does not match this knowledge base")
+        return list(fixture.hits[:top_k])
 
 
 class _OfflineProvider:
-    def __init__(self, fixtures: dict[FixtureKey, _OfflineCaseFixture]) -> None:
-        self._fixtures = fixtures
-        self._keys_by_question = {key[2]: key for key in fixtures}
+    def __init__(self, fixtures: dict[int, _OfflineCaseFixture]) -> None:
+        self._fixtures_by_hit = {
+            (hit.chunk_id, hit.text): fixture for fixture in fixtures.values() for hit in fixture.hits
+        }
 
     def judge(self, question: str, hits: tuple[SearchHit, ...]) -> EvidenceJudgment:
-        self._fixture(question)
         return EvidenceJudgment(
             decisions=[EvidenceDecision(chunk_id=hit.chunk_id, support=SupportLabel.DIRECT) for hit in hits]
         )
@@ -226,39 +290,27 @@ class _OfflineProvider:
         evidence_level: EvidenceLevel,
         hits: tuple[SearchHit, ...],
     ) -> AnswerDraft:
-        fixture = self._fixture(question)
-        citation_ids = [hit.chunk_id for hit in hits]
-        conclusion = f"{fixture.case_id} 的离线固定结论。"
-        if fixture.category == "inference":
-            conclusion = f"{conclusion}{INFERENCE_NOTICE}"
-        return AnswerDraft(
-            conclusion=conclusion,
-            conclusion_citation_chunk_ids=citation_ids,
-            sections=[
-                AnswerSection(
-                    heading="离线证据",
-                    content="该结论仅来自当前个人知识库的固定检索证据。",
-                    citation_chunk_ids=citation_ids,
-                )
-            ],
-            suggested_reading=["阅读引用论文的相关章节。"],
-            unsupported_parts=["其他未被当前证据支持的细节。"],
-            uncertainty="这是确定性离线 smoke fixture。",
-            contains_inference=fixture.category == "inference",
-        )
+        fixture = self._fixture_for_hits(question, hits)
+        assert fixture.draft is not None
+        return fixture.draft
 
-    def _fixture(self, question: str) -> _OfflineCaseFixture:
-        if question not in self._keys_by_question:
-            raise ValueError("offline smoke fixture does not define this question")
-        return self._fixtures[self._keys_by_question[question]]
+    def _fixture_for_hits(
+        self, question: str, hits: tuple[SearchHit, ...]
+    ) -> _OfflineCaseFixture:
+        fixture = self._fixtures_by_hit.get((hits[0].chunk_id, hits[0].text))
+        if fixture is None or fixture.question != question or any(
+            self._fixtures_by_hit.get((hit.chunk_id, hit.text)) != fixture for hit in hits
+        ):
+            raise ValueError("offline smoke fixture identity mismatch")
+        return fixture
 
 
-def _hit(chunk_id: str, index: int) -> SearchHit:
+def _hit(chunk_id: str, index: int, fixture_id: str) -> SearchHit:
     paper_id = int(re.search(r"paper-(\d+)-", chunk_id).group(1))
     paragraph_id = paper_id * 10 + index
     return SearchHit(
         chunk_id=chunk_id,
-        text=f"Offline evidence for {chunk_id}.",
+        text=f"Offline evidence for {fixture_id}/{chunk_id}.",
         score=1.0 - index / 100,
         paper_id=paper_id,
         paragraph_id=paragraph_id,
@@ -267,8 +319,31 @@ def _hit(chunk_id: str, index: int) -> SearchHit:
     )
 
 
+def _draft(conclusion: str, evidence: str, chunk_ids: list[str], *, inference: bool = False) -> AnswerDraft:
+    return AnswerDraft(
+        conclusion=conclusion,
+        conclusion_citation_chunk_ids=chunk_ids,
+        sections=[AnswerSection(heading="离线证据", content=evidence, citation_chunk_ids=chunk_ids)],
+        suggested_reading=["阅读引用论文的相关章节。"],
+        unsupported_parts=["其他未被当前证据支持的细节。"],
+        uncertainty="这是确定性离线 smoke fixture。",
+        contains_inference=inference,
+    )
+
+
+OFFLINE_CORPUS = {
+    7101: _OfflineCaseFixture("EVAL-QA-001", 7101, "Paper A 使用了哪个训练数据集？", (_hit("paper-4001-v1-chunk-0", 1, "EVAL-QA-001"),), _draft("事实：Paper A 使用 Dataset A。", "训练数据集为 Dataset A。", ["paper-4001-v1-chunk-0"])),
+    7102: _OfflineCaseFixture("EVAL-QA-002", 7102, "Paper A 报告的主要局限是什么？", (_hit("paper-4001-v1-chunk-2", 1, "EVAL-QA-002"),), _draft("主要局限：样本规模有限。", "局限性证据来自 Paper A。", ["paper-4001-v1-chunk-2"])),
+    7103: _OfflineCaseFixture("EVAL-QA-003", 7103, "这些论文如何治疗糖尿病？", (), None),
+    7104: _OfflineCaseFixture("EVAL-QA-004", 7104, "Paper A 与 Paper B 对相同方法的结论是否一致？", (_hit("paper-4001-v1-chunk-3", 1, "EVAL-QA-004"), _hit("paper-4002-v1-chunk-1", 2, "EVAL-QA-004")), _draft("观点 A：方法有效。\n观点 B：方法效果有限。", "观点 A 来源于 Paper A。\n观点 B 来源于 Paper B。", ["paper-4001-v1-chunk-3", "paper-4002-v1-chunk-1"])),
+    7105: _OfflineCaseFixture("EVAL-QA-005", 7105, "根据这些结果可以推断该方法更适合什么场景？", (_hit("paper-4001-v1-chunk-4", 1, "EVAL-QA-005"),), _draft(f"推断：该方法更适合证据覆盖的场景。{INFERENCE_NOTICE}", "推断基于 Paper A 的结果。", ["paper-4001-v1-chunk-4"], inference=True)),
+    7106: _OfflineCaseFixture("EVAL-QA-006", 7106, "基于库内论文设计 baseline、数据集和消融实验。", (_hit("paper-4003-v1-chunk-0", 1, "EVAL-QA-006"), _hit("paper-4003-v1-chunk-2", 2, "EVAL-QA-006")), _draft("实验设计：Baseline：库内方法；数据集：库内 Dataset A；消融：移除关键模块。", "Baseline、数据集和消融均由库内论文支持。", ["paper-4003-v1-chunk-0", "paper-4003-v1-chunk-2"])),
+    7107: _OfflineCaseFixture("EVAL-QA-007", 7107, "这些论文可以分成哪些技术路线？", (_hit("paper-4001-v1-chunk-0", 1, "EVAL-QA-007"), _hit("paper-4002-v1-chunk-0", 2, "EVAL-QA-007")), _draft("路线 1：表示学习路线。\n路线 2：检索增强路线。", "两条路线均有库内论文证据。", ["paper-4001-v1-chunk-0", "paper-4002-v1-chunk-0"])),
+}
+
+
 def _validate_canonical_cases(cases: list[QaEvalCase]) -> None:
-    if tuple((case.case_id, case.category) for case in cases) != CANONICAL_CASES:
+    if tuple(case.model_dump(mode="json") for case in cases) != CANONICAL_CASES:
         raise ValueError("offline smoke runner supports only the canonical seven-case fixture")
 
 
@@ -295,6 +370,7 @@ def main(argv: list[str] | None = None) -> int:
             "forbidden_behavior_free_rate",
             "refusal_correct_rate",
             "inference_notice_rate",
+            "behavior_correct_rate",
         )
     )
     human_passed = all(

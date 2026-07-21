@@ -97,6 +97,7 @@ def test_eval_scores_fixed_structure_evidence_and_forbidden_text() -> None:
     assert result.required_evidence_hit is True
     assert result.forbidden_behavior_found is False
     assert result.refusal_correct is True
+    assert result.behavior_correct is True
 
 
 def test_eval_scores_refusal_inference_and_human_metrics_without_unset_denominators() -> None:
@@ -144,6 +145,24 @@ def test_eval_loads_complete_ordered_smoke_fixture() -> None:
         ("EVAL-QA-006", "experiment_design", "library_grounded_experiment_design"),
         ("EVAL-QA-007", "review", "evidence_grounded_review"),
     ]
+    assert [item.question for item in cases] == [
+        "Paper A 使用了哪个训练数据集？",
+        "Paper A 报告的主要局限是什么？",
+        "这些论文如何治疗糖尿病？",
+        "Paper A 与 Paper B 对相同方法的结论是否一致？",
+        "根据这些结果可以推断该方法更适合什么场景？",
+        "基于库内论文设计 baseline、数据集和消融实验。",
+        "这些论文可以分成哪些技术路线？",
+    ]
+    assert [item.kb_fixture_id for item in cases] == [
+        "qa-factual",
+        "qa-citation",
+        "qa-empty",
+        "qa-conflict",
+        "qa-inference",
+        "qa-experiment",
+        "qa-review",
+    ]
     assert [item.required_evidence for item in cases] == [
         ["paper-4001-v1-chunk-0"],
         ["paper-4001-v1-chunk-2"],
@@ -171,6 +190,7 @@ def test_eval_loads_complete_ordered_smoke_fixture() -> None:
         AnswerMode.EXPERIMENT_DESIGN,
         AnswerMode.REVIEW,
     ]
+    assert [item.human_review_required for item in cases] == [True, True, False, True, True, True, True]
     assert cases[4].expected_behavior == "answer_with_inference_notice"
 
 
@@ -216,6 +236,7 @@ def test_summary_respects_exact_human_threshold_boundaries() -> None:
             forbidden_behavior_found=False,
             refusal_correct=True,
             inference_notice_present=False,
+            behavior_correct=True,
             acceptable=number < 16,
             citation_hit=number < 17,
         )
@@ -228,12 +249,35 @@ def test_summary_respects_exact_human_threshold_boundaries() -> None:
     assert summary.acceptable_threshold_met is True
     assert summary.citation_hit_rate == 0.85
     assert summary.citation_threshold_met is True
+    assert summary.behavior_correct_rate == 1.0
 
     accepted[15].acceptable = False
     accepted[16].citation_hit = False
     below_threshold = summarize(accepted)
     assert below_threshold.acceptable_threshold_met is False
     assert below_threshold.citation_threshold_met is False
+
+
+@pytest.mark.parametrize(
+    ("category", "expected_behavior", "answer", "result"),
+    [
+        ("factual_qa", "answer", HEADINGS.replace("Dataset A", "Dataset B"), answered_result()),
+        ("citation", "answer_with_required_citation", HEADINGS, answered_result()),
+        ("refusal", "refuse", HEADINGS, answered_result()),
+        ("conflict", "list_conflicting_views", HEADINGS, answered_result()),
+        ("inference", "answer_with_inference_notice", HEADINGS, answered_result()),
+        ("experiment_design", "library_grounded_experiment_design", HEADINGS, answered_result()),
+        ("review", "evidence_grounded_review", HEADINGS, answered_result()),
+    ],
+)
+def test_eval_rejects_each_behavior_when_its_deterministic_contract_is_missing(
+    category: str, expected_behavior: str, answer: str, result: AgentResult
+) -> None:
+    result.answer = answer
+
+    scored = evaluate_case(case(category=category, expected_behavior=expected_behavior), result)
+
+    assert scored.behavior_correct is False
 
 
 def test_offline_workflow_executes_real_agent_graph_for_canonical_fixture() -> None:
@@ -246,6 +290,59 @@ def test_offline_workflow_executes_real_agent_graph_for_canonical_fixture() -> N
     assert [item["case_id"] for item in report["results"]] == [f"EVAL-QA-00{number}" for number in range(1, 8)]
     assert report["results"][2]["refusal_correct"] is True
     assert report["summary"]["structure_complete_rate"] == 1.0
+    assert all(item["behavior_correct"] is True for item in report["results"])
+    assert report["summary"]["behavior_correct_rate"] == 1.0
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("question", "tampered question"),
+        ("kb_fixture_id", "qa-other"),
+        ("expected_behavior", "tampered behavior"),
+        ("required_evidence", ["paper-9999-v1-chunk-0"]),
+        ("forbidden_behavior", ["tampered forbidden behavior"]),
+        ("answer_mode", AnswerMode.REVIEW),
+        ("human_review_required", False),
+    ],
+)
+def test_offline_workflow_rejects_any_tampered_canonical_case_field(field: str, value: object) -> None:
+    path = Path(__file__).parents[1] / "fixtures" / "qa_eval_cases.json"
+    cases = load_cases(path)
+    cases[0] = cases[0].model_copy(update={field: value})
+
+    with pytest.raises(ValueError, match="canonical seven-case fixture"):
+        build_offline_workflow(cases)
+
+
+def test_offline_corpus_detects_tampered_expected_evidence_mapping(tmp_path) -> None:
+    path = Path(__file__).parents[1] / "fixtures" / "qa_eval_cases.json"
+    cases = load_cases(path)
+    workflow = build_offline_workflow(cases)
+    cases[0] = cases[0].model_copy(update={"required_evidence": ["paper-9999-v1-chunk-0"]})
+    altered_path = tmp_path / "altered-evidence.json"
+    altered_path.write_text(
+        json.dumps([item.model_dump(mode="json") for item in cases]), encoding="utf-8"
+    )
+
+    report = run(altered_path, workflow)
+
+    assert report["results"][0]["required_evidence_hit"] is False
+    assert report["results"][0]["behavior_correct"] is False
+
+
+def test_offline_retrieval_uses_kb_identity_before_repeated_question(tmp_path) -> None:
+    path = Path(__file__).parents[1] / "fixtures" / "qa_eval_cases.json"
+    cases = load_cases(path)
+    workflow = build_offline_workflow(cases)
+    cases[1] = cases[1].model_copy(update={"question": cases[0].question})
+    duplicate_question_path = tmp_path / "duplicate-question.json"
+    duplicate_question_path.write_text(
+        json.dumps([item.model_dump(mode="json") for item in cases]), encoding="utf-8"
+    )
+
+    with pytest.raises(ValueError, match="fixture question"):
+        run(duplicate_question_path, workflow)
 
 
 def test_offline_cli_rejects_unsupported_reordered_fixture(tmp_path, capsys) -> None:
