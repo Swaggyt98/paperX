@@ -5,7 +5,7 @@
 
 ## 状态
 
-`DONE_WITH_CONCERNS`：配置文档、AI、Backend、Frontend Vitest 和生产构建已完成；Frontend `FE-E2E-005` 五次稳定性复验仅通过 2 次，自动化 E2E 验收尚不稳定。真实个人知识库 QA 链路因本机未配置 `LLM_API_KEY` / `LLM_MODEL` 且应用服务未启动而未执行；仓库中未找到经评审的 50 问专家集，质量门禁未执行。因此 QA/Agent MVP 不能标记为“已完成”。
+`DONE_WITH_CONCERNS`：配置文档与 AI、Backend、Frontend Vitest、Playwright 和生产构建自动化回归已稳定通过；`FE-E2E-005` 的时序缺陷已在 `c2b9ccd` 修复并完成最终复审。真实个人知识库 QA 链路因本机未配置 `LLM_API_KEY` / `LLM_MODEL` 且应用服务未启动而未执行；仓库中未找到经评审的 50 问专家集，质量门禁未执行。因此 QA/Agent MVP 仍不能标记为“已完成”。
 
 ## 配置与文档
 
@@ -110,6 +110,20 @@ npx playwright test src/tests/e2e/qa.spec.ts --grep "FE-E2E-005" --workers=1 --r
 
 结果：exit 1，`2 passed, 3 failed (10.9s)`。三次失败均是第 93 行在 route handler 赋值前读取 `requestBody`，期望 `{ question: "比较这些方法", answerMode: "table_compare" }`，实际为 `undefined`。这证明该 E2E 测试存在可复现的时序不稳定，不能因为某次全量 17/17 而标记 E2E 稳定验收完成。本任务按范围约束未修改业务或测试代码。预启动的测试服务器在验证后已停止。
 
+## 后续自动回归缺陷修复
+
+`c2b9ccd` 根据 `.superpowers/sdd/fe-e2e-005-debug-report.md` 修复了 `FE-E2E-005` 本身的测试同步竞态，未修改生产代码。根因是测试原先仅等待 React `sending` 状态导致的按钮禁用，但该状态不能证明 Playwright messages route handler 已将请求体写入共享变量。修复改为等待由 route handler resolve 的 Promise，并在 `finally` 中释放被挂起的响应，避免断言失败后遗留 pending route。
+
+修复后在预启动的 3100 端口 dev server 上完成最终验证：
+
+- `FE-E2E-005 --repeat-each=10 --workers=1`：`10/10` 通过。
+- QA E2E 文件：`4/4` 通过。
+- Playwright 全量：`17/17` 通过。
+- Frontend Vitest：`32/32` 通过。
+- Next.js 生产构建：停止占用 `.next/trace` 的 dev server 后通过。
+
+该修复已完成基于调试报告、变更 diff 和验证记录的只读最终复审，结论为 `Approved`。本报告保留上方修复前的失败证据，用于说明缺陷的可复现性和修复必要性；当前自动化验收状态以本节的修复后证据为准。
+
 ## 真实个人知识库 QA 验收
 
 未执行 8 步验收，不伪造结果。已做的只读环境盘点如下：
@@ -127,6 +141,6 @@ npx playwright test src/tests/e2e/qa.spec.ts --grep "FE-E2E-005" --workers=1 --r
 
 ## 自查
 
-- 仅修改 `main/.env.example`、`SETUP.md`、`AGENTS.md` 和本报告；未修改业务代码、测试代码或依赖版本。
+- Task 8 配置与文档提交仅修改 `main/.env.example`、`SETUP.md`、`AGENTS.md` 和本报告；后续 `c2b9ccd` 仅修改 `FE-E2E-005` 测试同步方式和增加调试报告，没有修改生产代码或依赖版本。
 - `git diff --check` 通过。
-- 最终进度必须保持“实现完成，Frontend E2E 稳定性/真实链路/质量验收待完成”，不标记为“已完成”。
+- 最终进度保持“实现完成，自动化回归通过，真实链路/质量验收待完成”，不标记为“已完成”。
