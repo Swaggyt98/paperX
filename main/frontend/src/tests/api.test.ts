@@ -87,6 +87,48 @@ describe("apiClient.getPaperDetail", () => {
   });
 });
 
+describe("apiClient QA contracts", () => {
+  it("creates and lists sessions with the exact backend paths", async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ sessionId: 6101 }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ list: [], total: 0 }), { status: 200 }));
+    vi.stubGlobal("fetch", fetch);
+
+    await expect(apiClient.createQaSession(3001, "Transformer 方法比较")).resolves.toEqual({ sessionId: 6101 });
+    await expect(apiClient.listQaSessions(3001)).resolves.toEqual({ list: [], total: 0 });
+
+    expect(fetch.mock.calls[0][0]).toBe("/api/v1/knowledge-bases/3001/qa/sessions");
+    expect(fetch.mock.calls[0][1]).toEqual(expect.objectContaining({ method: "POST" }));
+    expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({ title: "Transformer 方法比较" });
+    expect(fetch.mock.calls[1][0]).toBe("/api/v1/knowledge-bases/3001/qa/sessions");
+  });
+
+  it("loads a session, forwards answerMode casing, and gets citation detail", async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ session: { sessionId: 6101 }, messages: [] }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ messageId: 6202, status: "ANSWERED" }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ citationId: 6301, bbox: [1, 2, 3, 4] }), { status: 200 }));
+    vi.stubGlobal("fetch", fetch);
+
+    await apiClient.getQaSession(6101);
+    await apiClient.sendQaMessage(6101, {
+      question: "这些论文使用了哪些数据集？",
+      answerMode: "table_compare",
+    });
+    await apiClient.getCitation(6301);
+
+    expect(fetch.mock.calls[0][0]).toBe("/api/v1/qa/sessions/6101");
+    expect(fetch.mock.calls[1][0]).toBe("/api/v1/qa/sessions/6101/messages");
+    expect(JSON.parse(String(fetch.mock.calls[1][1]?.body))).toEqual({
+      question: "这些论文使用了哪些数据集？",
+      answerMode: "table_compare",
+    });
+    expect(fetch.mock.calls[2][0]).toBe("/api/v1/citations/6301");
+  });
+});
+
 describe("apiClient authentication", () => {
   it("refreshes an expired access token before sending the original request", async () => {
     const storage = createMemoryStorage();

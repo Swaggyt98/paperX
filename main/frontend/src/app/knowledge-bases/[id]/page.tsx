@@ -110,7 +110,7 @@ export default function KnowledgeBaseWorkbenchPage() {
           <PaperUploadPanel onUpload={handleUpload} />
           {loading ? <p>正在加载论文</p> : <PaperList papers={papers} />}
         </section>
-        <AskEntryPanel />
+        <AskEntryPanel kbId={kbId} />
       </div>
     </AppShell>
   );

@@ -38,6 +38,7 @@ test("FE-E2E-003 知识库详情展示论文列表、上传、统计和问答入
   await expect(page.getByText("已解析")).toBeVisible();
   await expect(page.getByText("解析中", { exact: true })).toBeVisible();
   await expect(page.getByText("询问这个知识库")).toBeVisible();
+  await expect(page.getByRole("link", { name: "进入问答工作区" })).toHaveAttribute("href", "/knowledge-bases/3001/qa");
 });
 
 test("PAPER-E2E-001 uploads, polls to a terminal status, and does not overlap requests", async ({ page }) => {

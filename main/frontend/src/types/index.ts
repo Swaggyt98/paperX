@@ -88,3 +88,85 @@ export type PaperUploadResponse = {
   status: PaperStatus;
 };
 
+export type AnswerMode =
+  | "concise"
+  | "detailed"
+  | "academic"
+  | "table_compare"
+  | "review"
+  | "experiment_design"
+  | "evidence_only";
+
+export type EvidenceLevel = "HIGH" | "MEDIUM" | "LOW";
+export type QaAnswerStatus = "ANSWERED" | "REFUSED";
+export type QaMessageStatus = "SUCCEEDED" | QaAnswerStatus | "FAILED";
+export type QaMessageRole = "USER" | "ASSISTANT";
+
+export type QaCitation = {
+  citationId: Id;
+  label: string;
+  paperId: Id;
+  paperTitle: string;
+  paragraphId: Id;
+  pageNo: number;
+  quoteText: string;
+  supportClaim: string;
+};
+
+export type QaRetrievedPaper = {
+  paperId: Id;
+  paperTitle: string;
+  score: number;
+};
+
+export type QaSession = {
+  sessionId: Id;
+  knowledgeBaseId: Id;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type QaMessage = {
+  messageId: Id;
+  role: QaMessageRole;
+  content: string;
+  answerMode: AnswerMode | null;
+  evidenceLevel: EvidenceLevel | null;
+  status: QaMessageStatus;
+  errorCode?: string | null;
+  uncertainty: string | null;
+  missingEvidence: string[];
+  suggestedPaperDirections: string[];
+  createdAt: string;
+  citations: QaCitation[];
+};
+
+export type CreateQaSessionResponse = { sessionId: Id };
+export type QaSessionListResponse = { list: QaSession[]; total: number };
+export type QaSessionDetailResponse = { session: QaSession; messages: QaMessage[] };
+export type SendQaMessageRequest = { question: string; answerMode: AnswerMode };
+
+export type QaAnswerResponse = {
+  messageId: Id;
+  status: QaAnswerStatus;
+  answer: string;
+  citations: QaCitation[];
+  evidenceLevel: EvidenceLevel | null;
+  retrievedPapers: QaRetrievedPaper[];
+  uncertainty: string | null;
+  errorCode?: string | null;
+  missingEvidence: string[];
+  suggestedPaperDirections: string[];
+};
+
+export type CitationDetail = {
+  citationId: Id;
+  quoteText: string;
+  paperId: Id;
+  paperTitle: string;
+  paragraphId: Id;
+  pageNo: number;
+  bbox: number[];
+};
+

@@ -1,11 +1,14 @@
-export function AskEntryPanel() {
+import Link from "next/link";
+import type { Id } from "@/types";
+
+export function AskEntryPanel({ kbId }: { kbId: Id }) {
   return (
     <section className="panel">
       <h2>询问这个知识库</h2>
-      <p>问答 API 接入后，可以在这里基于当前知识库提问并查看引用证据。</p>
-      <button className="button button-secondary" type="button" disabled>
-        问答未接入
-      </button>
+      <p>基于当前论文证据提问，查看证据强度并追溯到原始段落。</p>
+      <Link className="button button-secondary" href={`/knowledge-bases/${kbId}/qa`}>
+        进入问答工作区
+      </Link>
     </section>
   );
 }

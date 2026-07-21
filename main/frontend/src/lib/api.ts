@@ -2,6 +2,8 @@ import { AUTH_UNAUTHORIZED_EVENT, clearAccessToken, getAccessToken, getRefreshTo
 import { validatePdfFile } from "@/lib/upload-validation";
 import type {
   CreateKnowledgeBaseRequest,
+  CreateQaSessionResponse,
+  CitationDetail,
   KnowledgeBaseCreateResponse,
   KnowledgeBaseListResponse,
   LoginRequest,
@@ -9,6 +11,10 @@ import type {
   PaperDetailResponse,
   PaperListResponse,
   PaperUploadResponse,
+  QaAnswerResponse,
+  QaSessionDetailResponse,
+  QaSessionListResponse,
+  SendQaMessageRequest,
   Id,
 } from "@/types";
 
@@ -145,6 +151,32 @@ export const apiClient = {
 
   getPaperDetail(paperId: Id): Promise<PaperDetailResponse> {
     return requestJson<PaperDetailResponse>(`/papers/${paperId}`);
+  },
+
+  createQaSession(kbId: Id, title: string): Promise<CreateQaSessionResponse> {
+    return requestJson<CreateQaSessionResponse>(`/knowledge-bases/${kbId}/qa/sessions`, {
+      method: "POST",
+      body: JSON.stringify({ title }),
+    });
+  },
+
+  listQaSessions(kbId: Id): Promise<QaSessionListResponse> {
+    return requestJson<QaSessionListResponse>(`/knowledge-bases/${kbId}/qa/sessions`);
+  },
+
+  getQaSession(sessionId: Id): Promise<QaSessionDetailResponse> {
+    return requestJson<QaSessionDetailResponse>(`/qa/sessions/${sessionId}`);
+  },
+
+  sendQaMessage(sessionId: Id, request: SendQaMessageRequest): Promise<QaAnswerResponse> {
+    return requestJson<QaAnswerResponse>(`/qa/sessions/${sessionId}/messages`, {
+      method: "POST",
+      body: JSON.stringify(request),
+    });
+  },
+
+  getCitation(citationId: Id): Promise<CitationDetail> {
+    return requestJson<CitationDetail>(`/citations/${citationId}`);
   },
 
   async uploadPaper(kbId: Id, file: File, copyrightConfirmed: boolean): Promise<PaperUploadResponse> {

@@ -15,6 +15,11 @@ export default function PaperDetailPage() {
   const [detail, setDetail] = useState<PaperDetailResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorCode, setErrorCode] = useState<string | null>(null);
+  const [targetParagraphId, setTargetParagraphId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setTargetParagraphId(new URLSearchParams(window.location.search).get("paragraphId"));
+  }, []);
 
   useEffect(() => {
     if (!hasAccessToken()) {
@@ -47,6 +52,13 @@ export default function PaperDetailPage() {
     };
   }, [paperId, router]);
 
+  useEffect(() => {
+    if (!detail || !targetParagraphId) return;
+    const target = document.getElementById(`paragraph-${targetParagraphId}`);
+    target?.scrollIntoView({ block: "center" });
+    target?.focus({ preventScroll: true });
+  }, [detail, targetParagraphId]);
+
   return (
     <AppShell title="论文详情" eyebrow={`Paper ${paperId}`}>
       {loading ? <p>正在加载论文详情</p> : null}
@@ -72,7 +84,12 @@ export default function PaperDetailPage() {
             ) : (
               <div className="stack">
                 {detail.paragraphs.map((paragraph) => (
-                  <article className="paragraph-item" key={paragraph.id}>
+                  <article
+                    className={`paragraph-item${String(paragraph.id) === targetParagraphId ? " paragraph-target" : ""}`}
+                    id={`paragraph-${paragraph.id}`}
+                    key={paragraph.id}
+                    tabIndex={-1}
+                  >
                     <p className="meta">
                       第 {paragraph.pageNo} 页 · 第 {paragraph.paragraphIndex + 1} 段
                     </p>
