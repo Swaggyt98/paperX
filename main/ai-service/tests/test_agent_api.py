@@ -247,7 +247,11 @@ def test_agent_api_maps_invalid_agent_output() -> None:
 
 def test_agent_api_maps_provider_structured_output_validation_failure() -> None:
     class InvalidStructuredChatModel:
-        def with_structured_output(self, schema: type[object]) -> "InvalidStructuredChatModel":
+        def with_structured_output(
+            self, schema: type[object], *, method: str
+        ) -> "InvalidStructuredChatModel":
+            assert schema
+            assert method
             return self
 
         def invoke(self, messages: object) -> dict:
