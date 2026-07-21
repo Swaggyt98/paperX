@@ -143,7 +143,11 @@ class OpenAICompatibleLLMProvider:
                 if method == PROMPT_JSON_METHOD and isinstance(
                     exc, InvalidAgentOutput
                 ):
-                    raise
+                    if self._structured_output_method != method:
+                        raise
+                    self._structured_output_method = None
+                    last_invalid = exc
+                    continue
                 if not _can_try_next_mode(exc):
                     raise
                 if self._structured_output_method == method:

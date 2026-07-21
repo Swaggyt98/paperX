@@ -452,6 +452,34 @@ def test_provider_rejects_invalid_prompt_json(content: str) -> None:
         provider.judge("What dataset?", provider_hits())
 
 
+def test_provider_renegotiates_when_cached_prompt_json_becomes_invalid() -> None:
+    model = NegotiatingChatModel(
+        {
+            "json_schema": FakeStatusError(400),
+            "function_calling": FakeStatusError(400),
+            "json_mode": FakeStatusError(400),
+        },
+        plain_result=AIMessage(content=VALID_JUDGMENT_JSON),
+    )
+    provider = negotiating_provider(model)
+    provider.judge("first", provider_hits())
+    model.plain_result = AIMessage(content="not json")
+    model.results["json_schema"] = direct_judgment()
+
+    provider.judge("second", provider_hits())
+    provider.judge("third", provider_hits())
+
+    assert model.invocations == [
+        "json_schema",
+        "function_calling",
+        "json_mode",
+        "prompt_json",
+        "prompt_json",
+        "json_schema",
+        "json_schema",
+    ]
+
+
 def test_provider_renegotiates_when_cached_method_becomes_incompatible() -> None:
     model = NegotiatingChatModel(
         {
