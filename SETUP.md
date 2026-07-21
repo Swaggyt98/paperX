@@ -36,7 +36,7 @@ cd paperX
 Copy-Item main/.env.example main/.env
 ```
 
-`main/.env` 只会被 Docker Compose 自动读取，用于 MySQL、RabbitMQ、MinIO 和 Milvus。手动启动的 Spring Boot 与 Python 进程不会自动读取该文件；下面的启动命令会分别显式声明 `local` 环境。本地 profile 内置了一组仅供开发机使用的匹配服务令牌，因此不需要在每个终端手工维护令牌。
+`main/.env` 只会被 Docker Compose 自动读取，用于 MySQL、RabbitMQ、MinIO 和 Milvus。手动启动的 Spring Boot 与 Python 进程不会自动读取该文件；需要将本节后续启动命令中的变量显式设置到对应进程。本地 profile 内置了一组仅供开发机使用的匹配服务令牌，因此不需要在每个终端手工维护令牌。
 
 本地默认端口：
 
@@ -88,7 +88,8 @@ cd ../..
 ```powershell
 conda activate paperx-ai
 python -c "import sys, torch; print(sys.executable); print(torch.__version__); print(torch.cuda.is_available()); print(torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CUDA unavailable')"
-python -c "import sentence_transformers, pymilvus, langgraph, langchain_core, langchain_openai; print('AI dependencies OK')"
+python -c "import sentence_transformers, pymilvus; print('Parser, embedding and retrieval dependencies OK')"
+python -c "import langgraph, langchain_core, langchain_openai; print('Agent dependencies OK')"
 ```
 
 正常情况下解释器路径包含 `envs\paperx-ai`，CUDA 可用性输出 `True`，并显示 NVIDIA 显卡名称。Embedding Worker 首次启动时会下载并缓存 BGE 模型，因此第一次处理论文会更慢。
@@ -152,10 +153,17 @@ mvn spring-boot:run
 
 ### AI HTTP 服务
 
+仅调用 `POST /api/v1/agent/answer` 时必须配置 `LLM_API_KEY` 和 `LLM_MODEL`；`/health`、PDF 解析、Embedding 与对应自动化测试不需要真实 LLM 凭据。`LLM_BASE_URL` 支持 OpenAI-compatible API，`QA_RETRIEVAL_TOP_K` 在本阶段必须保持为 `8`。不要把真实 API key 提交到 `.env.example`、源码或日志。
+
 ```powershell
 conda activate paperx-ai
 cd E:\paperX\main\ai-service
 $env:APP_ENV = "local"
+$env:LLM_BASE_URL = "https://api.openai.com/v1"
+$env:LLM_API_KEY = "<your-openai-compatible-key>"
+$env:LLM_MODEL = "<your-model>"
+$env:LLM_TIMEOUT_SECONDS = "60"
+$env:QA_RETRIEVAL_TOP_K = "8"
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
@@ -194,6 +202,19 @@ npm run dev
 4. 上传一篇 PDF 论文。
 5. 确认论文依次完成解析和向量化，并能打开论文详情查看段落。
 6. 观察 PDF 解析 Worker 与 Embedding Worker 终端，确认没有异常退出。
+
+### 个人知识库 QA 验收
+
+先确认 MySQL、RabbitMQ、MinIO、Milvus、Backend、AI HTTP 服务、PDF 解析 Worker、Embedding Worker 和 Frontend 均已启动，并已为 Agent 进程设置真实 `LLM_API_KEY` 与 `LLM_MODEL`。本阶段只验收当前个人知识库，不检查或配置内置知识库兜底。
+
+1. 上传并完成索引至少两篇具有重叠且相互冲突证据的论文。
+2. 从 `/knowledge-bases/{kbId}/qa` 创建 QA 会话。
+3. 提问一个事实问题，确认响应为 `ANSWERED` 且引用真实段落 ID。
+4. 展开引用，确认文件名、页码、原文和段落定位均正确。
+5. 提问一个与库内论文无关的问题，确认响应为 `REFUSED`、错误码为 `QA_EVIDENCE_NOT_FOUND` 且引用为空。
+6. 分别使用 `table_compare`、`experiment_design` 和 `evidence_only`，确认表格结构、只基于库内数据集的建议和纯证据输出。
+7. 重启浏览器后重新打开历史会话，确认消息从 MySQL 恢复。
+8. 用另一用户访问该会话和引用，确认权限隔离生效。
 
 本地服务入口：
 
@@ -248,7 +269,9 @@ python -m pytest -q
 
 ```powershell
 cd E:\paperX\main\frontend
-npm run test
+npx vitest run
+npm run build
+npm run test:e2e
 ```
 
 ## 9. 更新 AI 依赖

@@ -1,0 +1,124 @@
+# Task 8 Report: 配置、全量回归、真实链路与进度
+
+日期：2026-07-21
+基线 commit：`1d300e0`
+
+## 状态
+
+`DONE_WITH_CONCERNS`：配置文档、AI、Backend、Frontend Vitest 和生产构建已完成；Frontend `FE-E2E-005` 五次稳定性复验仅通过 2 次，自动化 E2E 验收尚不稳定。真实个人知识库 QA 链路因本机未配置 `LLM_API_KEY` / `LLM_MODEL` 且应用服务未启动而未执行；仓库中未找到经评审的 50 问专家集，质量门禁未执行。因此 QA/Agent MVP 不能标记为“已完成”。
+
+## 配置与文档
+
+- `main/.env.example` 已补齐 `AI_SERVICE_BASE_URL`、`AI_SERVICE_TIMEOUT`、`LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL`、`LLM_TIMEOUT_SECONDS` 和 `QA_RETRIEVAL_TOP_K=8`。
+- `SETUP.md` 已明确：`LLM_API_KEY` 和 `LLM_MODEL` 仅在调用 Agent endpoint 时必需；`/health`、parser、embedding 和对应自动化测试不需要真实 LLM 凭据。
+- 新增了独立 Agent 依赖验证命令、AI HTTP 进程的 Agent 变量启动示例、8 步个人知识库 QA 人工验收清单，以及 Frontend 全量测试、构建和 E2E 命令。
+- 未修改模块 README，未提交任何真实密钥。
+- 用户已确认在 Node.js 22.11 兼容条件下保留 `jsdom@^26.1.0`；本任务未调整该依赖。
+
+## 自动化回归证据
+
+### Agent 依赖
+
+命令：
+
+```powershell
+conda run -n paperx-ai python -c "import langgraph, langchain_core, langchain_openai; print('Agent dependencies OK')"
+```
+
+结果：exit 0，输出 `Agent dependencies OK`。
+
+### AI Service
+
+命令：
+
+```powershell
+cd E:\paperX\main\ai-service
+conda run -n paperx-ai python -m pytest -q
+```
+
+结果：exit 0，`132 passed, 1 skipped, 2 warnings in 1.45s`。两条 warning 分别是 Starlette TestClient 的 `httpx` 弃用提示和 pymilvus 对 `pkg_resources` 的弃用提示，无测试失败。
+
+### Backend
+
+命令：
+
+```powershell
+cd E:\paperX\main\backend
+mvn test
+```
+
+结果：exit 0，`Tests run: 83, Failures: 0, Errors: 0, Skipped: 0`，`BUILD SUCCESS`。Flyway 提示当前版本尚未声明验证 MySQL 8.4，Mockito 提示未来 JDK 将限制动态 agent，均未导致失败。
+
+### Frontend Vitest
+
+按计划先执行：
+
+```powershell
+cd E:\paperX\main\frontend
+npm run test -- --run
+```
+
+在当前 PowerShell + npm 10.9.0 中，`--run` 未传递给 Vitest，命令进入 watch 模式。Vitest 已报告 `4 passed` 测试文件和 `32 passed` 测试，但进程等待文件变化，最终被执行器超时终止。
+
+为取得可靠的非 watch 退出码，执行等价命令：
+
+```powershell
+npx vitest run
+```
+
+结果：exit 0，`4 passed` 测试文件，`32 passed` 测试。
+
+### Frontend Build
+
+命令：
+
+```powershell
+npm run build
+```
+
+结果：exit 0，Next.js 15.5.20 编译、类型检查、静态页生成和 build trace 均完成。
+
+### Frontend Playwright
+
+首次按计划直接执行：
+
+```powershell
+npm run test:e2e
+```
+
+结果：命令在 240 秒时被执行器超时终止，超时前显示 17 项中 16 项 `ok`、`FE-E2E-005` 一项 `x`，且 Next.js dev server teardown 未正常结束。单独使用预启动的本地 dev server 复现该项时，曾观察到 `requestBody` 在断言时仍为 `undefined`，表明该测试存在时序波动。本任务按范围约束未修改业务或 E2E 测试代码。
+
+保持本地 3100 端口 dev server 预启动后，再次执行同一条全量命令，避免 Playwright 负责 server teardown：
+
+```powershell
+npm run test:e2e
+```
+
+该次全量结果：exit 0，`17 passed (18.6s)`。由于先前已观察到 `FE-E2E-005` 失败，又执行五次稳定性复验：
+
+```powershell
+npx playwright test src/tests/e2e/qa.spec.ts --grep "FE-E2E-005" --workers=1 --repeat-each=5 --reporter=line
+```
+
+结果：exit 1，`2 passed, 3 failed (10.9s)`。三次失败均是第 93 行在 route handler 赋值前读取 `requestBody`，期望 `{ question: "比较这些方法", answerMode: "table_compare" }`，实际为 `undefined`。这证明该 E2E 测试存在可复现的时序不稳定，不能因为某次全量 17/17 而标记 E2E 稳定验收完成。本任务按范围约束未修改业务或测试代码。预启动的测试服务器在验证后已停止。
+
+## 真实个人知识库 QA 验收
+
+未执行 8 步验收，不伪造结果。已做的只读环境盘点如下：
+
+- Docker Engine 29.6.1 可用；MySQL、RabbitMQ、MinIO 和 Milvus 四个容器均处于 `Up` 状态。
+- Frontend 3000、Backend 8080 和 AI HTTP 8000 端口未监听；本机当前未配置 `LLM_API_KEY`、`LLM_MODEL`、`LLM_BASE_URL` 或 `OPENAI_API_KEY`。
+- 对本地生产数据库的只读盘点显示约 4 个知识库、9 篇论文和 337 个段落；当前 `paperx` schema 尚未通过本地 Backend 启动应用 V10/V11 QA 迁移，因此尚无 QA 会话验收数据。
+- 由于缺少真实 LLM 凭据和模型名，启动剩余服务也无法完成 Agent 回答；本任务未清理、修改或伪造用户数据。
+
+恢复验收需要：由用户在 AI HTTP 进程中配置可用的 OpenAI-compatible `LLM_API_KEY` 与 `LLM_MODEL`，启动 Backend、AI HTTP、两个 Worker 和 Frontend，然后按 `SETUP.md` 的 8 步清单执行。
+
+## 50 问专家质量门禁
+
+未执行。仓库扫描只找到 `main/ai-service/fixtures/qa_eval_cases.json` 中的 7 类确定性 smoke cases，未找到经评审的 50 问专家数据集或人工复核记录。未记录模型、Embedding 模型、Prompt 版本和质量阈值结果，不得将 7 问 smoke runner 结果冒充为 50 问验收。
+
+## 自查
+
+- 仅修改 `main/.env.example`、`SETUP.md`、`AGENTS.md` 和本报告；未修改业务代码、测试代码或依赖版本。
+- `git diff --check` 通过。
+- 最终进度必须保持“实现完成，Frontend E2E 稳定性/真实链路/质量验收待完成”，不标记为“已完成”。
