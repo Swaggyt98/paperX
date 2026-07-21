@@ -25,6 +25,17 @@ export function QaWorkspace({ kbId }: { kbId: Id }) {
   const questionInput = useRef<HTMLTextAreaElement>(null);
   const busy = loading || busyAction !== null;
 
+  function rememberSession(session: QaSession) {
+    setSessions((current) => {
+      const next = current.map((item) => item.sessionId === session.sessionId ? { ...item, ...session } : item);
+      if (!next.some((item) => item.sessionId === session.sessionId)) next.push(session);
+      return [...next].sort((left, right) => {
+        const byUpdatedAt = Date.parse(right.updatedAt || right.createdAt) - Date.parse(left.updatedAt || left.createdAt);
+        return byUpdatedAt || Number(right.sessionId) - Number(left.sessionId);
+      });
+    });
+  }
+
   const beginOperation = useCallback((action: BusyAction) => {
     if (busyRef.current) return null;
     busyRef.current = true;
@@ -49,7 +60,10 @@ export function QaWorkspace({ kbId }: { kbId: Id }) {
     setErrorCode(null);
     try {
       const detail = await apiClient.getQaSession(sessionId);
-      if (requestId === sessionRequestId.current) setMessages(detail.messages);
+      if (requestId === sessionRequestId.current) {
+        rememberSession(detail.session);
+        setMessages(detail.messages);
+      }
       return true;
     } catch (error) {
       if (requestId === sessionRequestId.current) {

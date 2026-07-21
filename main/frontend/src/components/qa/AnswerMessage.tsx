@@ -35,7 +35,15 @@ export function AnswerMessage({ message, previousQuestion, onRetry }: AnswerMess
       </div>
       {refused ? <h3>证据不足，未生成结论</h3> : null}
       <div className="qa-markdown">
-        <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown>
+        <ReactMarkdown
+          remarkPlugins={[remarkGfm]}
+          components={{
+            a: ({ children }) => <span>{children}</span>,
+            img: ({ alt }) => <span>{alt}</span>,
+          }}
+        >
+          {message.content}
+        </ReactMarkdown>
       </div>
       {message.uncertainty ? (
         <section className="qa-note">

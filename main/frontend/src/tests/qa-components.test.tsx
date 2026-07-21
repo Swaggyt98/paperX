@@ -108,6 +108,31 @@ describe("AnswerMessage", () => {
     expect(screen.getByText("当前知识库只包含一组实验结果。")).toBeTruthy();
   });
 
+  it("does not render remote markdown links or images from model output", () => {
+    render(
+      <AnswerMessage
+        message={{
+          messageId: 6205,
+          role: "ASSISTANT",
+          content: "## 结论\n不要请求 [外部链接](https://tracker.example/a)。\n\n![远程图片](https://tracker.example/pixel.png)",
+          answerMode: "concise",
+          status: "SUCCEEDED",
+          evidenceLevel: "LOW",
+          uncertainty: null,
+          missingEvidence: [],
+          suggestedPaperDirections: [],
+          createdAt: "2026-07-21T00:00:00Z",
+          citations: [],
+        }}
+      />,
+    );
+
+    expect(screen.queryByRole("link", { name: "外部链接" })).toBeNull();
+    expect(screen.queryByRole("img", { name: "远程图片" })).toBeNull();
+    expect(screen.getByText("外部链接")).toBeTruthy();
+    expect(screen.getByText("远程图片")).toBeTruthy();
+  });
+
   it("distinguishes refusal and failure and offers a non-sending retry", () => {
     const onRetry = vi.fn();
     const { rerender } = render(
@@ -342,6 +367,43 @@ describe("QaWorkspace", () => {
     expect((screen.getByLabelText("新会话标题") as HTMLInputElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "新建会话" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: /会话 B/ }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("moves the answered session to the top after sending a message", async () => {
+    vi.spyOn(apiClient, "listQaSessions").mockResolvedValueOnce({
+      list: [session(6102, "最近会话"), session(6101, "旧会话")],
+      total: 2,
+    });
+    vi.spyOn(apiClient, "getQaSession")
+      .mockResolvedValueOnce({ session: session(6102, "最近会话"), messages: [] })
+      .mockResolvedValueOnce({ session: session(6101, "旧会话"), messages: [] })
+      .mockResolvedValueOnce({
+        session: { ...session(6101, "旧会话"), updatedAt: "2026-07-21T03:00:00Z" },
+        messages: [userMessage(6201, "已回答的问题")],
+      });
+    vi.spyOn(apiClient, "sendQaMessage").mockResolvedValueOnce({
+      messageId: 6202,
+      status: "REFUSED",
+      answer: "证据不足",
+      citations: [],
+      evidenceLevel: null,
+      retrievedPapers: [],
+      uncertainty: null,
+      errorCode: "QA_EVIDENCE_NOT_FOUND",
+      missingEvidence: [],
+      suggestedPaperDirections: [],
+    });
+
+    const { container } = render(<QaWorkspace kbId={3001} />);
+    await screen.findByRole("button", { name: /旧会话/ });
+    fireEvent.click(screen.getByRole("button", { name: /旧会话/ }));
+    await waitFor(() => expect(apiClient.getQaSession).toHaveBeenCalledTimes(2));
+    fireEvent.change(screen.getByLabelText("研究问题"), { target: { value: "旧会话的新问题" } });
+    fireEvent.click(screen.getByRole("button", { name: "发送问题" }));
+    await screen.findByText("已回答的问题");
+
+    const titles = Array.from(container.querySelectorAll(".qa-session-item strong")).map((item) => item.textContent);
+    expect(titles).toEqual(["旧会话", "最近会话"]);
   });
 
   it("preserves a manual session title when creation fails", async () => {
