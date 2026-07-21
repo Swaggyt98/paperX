@@ -640,3 +640,11 @@ The plan contains no unresolved placeholders, unspecified error handling or cros
 - The Provider continues returning `EvidenceJudgment` or `AnswerDraft` through `schema.model_validate`.
 - `_structured_output_method` is consistently `str | None` and is local to one Provider instance.
 - Compatibility status extraction consistently supports both `exc.status_code` and `exc.response.status_code` without importing a provider SDK exception.
+
+## 2026-07-22 实施与真实兼容验收记录
+
+- 通用能力协商已经实现，顺序为 `json_schema -> function_calling -> json_mode -> prompt_json`，没有 DeepSeek 厂商特判。
+- 完整 AI 回归结果为 `253 passed, 1 skipped`；真实 DeepSeek Provider smoke 的 `judge` 与 `answer` 均成功，并协商到 `json_mode`。
+- 真实个人知识库问答已成功生成回答和段落级引用，证明 DeepSeek 可用于 PaperX，不再属于“模型不兼容”。
+- 完整 QA 验收仍发现偶发 `QA_MODEL_FAILED`、相同检索命中的证据判断不一致和 `QA_RESPONSE_INVALID`。这些属于运行稳定性、错误可观测性和 Agent 输出可靠性缺陷，不应通过增加 DeepSeek 特判解决。
+- 后续修复继续保持 OpenAI-compatible 通用边界，并以 `docs/superpowers/plans/2026-07-20-qa-agent-mvp.md` 的 2026-07-22 验收记录为入口。

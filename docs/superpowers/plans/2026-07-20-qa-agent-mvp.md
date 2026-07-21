@@ -1236,3 +1236,29 @@ The plan contains no unspecified implementation steps. The 50-question expert da
 - Agent citation identity flows as `chunkId -> paperId/paragraphId/pageNo -> Backend validation -> citationId`.
 - API `ANSWERED/REFUSED` maps to database `SUCCEEDED/REFUSED`; failures persist as `FAILED` with `QA_MODEL_FAILED` or `QA_RESPONSE_INVALID`.
 - Retrieval is consistently `topK=8`, `fallbackUsed=false`, with at most five deduplicated `retrievedPapers`.
+
+## 2026-07-22 真实验收记录与后续修复入口
+
+### 已验证能力
+
+- 本地完整链路能够使用 `main/.env` 中配置的 DeepSeek OpenAI-compatible Chat Completions 服务。
+- 真实知识库问答能够生成 `ANSWERED` 响应，并持久化检索记录和段落级引用。
+- 会话 2 的消息 `12` 和 `14` 分别生成了 5 条和 2 条真实引用，证明 Frontend -> Backend -> AI LangGraph -> Milvus -> MySQL 主链路可以成功运行。
+- `QA_EVIDENCE_NOT_FOUND` 拒答路径能够被执行并持久化。
+
+### 验收阻塞缺陷
+
+1. **瞬时模型失败缺少恢复与诊断。** 真实请求出现 AI `/api/v1/agent/answer` 首次返回 `502`、后续同类请求返回 `200`。Backend 保存为 `QA_MODEL_FAILED`，但 AI 仅输出访问日志，未安全记录异常类型、上游 HTTP 状态、阶段、结构化模式和耗时，无法区分网络、超时和上游 `5xx`。
+2. **证据判断不稳定并产生误拒答。** 会话 2 消息 `14` 与会话 3 消息 `16` 的问题均为“MoCo v1和MoCo v3方法上有啥区别？”，两次 `topK=8` 的论文与段落命中完全一致。消息 `14` 成功回答并保存 `C1/C2`，消息 `16` 却返回 `QA_EVIDENCE_NOT_FOUND`。差异发生在 LLM `judge` 阶段，不是检索结果变化。
+3. **结构化响应失败不可定位。** 会话 3 消息 `18` 对问题“MoCo v1用的什么数据集”保存为 `FAILED / QA_RESPONSE_INVALID`，失败记录没有检索元数据和具体校验阶段。当前无法从持久化数据区分 AI Pydantic/Prompt JSON 失败、Backend ResponseValidator 失败、引用归属失败或数据库校验失败。
+4. **首次真实 8 步验收未通过。** 由于上述问题，Task 8 Step 3 不能勾选；回答模式、历史恢复和第二用户所有权隔离仍需在修复后重新完整验收。
+5. **质量门禁未执行。** 仓库仍没有经评审的 50 问专家集，Task 8 Step 4 保持未完成。
+
+### 明天下一会话的建议顺序
+
+1. 先按 `systematic-debugging` 和 TDD 为错误阶段分类、安全日志、失败记录与相同输入稳定性建立失败测试；日志不得包含 API Key、完整问题、完整回答或论文原文。
+2. 区分并记录 `provider initialization / retrieval / judge / answer / response schema / backend contract / citation ownership / persistence` 失败阶段。
+3. 在确认真实异常类型后，再设计最小的瞬时错误受控恢复；不得对 `401/403/429` 重试，也不得用无限重试掩盖故障。
+4. 固定或约束 `judge` 的随机性，并用完全相同检索命中的重复调用测试验证稳定结果。
+5. 为 `QA_RESPONSE_INVALID` 保留可诊断但不含敏感内容的原因码，并验证 AI `502` 与 Backend 本地契约失败可区分。
+6. 修复后重新执行 Task 8 Step 2、Step 3；只有真实 8 步全部通过后，才更新为“实现完成，质量验收待完成”。
