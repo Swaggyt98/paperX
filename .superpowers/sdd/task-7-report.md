@@ -35,3 +35,15 @@ Implemented and verified. The runner evaluates the seven fixed personal-knowledg
 ## Concerns
 
 No blocking concerns. The seven-case fixture is intentionally a deterministic smoke suite; the separate reviewed 50-question dataset remains the required final quality gate.
+
+## Review-fix evidence
+
+- RED: after adding the review regressions, `conda run -n paperx-ai python -m pytest tests/test_qa_eval.py -q` failed during collection because `build_offline_workflow` did not yet exist.
+- GREEN: `conda run -n paperx-ai python -m pytest tests/test_qa_eval.py tests/test_agent_graph.py -q` completed with `16 passed`.
+- Full: `conda run -n paperx-ai python -m pytest -q` completed with `110 passed, 1 skipped`; only the existing FastAPI/httpx and pymilvus/pkg_resources deprecation warnings remain.
+- Canonical smoke: `conda run -n paperx-ai python -m app.eval.qa_runner fixtures/qa_eval_cases.json --offline` exited `0` with all automatic rates at `1.0`.
+- Negative coverage: tests prove duplicate citation labels/chunks, labels outside conclusion/evidence, malformed headings, reordered fixture input, and failed automatic metrics are rejected; the final case exits nonzero.
+
+## Review-fix architecture note
+
+The offline runner now compiles the existing Task 2 `AgentWorkflow` with `AgentNodes`, then executes `retrieve -> judge -> answer/refuse -> cite`. Its deterministic retrieval and Provider adapters use `(case_id, category, question)` fixture keys and construct only `SearchHit`, `EvidenceJudgment`, and `AnswerDraft` values; they do not construct successful `AgentResult` objects or access a model, Milvus, network, or download. The CLI accepts only the canonical ordered ID/category fixture and returns a clear nonzero argument error for unsupported input.

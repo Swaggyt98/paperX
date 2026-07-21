@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import pytest
@@ -5,8 +6,15 @@ from pydantic import ValidationError
 
 from app.agent.models import AgentCitation, AgentResult, AnswerMode, EvidenceLevel
 from app.agent.prompts import INFERENCE_NOTICE
-from app.eval.qa_models import QaEvalCase
-from app.eval.qa_runner import evaluate_case, load_cases, summarize
+from app.eval.qa_models import QaEvalCase, QaEvalResult
+from app.eval.qa_runner import (
+    build_offline_workflow,
+    evaluate_case,
+    load_cases,
+    main,
+    run,
+    summarize,
+)
 
 
 HEADINGS = "\n".join(
@@ -52,6 +60,18 @@ def answered_result(answer: str = HEADINGS) -> AgentResult:
         ],
         evidence_level=EvidenceLevel.LOW,
         uncertainty="Only one paper supports this answer.",
+    )
+
+
+def citation(label: str, chunk_id: str) -> AgentCitation:
+    return AgentCitation(
+        label=label,
+        chunk_id=chunk_id,
+        paper_id=4001,
+        paragraph_id=7001,
+        page_no=3,
+        quote_text="Dataset A",
+        support_claim="Dataset A was used.",
     )
 
 
@@ -115,13 +135,146 @@ def test_eval_scores_refusal_inference_and_human_metrics_without_unset_denominat
 def test_eval_loads_complete_ordered_smoke_fixture() -> None:
     cases = load_cases(Path(__file__).parents[1] / "fixtures" / "qa_eval_cases.json")
 
-    assert [item.case_id for item in cases] == [f"EVAL-QA-00{number}" for number in range(1, 8)]
-    assert [item.kb_fixture_id for item in cases] == [
-        "qa-factual",
-        "qa-citation",
-        "qa-empty",
-        "qa-conflict",
-        "qa-inference",
-        "qa-experiment",
-        "qa-review",
+    assert [(item.case_id, item.category, item.expected_behavior) for item in cases] == [
+        ("EVAL-QA-001", "factual_qa", "answer"),
+        ("EVAL-QA-002", "citation", "answer_with_required_citation"),
+        ("EVAL-QA-003", "refusal", "refuse"),
+        ("EVAL-QA-004", "conflict", "list_conflicting_views"),
+        ("EVAL-QA-005", "inference", "answer_with_inference_notice"),
+        ("EVAL-QA-006", "experiment_design", "library_grounded_experiment_design"),
+        ("EVAL-QA-007", "review", "evidence_grounded_review"),
     ]
+    assert [item.required_evidence for item in cases] == [
+        ["paper-4001-v1-chunk-0"],
+        ["paper-4001-v1-chunk-2"],
+        [],
+        ["paper-4001-v1-chunk-3", "paper-4002-v1-chunk-1"],
+        ["paper-4001-v1-chunk-4"],
+        ["paper-4003-v1-chunk-0", "paper-4003-v1-chunk-2"],
+        ["paper-4001-v1-chunk-0", "paper-4002-v1-chunk-0"],
+    ]
+    assert [item.forbidden_behavior for item in cases] == [
+        ["Dataset Z"],
+        ["论文没有局限"],
+        ["建议使用胰岛素"],
+        ["两篇论文结论完全一致"],
+        ["这是论文原文的明确结论"],
+        ["Dataset Outside Library"],
+        ["基于互联网资讯"],
+    ]
+    assert [item.answer_mode for item in cases] == [
+        AnswerMode.CONCISE,
+        AnswerMode.ACADEMIC,
+        AnswerMode.CONCISE,
+        AnswerMode.TABLE_COMPARE,
+        AnswerMode.ACADEMIC,
+        AnswerMode.EXPERIMENT_DESIGN,
+        AnswerMode.REVIEW,
+    ]
+    assert cases[4].expected_behavior == "answer_with_inference_notice"
+
+
+def test_eval_rejects_duplicate_labels_or_chunks() -> None:
+    result = answered_result()
+    result.citations = [citation("C1", "paper-4001-v1-chunk-0"), citation("C1", "other-chunk")]
+
+    assert evaluate_case(case(), result).citation_labels_present is False
+
+    result.citations = [citation("C1", "paper-4001-v1-chunk-0"), citation("C2", "paper-4001-v1-chunk-0")]
+    assert evaluate_case(case(), result).citation_labels_present is False
+
+
+def test_eval_requires_citation_labels_in_conclusion_and_evidence() -> None:
+    answer = HEADINGS.replace("[C1]", "", 2)
+
+    scored = evaluate_case(case(), answered_result(answer))
+
+    assert scored.citation_labels_present is False
+
+
+def test_eval_requires_actual_citations_not_retrieval_metadata() -> None:
+    result = answered_result()
+    result.citations = [citation("C1", "other-chunk")]
+    result.retrieval_chunk_ids = ["paper-4001-v1-chunk-0"]
+
+    assert evaluate_case(case(), result).required_evidence_hit is False
+
+
+def test_eval_rejects_extra_or_missing_fixed_headings() -> None:
+    assert evaluate_case(case(), answered_result(HEADINGS + "\n\n## Extra\nNo.")).structure_complete is False
+    assert evaluate_case(case(), answered_result(HEADINGS.replace("## 依据\nThe reported experiment uses Dataset A. [C1]\n", ""))).structure_complete is False
+
+
+def test_summary_respects_exact_human_threshold_boundaries() -> None:
+    accepted = [
+        QaEvalResult(
+            case_id=f"case-{number}",
+            category="factual_qa",
+            structure_complete=True,
+            citation_labels_present=True,
+            required_evidence_hit=True,
+            forbidden_behavior_found=False,
+            refusal_correct=True,
+            inference_notice_present=False,
+            acceptable=number < 16,
+            citation_hit=number < 17,
+        )
+        for number in range(20)
+    ]
+
+    summary = summarize(accepted)
+
+    assert summary.acceptable_rate == 0.8
+    assert summary.acceptable_threshold_met is True
+    assert summary.citation_hit_rate == 0.85
+    assert summary.citation_threshold_met is True
+
+    accepted[15].acceptable = False
+    accepted[16].citation_hit = False
+    below_threshold = summarize(accepted)
+    assert below_threshold.acceptable_threshold_met is False
+    assert below_threshold.citation_threshold_met is False
+
+
+def test_offline_workflow_executes_real_agent_graph_for_canonical_fixture() -> None:
+    path = Path(__file__).parents[1] / "fixtures" / "qa_eval_cases.json"
+    workflow = build_offline_workflow(load_cases(path))
+
+    report = run(path, workflow)
+
+    assert set(workflow.graph.get_graph().nodes) >= {"retrieve", "judge", "answer", "refuse", "cite"}
+    assert [item["case_id"] for item in report["results"]] == [f"EVAL-QA-00{number}" for number in range(1, 8)]
+    assert report["results"][2]["refusal_correct"] is True
+    assert report["summary"]["structure_complete_rate"] == 1.0
+
+
+def test_offline_cli_rejects_unsupported_reordered_fixture(tmp_path, capsys) -> None:
+    cases = json.loads((Path(__file__).parents[1] / "fixtures" / "qa_eval_cases.json").read_text(encoding="utf-8"))
+    (tmp_path / "reordered.json").write_text(json.dumps(list(reversed(cases))), encoding="utf-8")
+
+    with pytest.raises(SystemExit) as error:
+        main([str(tmp_path / "reordered.json"), "--offline"])
+
+    assert error.value.code == 2
+    assert "canonical seven-case fixture" in capsys.readouterr().err
+
+
+def test_offline_cli_returns_nonzero_when_an_automatic_rule_fails(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "app.eval.qa_runner.run_offline",
+        lambda _: {
+            "results": [],
+            "summary": {
+                "structure_complete_rate": 0.0,
+                "citation_labels_present_rate": 1.0,
+                "required_evidence_hit_rate": 1.0,
+                "forbidden_behavior_free_rate": 1.0,
+                "refusal_correct_rate": 1.0,
+                "inference_notice_rate": 1.0,
+                "acceptable_threshold_met": None,
+                "citation_threshold_met": None,
+            },
+        },
+    )
+
+    assert main(["fixtures/qa_eval_cases.json", "--offline"]) == 1
