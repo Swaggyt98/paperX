@@ -11,9 +11,15 @@
 
 - `main/.env.example` 已补齐 `AI_SERVICE_BASE_URL`、`AI_SERVICE_TIMEOUT`、`LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL`、`LLM_TIMEOUT_SECONDS` 和 `QA_RETRIEVAL_TOP_K=8`。
 - `SETUP.md` 已明确：`LLM_API_KEY` 和 `LLM_MODEL` 仅在调用 Agent endpoint 时必需；`/health`、parser、embedding 和对应自动化测试不需要真实 LLM 凭据。
-- 新增了独立 Agent 依赖验证命令、AI HTTP 进程的 Agent 变量启动示例、8 步个人知识库 QA 人工验收清单，以及 Frontend 全量测试、构建和 E2E 命令。
+- 新增了独立 Agent 依赖验证命令、AI HTTP 进程的 Agent 变量启动示例、仅本地 QA 双用户准备、8 步个人知识库 QA 人工验收清单，以及 Frontend 全量测试、构建和 E2E 命令。
 - 未修改模块 README，未提交任何真实密钥。
 - 用户已确认在 Node.js 22.11 兼容条件下保留 `jsdom@^26.1.0`；本任务未调整该依赖。
+
+### Task 8 文档审查修复
+
+- 核对 `V2__auth_schema.sql`、`SecurityConfig` 和当前 API 后，确认项目无注册 API，且当前所有用户 API 只要求 `authenticated`。`SETUP.md` 因此新增了仅本地的 `paperx_qa_owner` / `paperx_qa_other` 幂等创建步骤，两者不写入 `user_roles`，并明确 owner 创建验收数据、other 仅执行第 8 步所有权隔离检查。
+- 用 Spring Security Crypto 6.4.2 的 `BCryptPasswordEncoder.matches("paperx-local-qa", hash)` 在 JShell 中验证文档中的 BCrypt hash，结果为 `true`。PowerShell 示例使用单引号 here-string 保留 hash 中的 `$`；并使用只读 `SELECT 1`、已迁移的 `paperx_test` schema 上的归属数据检查，以及 `START TRANSACTION ... ROLLBACK` 验证 here-string 管道、幂等创建与空账号清理 SQL 语法，未保留数据库变更。本机 `paperx` schema 尚未有 V10 `qa_sessions`，因此文档额外明确清理检查前必须先启动 Backend 完成 V1-V11 迁移。
+- 核对全仓后确认当前没有论文/知识库 `DELETE` API，数据表也不支持跨 MySQL、MinIO 和 Milvus 的产品级自动级联清理。修复后的文档不再声称可通过产品删除验收数据：已有归属数据时禁止单独删用户；推荐在专用临时本地环境验收，并由用户明确选择 `docker compose down -v` 删除全部本地数据。仅在账号没有任何知识库、论文或 QA 会话时，才提供 `login_sessions -> user_roles -> users` 的空账号清理顺序。
 
 ## 自动化回归证据
 
@@ -58,7 +64,7 @@ cd E:\paperX\main\frontend
 npm run test -- --run
 ```
 
-在当前 PowerShell + npm 10.9.0 中，`--run` 未传递给 Vitest，命令进入 watch 模式。Vitest 已报告 `4 passed` 测试文件和 `32 passed` 测试，但进程等待文件变化，最终被执行器超时终止。
+该次执行意外进入 watch 模式。Vitest 已报告 `4 passed` 测试文件和 `32 passed` 测试，但进程等待文件变化，最终被执行器超时终止。该次日志只能证明进入了 watch，不对 npm 或 PowerShell 的参数传递原因作进一步归因。
 
 为取得可靠的非 watch 退出码，执行等价命令：
 
@@ -67,6 +73,8 @@ npx vitest run
 ```
 
 结果：exit 0，`4 passed` 测试文件，`32 passed` 测试。
+
+`SETUP.md` 已将 `npx vitest run` 记录为当前环境已验证、可靠退出的标准命令。
 
 ### Frontend Build
 

@@ -196,8 +196,32 @@ npm run dev
 
 ## 7. 浏览器人工验收
 
+### 仅本地 QA 双用户准备
+
+当前项目没有注册 API。仅在专用的本地开发数据库中，可用以下幂等 SQL 创建验收用的两个普通用户。两个账号的密码均为 `paperx-local-qa`；账号和密码只供 `local` 验收，不得复用到生产或共享环境。
+
+PowerShell 的单引号 here-string 会保留 BCrypt hash 中的 `$`，不会将其展开为变量：
+
+```powershell
+cd E:\paperX\main
+$sql = @'
+INSERT INTO users (username, password_hash, status, paid_enabled)
+VALUES
+  ('paperx_qa_owner', '$2a$10$HQynbzlY48ogtBdQ2jlheOvQ8H6hf8CxlzAGNUQwxl7LXQY1cvylm', 'ENABLED', TRUE),
+  ('paperx_qa_other', '$2a$10$HQynbzlY48ogtBdQ2jlheOvQ8H6hf8CxlzAGNUQwxl7LXQY1cvylm', 'ENABLED', TRUE)
+ON DUPLICATE KEY UPDATE
+  password_hash = VALUES(password_hash),
+  status = VALUES(status),
+  paid_enabled = VALUES(paid_enabled);
+'@
+$sql | docker compose exec -T mysql sh -lc 'mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE"'
+cd ..
+```
+
+这两个账号不写入 `user_roles`。当前 `SecurityConfig` 对用户 API 的要求是 `authenticated`，没有角色限制，因此空角色集合可用于当前 QA 验收；`paid_enabled=TRUE` 用于允许上传和解析论文。
+
 1. 打开 `http://localhost:3000`。
-2. 使用测试用户登录。
+2. 使用 `paperx_qa_owner` 登录。
 3. 创建或打开知识库。
 4. 上传一篇 PDF 论文。
 5. 确认论文依次完成解析和向量化，并能打开论文详情查看段落。
@@ -205,7 +229,7 @@ npm run dev
 
 ### 个人知识库 QA 验收
 
-先确认 MySQL、RabbitMQ、MinIO、Milvus、Backend、AI HTTP 服务、PDF 解析 Worker、Embedding Worker 和 Frontend 均已启动，并已为 Agent 进程设置真实 `LLM_API_KEY` 与 `LLM_MODEL`。本阶段只验收当前个人知识库，不检查或配置内置知识库兜底。
+先确认 MySQL、RabbitMQ、MinIO、Milvus、Backend、AI HTTP 服务、PDF 解析 Worker、Embedding Worker 和 Frontend 均已启动，并已为 Agent 进程设置真实 `LLM_API_KEY` 与 `LLM_MODEL`。本阶段只验收当前个人知识库，不检查或配置内置知识库兜底。前 7 步全部使用 `paperx_qa_owner` 创建数据；`paperx_qa_other` 不创建验收数据，仅用于第 8 步的 403/404 所有权隔离检查。
 
 1. 上传并完成索引至少两篇具有重叠且相互冲突证据的论文。
 2. 从 `/knowledge-bases/{kbId}/qa` 创建 QA 会话。
@@ -214,7 +238,59 @@ npm run dev
 5. 提问一个与库内论文无关的问题，确认响应为 `REFUSED`、错误码为 `QA_EVIDENCE_NOT_FOUND` 且引用为空。
 6. 分别使用 `table_compare`、`experiment_design` 和 `evidence_only`，确认表格结构、只基于库内数据集的建议和纯证据输出。
 7. 重启浏览器后重新打开历史会话，确认消息从 MySQL 恢复。
-8. 用另一用户访问该会话和引用，确认权限隔离生效。
+8. 改用 `paperx_qa_other` 登录并访问 owner 的会话和引用，确认返回 403 或为避免泄露资源存在性而返回 404，且不得读取对方数据。
+
+### 本地 QA 验收数据清理
+
+当前项目尚未实现论文/知识库删除编排，MySQL、MinIO 和 Milvus 之间也没有可供本节调用的完整产品级联动清理链路。一旦上述账号已经创建知识库、论文或 QA 会话，不要单独执行 SQL 删除用户，也不要手工拼接跨存储清理命令。
+
+推荐在专用临时本地环境中执行 QA 验收。确认该环境不包含任何需要保留的 PaperX 数据后，由用户主动选择：
+
+> **警告：** 以下命令会删除当前 Compose 项目的全部 PaperX 本地数据卷，包括 MySQL、MinIO 和 Milvus 中的所有已有数据，不能只删除 QA 验收记录。
+
+```powershell
+cd E:\paperX\main
+docker compose down -v
+cd ..
+```
+
+如果两个本地账号尚未创建任何归属数据，可先运行以下只读检查。该检查假定 Backend 已至少成功启动一次并完成 Flyway V1-V11 迁移；如果 MySQL 报 `qa_sessions` 不存在，先按第 6 节启动 Backend 完成迁移，再重试。只有两行的 `knowledge_bases`、`papers` 和 `qa_sessions` 均为 `0` 时，才可继续执行后面的“仅空账号”清理 SQL：
+
+```powershell
+cd E:\paperX\main
+$checkSql = @'
+SELECT
+  u.username,
+  (SELECT COUNT(*) FROM knowledge_bases kb WHERE kb.owner_id = u.id) AS knowledge_bases,
+  (SELECT COUNT(*) FROM papers p WHERE p.owner_id = u.id) AS papers,
+  (SELECT COUNT(*) FROM qa_sessions qs WHERE qs.user_id = u.id) AS qa_sessions
+FROM users u
+WHERE u.username IN ('paperx_qa_owner', 'paperx_qa_other')
+ORDER BY u.username;
+'@
+$checkSql | docker compose exec -T mysql sh -lc 'mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE"'
+```
+
+确认两个账号都是空账号后，按外键顺序清理登录会话、可能为空的角色关系和用户：
+
+```powershell
+$cleanupSql = @'
+START TRANSACTION;
+DELETE ls
+FROM login_sessions ls
+JOIN users u ON u.id = ls.user_id
+WHERE u.username IN ('paperx_qa_owner', 'paperx_qa_other');
+DELETE ur
+FROM user_roles ur
+JOIN users u ON u.id = ur.user_id
+WHERE u.username IN ('paperx_qa_owner', 'paperx_qa_other');
+DELETE FROM users
+WHERE username IN ('paperx_qa_owner', 'paperx_qa_other');
+COMMIT;
+'@
+$cleanupSql | docker compose exec -T mysql sh -lc 'mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE"'
+cd ..
+```
 
 本地服务入口：
 
