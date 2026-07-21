@@ -1,3 +1,6 @@
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier, Event, Lock
+
 import pytest
 from langchain_core.exceptions import OutputParserException
 from langchain_core.messages import AIMessage
@@ -92,6 +95,21 @@ def test_provider_uses_structured_schemas_without_network() -> None:
 
     assert draft.conclusion == "The paper uses Dataset A."
     assert fake.schemas[-1] is AnswerDraft
+
+
+def test_provider_disables_chat_openai_client_retries(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("ALL_PROXY", "all_proxy"):
+        monkeypatch.delenv(name, raising=False)
+
+    provider = OpenAICompatibleLLMProvider(
+        model="test-model",
+        api_key="test-key",
+        base_url="https://example.test/v1",
+        timeout=60.0,
+    )
+
+    assert provider._chat_model.max_retries == 0
+    assert provider._chat_model.root_client.max_retries == 0
 
 
 def test_answer_prompt_forbids_ungrounded_output() -> None:
@@ -278,6 +296,7 @@ class FakeStructuredRunnable:
 
     def invoke(self, messages: object) -> object:
         assert messages
+        self.owner.before_invoke(self.method)
         self.owner.invocations.append(self.method)
         self.owner.messages_by_method[self.method] = messages
         result = self.owner.results[self.method]
@@ -295,6 +314,9 @@ class NegotiatingChatModel:
         self.invocations: list[str] = []
         self.messages_by_method: dict[str, object] = {}
         self.plain_messages: object | None = None
+
+    def before_invoke(self, method: str) -> None:
+        pass
 
     def invoke(self, messages: object) -> object:
         self.invocations.append("prompt_json")
@@ -335,6 +357,103 @@ def negotiating_provider(model: object) -> OpenAICompatibleLLMProvider:
         timeout=60.0,
         chat_model=model,
     )
+
+
+class ObservedLock:
+    def __init__(self) -> None:
+        self._lock = Lock()
+        self._guard = Lock()
+        self._attempts = 0
+        self.second_attempted = Event()
+
+    def __enter__(self) -> "ObservedLock":
+        with self._guard:
+            self._attempts += 1
+            if self._attempts == 2:
+                self.second_attempted.set()
+        self._lock.acquire()
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        self._lock.release()
+
+
+class BlockingColdNegotiationModel(NegotiatingChatModel):
+    def __init__(self) -> None:
+        super().__init__(
+            {
+                "json_schema": FakeStatusError(400),
+                "function_calling": direct_judgment(),
+            }
+        )
+        self.first_invocation_started = Event()
+        self.release_first_invocation = Event()
+        self._json_schema_calls = 0
+        self._calls_lock = Lock()
+
+    def before_invoke(self, method: str) -> None:
+        if method != "json_schema":
+            return
+        with self._calls_lock:
+            self._json_schema_calls += 1
+            first = self._json_schema_calls == 1
+        if first:
+            self.first_invocation_started.set()
+            assert self.release_first_invocation.wait(timeout=5)
+
+
+class ConcurrentWarmCacheModel(NegotiatingChatModel):
+    def __init__(self) -> None:
+        super().__init__({"json_schema": direct_judgment()})
+        self.warm_barrier: Barrier | None = None
+
+    def before_invoke(self, method: str) -> None:
+        if method == "json_schema" and self.warm_barrier is not None:
+            self.warm_barrier.wait(timeout=5)
+
+
+def test_provider_negotiates_once_for_concurrent_cold_callers() -> None:
+    model = BlockingColdNegotiationModel()
+    provider = negotiating_provider(model)
+    observed_lock = ObservedLock()
+    provider._negotiation_lock = observed_lock
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        first = executor.submit(provider.judge, "first", provider_hits())
+        assert model.first_invocation_started.wait(timeout=5)
+        second = executor.submit(provider.judge, "second", provider_hits())
+        second_waited = observed_lock.second_attempted.wait(timeout=0.5)
+        model.release_first_invocation.set()
+
+        assert second_waited
+        assert first.result(timeout=5).decisions[0].support is SupportLabel.DIRECT
+        assert second.result(timeout=5).decisions[0].support is SupportLabel.DIRECT
+
+    assert model.invocations == [
+        "json_schema",
+        "function_calling",
+        "function_calling",
+    ]
+
+
+def test_provider_does_not_serialize_concurrent_warm_cache_calls() -> None:
+    model = ConcurrentWarmCacheModel()
+    provider = negotiating_provider(model)
+    provider.judge("prime", provider_hits())
+    model.warm_barrier = Barrier(2)
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        results = [
+            executor.submit(provider.judge, question, provider_hits())
+            for question in ("first", "second")
+        ]
+
+        assert all(
+            result.result(timeout=5).decisions[0].support is SupportLabel.DIRECT
+            for result in results
+        )
+
+    assert model.invocations == ["json_schema", "json_schema", "json_schema"]
 
 
 def test_provider_caches_successful_json_schema_method() -> None:
@@ -443,6 +562,23 @@ def test_provider_rejects_invalid_prompt_json(content: str) -> None:
             "json_mode": FakeStatusError(400),
         },
         plain_result=AIMessage(content=content),
+    )
+    provider = negotiating_provider(model)
+
+    with pytest.raises(InvalidAgentOutput, match="invalid structured model output"):
+        provider.judge("What dataset?", provider_hits())
+
+
+def test_provider_rejects_fenced_json_with_trailing_explanation() -> None:
+    model = NegotiatingChatModel(
+        {
+            "json_schema": FakeStatusError(400),
+            "function_calling": FakeStatusError(400),
+            "json_mode": FakeStatusError(400),
+        },
+        plain_result=AIMessage(
+            content=f"```json\n{VALID_JUDGMENT_JSON}\ntrailing explanation ```"
+        ),
     )
     provider = negotiating_provider(model)
 

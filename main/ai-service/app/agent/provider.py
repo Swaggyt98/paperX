@@ -1,4 +1,5 @@
 import json
+from threading import Lock
 from typing import Any, Protocol
 
 from langchain_core.exceptions import OutputParserException
@@ -52,9 +53,13 @@ def _parse_prompt_json(schema: type[Any], result: object) -> Any:
     if not isinstance(content, str):
         raise InvalidAgentOutput("invalid structured model output")
     text = content.strip()
-    if text.startswith("```") and text.endswith("```"):
+    if text.startswith("```"):
         lines = text.splitlines()
-        if len(lines) >= 3 and lines[0].lower() in {"```", "```json"}:
+        if (
+            len(lines) >= 3
+            and lines[0].lower() in {"```", "```json"}
+            and lines[-1] == "```"
+        ):
             text = "\n".join(lines[1:-1]).strip()
     try:
         return schema.model_validate(json.loads(text))
@@ -92,9 +97,11 @@ class OpenAICompatibleLLMProvider:
                 api_key=api_key,
                 base_url=base_url,
                 timeout=timeout,
+                max_retries=0,
             )
         self._chat_model = chat_model
         self._structured_output_method: str | None = None
+        self._negotiation_lock = Lock()
 
     def judge(self, question: str, hits: tuple[SearchHit, ...]) -> EvidenceJudgment:
         return self._structured_output(
@@ -115,43 +122,69 @@ class OpenAICompatibleLLMProvider:
         )
 
     def _structured_output(self, schema: type[Any], messages: object) -> Any:
-        methods = [*STRUCTURED_OUTPUT_METHODS, PROMPT_JSON_METHOD]
-        if self._structured_output_method is not None:
-            methods.remove(self._structured_output_method)
-            methods.insert(0, self._structured_output_method)
+        failed_method: str | None = None
+        all_methods = [*STRUCTURED_OUTPUT_METHODS, PROMPT_JSON_METHOD]
 
+        while True:
+            cached_method = self._structured_output_method
+            if cached_method is not None:
+                try:
+                    return self._invoke_method(cached_method, schema, messages)
+                except Exception as exc:
+                    if not (
+                        _can_try_next_mode(exc)
+                        or cached_method == PROMPT_JSON_METHOD
+                        and isinstance(exc, InvalidAgentOutput)
+                    ):
+                        raise
+                    failed_method = cached_method
+
+            with self._negotiation_lock:
+                current_method = self._structured_output_method
+                if failed_method is not None:
+                    if current_method != failed_method:
+                        failed_method = None
+                        continue
+                    self._structured_output_method = None
+                    methods = [
+                        method for method in all_methods if method != failed_method
+                    ]
+                elif current_method is not None:
+                    continue
+                else:
+                    methods = all_methods
+
+                validated, method = self._negotiate(schema, messages, methods)
+                self._structured_output_method = method
+                return validated
+
+    def _invoke_method(
+        self, method: str, schema: type[Any], messages: object
+    ) -> Any:
+        method_messages = (
+            _schema_messages(schema, messages)
+            if method in {"json_mode", PROMPT_JSON_METHOD}
+            else messages
+        )
+        if method == PROMPT_JSON_METHOD:
+            return _parse_prompt_json(schema, self._chat_model.invoke(method_messages))
+        result = self._chat_model.with_structured_output(
+            schema, method=method
+        ).invoke(method_messages)
+        return schema.model_validate(result)
+
+    def _negotiate(
+        self, schema: type[Any], messages: object, methods: list[str]
+    ) -> tuple[Any, str]:
         last_invalid: Exception | None = None
         for method in methods:
             try:
-                method_messages = (
-                    _schema_messages(schema, messages)
-                    if method in {"json_mode", PROMPT_JSON_METHOD}
-                    else messages
-                )
-                if method == PROMPT_JSON_METHOD:
-                    validated = _parse_prompt_json(
-                        schema, self._chat_model.invoke(method_messages)
-                    )
-                else:
-                    result = self._chat_model.with_structured_output(
-                        schema, method=method
-                    ).invoke(method_messages)
-                    validated = schema.model_validate(result)
-                self._structured_output_method = method
-                return validated
+                return self._invoke_method(method, schema, messages), method
             except Exception as exc:
-                if method == PROMPT_JSON_METHOD and isinstance(
-                    exc, InvalidAgentOutput
-                ):
-                    if self._structured_output_method != method:
-                        raise
-                    self._structured_output_method = None
-                    last_invalid = exc
-                    continue
+                if method == PROMPT_JSON_METHOD and isinstance(exc, InvalidAgentOutput):
+                    raise
                 if not _can_try_next_mode(exc):
                     raise
-                if self._structured_output_method == method:
-                    self._structured_output_method = None
                 last_invalid = exc
 
         raise InvalidAgentOutput("invalid structured model output") from last_invalid
