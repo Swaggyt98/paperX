@@ -1,6 +1,8 @@
 spring:
   application:
     name: paperx-backend
+  profiles:
+    default: local
   servlet:
     multipart:
       max-file-size: 50MB

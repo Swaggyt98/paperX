@@ -147,9 +147,10 @@ $env:AI_SERVICE_TIMEOUT = "65s"
 
 ```powershell
 cd E:\paperX\main\backend
-$env:SPRING_PROFILES_ACTIVE = "local"
 mvn spring-boot:run
 ```
+
+后端裸启动默认使用 `local` profile；本地会自动使用 `paperx-local-development-token`，无需手动配置 `SPRING_PROFILES_ACTIVE` 或 `PAPERX_INTERNAL_TOKEN`。
 
 ### AI HTTP 服务
 
