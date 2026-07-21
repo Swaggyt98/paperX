@@ -158,6 +158,8 @@ AI 服务启动时会自动读取 `main/.env` 中的 `LLM_BASE_URL`、`LLM_API_K
 
 仅调用 `POST /api/v1/agent/answer` 时必须填写 `LLM_API_KEY` 和 `LLM_MODEL`；`/health`、PDF 解析、Embedding 与对应自动化测试不需要真实 LLM 凭据。`LLM_BASE_URL` 支持任意 OpenAI-compatible API，`QA_RETRIEVAL_TOP_K` 在本阶段保持为 `8`。
 
+PaperX 只要求模型服务实现 OpenAI-compatible Chat Completions。AI 服务会依次尝试 `json_schema`、`function_calling`、`json_mode` 和普通 Prompt JSON，并在进程内缓存当前模型成功使用的方式。无需填写供应商类型或结构化模式。鉴权、限流、超时和服务端故障不会触发重复模型调用。模型至少需要可靠遵守 JSON 指令；否则返回 `QA_RESPONSE_INVALID`。
+
 ```powershell
 conda activate paperx-ai
 cd E:\paperX\main\ai-service
