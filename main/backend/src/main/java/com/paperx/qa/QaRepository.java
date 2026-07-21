@@ -15,10 +15,13 @@ import java.sql.Statement;
 import java.sql.Types;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 @Repository
 public class QaRepository {
@@ -181,30 +184,121 @@ public class QaRepository {
 
     public List<ValidatedCitation> validateCitationSources(
             QaSessionAccess session,
-            List<AiAgentResponse.Citation> citations
+            AiAgentResponse ai
     ) {
+        Map<String, AiAgentResponse.RetrievalHit> hits = new LinkedHashMap<>();
+        for (AiAgentResponse.RetrievalHit hit : ai.retrieval().hits()) {
+            hits.put(hit.chunkId(), hit);
+        }
         List<ValidatedCitation> validated = new ArrayList<>();
-        for (AiAgentResponse.Citation citation : citations) {
-            ValidatedCitation source = jdbcTemplate.query(
-                    """
-                            select pp.id as paragraph_id, pp.page_no, pp.text, pp.bbox_json,
-                                   p.id as paper_id, p.original_filename
-                            from paper_paragraphs pp
-                            join papers p on p.id = pp.paper_id
-                            join knowledge_bases kb on kb.id = p.knowledge_base_id
-                            where pp.id = ? and p.id = ? and kb.id = ?
-                              and p.owner_id = ? and kb.owner_id = ?
-                            """,
-                    (rs, rowNum) -> new ValidatedCitation(
-                            citation.label(), rs.getLong("paper_id"), rs.getString("original_filename"),
-                            rs.getLong("paragraph_id"), rs.getInt("page_no"), rs.getString("text"),
-                            rs.getString("bbox_json"), citation.supportClaim()),
-                    citation.paragraphId(), citation.paperId(), session.knowledgeBaseId(),
-                    session.userId(), session.userId()
-            ).stream().findFirst().orElseThrow(QaResponseInvalidException::new);
+        for (AiAgentResponse.Citation citation : ai.citations()) {
+            AiAgentResponse.RetrievalHit hit = hits.get(citation.chunkId());
+            if (hit == null || !citation.paperId().equals(hit.paperId())
+                    || !hit.paragraphIds().contains(citation.paragraphId())) {
+                throw new QaResponseInvalidException();
+            }
+            ParagraphCandidate selected = selectCitationParagraph(
+                    findCitationCandidates(session, citation, hit), citation);
+            ValidatedCitation source = new ValidatedCitation(
+                    citation.label(), selected.paperId(), selected.paperTitle(),
+                    selected.paragraphId(), selected.pageNo(), selected.text(), selected.bboxJson(),
+                    citation.supportClaim());
             validated.add(source);
         }
         return validated;
+    }
+
+    private List<ParagraphCandidate> findCitationCandidates(
+            QaSessionAccess session,
+            AiAgentResponse.Citation citation,
+            AiAgentResponse.RetrievalHit hit
+    ) {
+        if (hit.paragraphIds().isEmpty()) {
+            throw new QaResponseInvalidException();
+        }
+        String placeholders = hit.paragraphIds().stream().map(id -> "?").collect(Collectors.joining(","));
+        List<Object> args = new ArrayList<>(hit.paragraphIds());
+        args.add(citation.paperId());
+        args.add(session.knowledgeBaseId());
+        args.add(session.userId());
+        args.add(session.userId());
+        Map<Long, ParagraphCandidate> candidatesById = jdbcTemplate.query(
+                """
+                        select pp.id as paragraph_id, pp.page_no, pp.text, pp.bbox_json,
+                               p.id as paper_id, p.original_filename
+                        from paper_paragraphs pp
+                        join papers p on p.id = pp.paper_id
+                        join knowledge_bases kb on kb.id = p.knowledge_base_id
+                        where pp.id in (%s) and p.id = ? and kb.id = ?
+                          and p.owner_id = ? and kb.owner_id = ?
+                        """.formatted(placeholders),
+                (rs, rowNum) -> new ParagraphCandidate(
+                        rs.getLong("paper_id"), rs.getString("original_filename"),
+                        rs.getLong("paragraph_id"), rs.getInt("page_no"),
+                        rs.getString("text"), rs.getString("bbox_json")),
+                args.toArray()
+        ).stream().collect(Collectors.toMap(
+                ParagraphCandidate::paragraphId,
+                candidate -> candidate,
+                (left, right) -> left,
+                LinkedHashMap::new));
+        List<ParagraphCandidate> candidates = new ArrayList<>();
+        for (Long paragraphId : hit.paragraphIds()) {
+            ParagraphCandidate candidate = candidatesById.get(paragraphId);
+            if (candidate == null) {
+                throw new QaResponseInvalidException();
+            }
+            candidates.add(candidate);
+        }
+        return candidates;
+    }
+
+    private ParagraphCandidate selectCitationParagraph(
+            List<ParagraphCandidate> candidates,
+            AiAgentResponse.Citation citation
+    ) {
+        ParagraphCandidate best = null;
+        int bestScore = Integer.MIN_VALUE;
+        int bestPreferred = Integer.MIN_VALUE;
+        for (ParagraphCandidate candidate : candidates) {
+            int score = scoreParagraph(candidate.text(), citation.quoteText(), citation.supportClaim());
+            int preferred = candidate.paragraphId().equals(citation.paragraphId()) ? 1 : 0;
+            if (best == null || score > bestScore || (score == bestScore && preferred > bestPreferred)) {
+                best = candidate;
+                bestScore = score;
+                bestPreferred = preferred;
+            }
+        }
+        if (best == null) {
+            throw new QaResponseInvalidException();
+        }
+        return best;
+    }
+
+    private int scoreParagraph(String paragraph, String quote, String supportClaim) {
+        String text = normalize(paragraph);
+        String normalizedQuote = normalize(quote);
+        int score = 0;
+        if (!normalizedQuote.isBlank()) {
+            if (text.equals(normalizedQuote)) {
+                score += 1000;
+            } else if (text.contains(normalizedQuote) || normalizedQuote.contains(text)) {
+                score += 500;
+            }
+        }
+        String query = normalize((quote == null ? "" : quote) + " " + (supportClaim == null ? "" : supportClaim));
+        Set<String> tokens = new LinkedHashSet<>(List.of(query.split("[^\\p{L}\\p{N}]+")));
+        tokens.removeIf(token -> token.length() < 2);
+        for (String token : tokens) {
+            if (text.contains(token)) {
+                score++;
+            }
+        }
+        return score;
+    }
+
+    private String normalize(String value) {
+        return value == null ? "" : value.toLowerCase();
     }
 
     @Transactional
@@ -216,7 +310,7 @@ public class QaRepository {
     ) {
         assertSessionOwned(session);
         validateRetrievalSources(session, ai.retrieval().hits());
-        List<ValidatedCitation> currentCitations = validateCitationSources(session, ai.citations());
+        List<ValidatedCitation> currentCitations = validateCitationSources(session, ai);
         Long messageId = insertMessage(session.sessionId(), "ASSISTANT", ai.answer(), request.answerMode().value(),
                 ai.evidenceLevel(), "SUCCEEDED", null, ai.uncertainty());
         List<QaAnswerResponse.Citation> savedCitations = currentCitations.stream()
@@ -445,5 +539,15 @@ record ValidatedCitation(
         String quoteText,
         String bboxJson,
         String supportClaim
+) {
+}
+
+record ParagraphCandidate(
+        Long paperId,
+        String paperTitle,
+        Long paragraphId,
+        Integer pageNo,
+        String text,
+        String bboxJson
 ) {
 }

@@ -107,6 +107,33 @@ class QaMessageApiTest {
     }
 
     @Test
+    void mergedChunkCitationPersistsBestMatchingParagraphInsteadOfFirstParagraph() throws Exception {
+        insertParagraph(7004L, 4001L, 6, "Later paragraph states Dataset B supports the claim.", null, "merged-chunk");
+        AiAgentResponse.Retrieval retrieval = new AiAgentResponse.Retrieval(
+                List.of("merged-chunk"),
+                List.of(new AiAgentResponse.RetrievalHit("merged-chunk", 4001L, List.of(7001L, 7004L))),
+                8, false);
+        when(agentClient.answer(any())).thenReturn(new AiAgentResponse(
+                "ANSWERED", answer("C1"),
+                List.of(new AiAgentResponse.Citation("C1", "merged-chunk", 4001L, 7001L, 3,
+                        "Later paragraph states Dataset B supports the claim.", "Dataset B supports claim")),
+                "HIGH", List.of(new AiAgentResponse.RetrievedPaper(4001L, 0.82)), "Limited.", null,
+                List.of(), List.of(), retrieval));
+
+        String body = submitQuestion().andExpect(status().isOk())
+                .andExpect(jsonPath("$.citations[0].paragraphId").value(7004))
+                .andExpect(jsonPath("$.citations[0].pageNo").value(6))
+                .andExpect(jsonPath("$.citations[0].quoteText").value("Later paragraph states Dataset B supports the claim."))
+                .andReturn().getResponse().getContentAsString();
+
+        long messageId = objectMapper.readTree(body).get("messageId").asLong();
+        assertThat(jdbcTemplate.queryForMap("select paragraph_id,page_no,quote_text from qa_citations where message_id=?", messageId))
+                .containsEntry("paragraph_id", 7004L)
+                .containsEntry("page_no", 6)
+                .containsEntry("quote_text", "Later paragraph states Dataset B supports the claim.");
+    }
+
+    @Test
     void qaApi003PersistsRefusalAndRetrievalWithoutCitation() throws Exception {
         when(agentClient.answer(any())).thenReturn(refused());
 

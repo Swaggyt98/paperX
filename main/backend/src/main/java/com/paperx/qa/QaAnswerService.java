@@ -40,7 +40,7 @@ public class QaAnswerService {
             if (ai.isRefused()) {
                 return repository.saveRefusal(session, userMessageId, request, ai);
             }
-            repository.validateCitationSources(session, ai.citations());
+            repository.validateCitationSources(session, ai);
             return repository.saveAnswered(session, userMessageId, request, ai);
         } catch (QaModelFailedException exception) {
             repository.saveFailure(session, request, "QA_MODEL_FAILED");
