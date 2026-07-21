@@ -11,6 +11,7 @@ dynamic = ["dependencies"]
 [project.scripts]
 paperx-parse-worker = "app.core.rabbitmq_worker:main"
 paperx-embedding-worker = "app.core.embedding_worker:main"
+paperx-qa-eval = "app.eval.qa_runner:main"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

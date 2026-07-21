@@ -8,6 +8,7 @@ from app.agent.models import AgentCitation, AgentResult, AnswerMode, EvidenceLev
 from app.agent.prompts import INFERENCE_NOTICE
 from app.eval.qa_models import QaEvalCase, QaEvalResult
 from app.eval.qa_runner import (
+    apply_human_review,
     build_offline_workflow,
     evaluate_case,
     load_cases,
@@ -464,3 +465,58 @@ def test_generic_run_uses_index_identity_not_offline_fixture_ids(tmp_path) -> No
     run(case_path, workflow)
 
     assert workflow.calls == [(1, 1)]
+
+
+def test_reviewed_50_case_quality_gate_applies_human_metrics(tmp_path) -> None:
+    categories = (
+        ["refusal"] * 5
+        + ["inference"] * 5
+        + ["conflict"] * 10
+        + ["citation"] * 10
+        + ["factual_qa"] * 20
+    )
+    results = [
+        QaEvalResult(
+            case_id=f"EVAL-50-{index:03d}",
+            category=category,
+            structure_complete=True,
+            citation_labels_present=True,
+            required_evidence_hit=True,
+            forbidden_behavior_found=False,
+            refusal_correct=True,
+            inference_notice_present=category == "inference",
+            behavior_correct=True,
+        )
+        for index, category in enumerate(categories, start=1)
+    ]
+    review_path = tmp_path / "review.json"
+    review_path.write_text(
+        json.dumps(
+            [
+                {
+                    "case_id": result.case_id,
+                    "acceptable": True,
+                    "citation_hit": result.category != "refusal",
+                    "evidence_level_consistent": True,
+                }
+                for result in results
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    reviewed = apply_human_review(results, review_path)
+    summary = summarize(reviewed)
+
+    assert reviewed[0].acceptable is True
+    assert reviewed[0].evidence_level_consistent is True
+    assert summary.total == 50
+    assert summary.expert_case_count_met is True
+    assert summary.acceptable_threshold_met is True
+    assert summary.citation_threshold_met is True
+    assert summary.refusal_threshold_met is True
+    assert summary.inference_threshold_met is True
+    assert summary.conflict_threshold_met is True
+    assert summary.evidence_level_threshold_met is True
+    assert summary.quality_gate_passed is True
+    assert summarize(reviewed[:49]).quality_gate_passed is False

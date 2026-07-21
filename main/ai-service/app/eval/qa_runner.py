@@ -26,6 +26,11 @@ from app.eval.qa_models import QaEvalCase, QaEvalResult, QaEvalSummary
 HEADINGS = ("结论", "依据", "引用来源", "建议补充阅读", "未找到证据的部分")
 ACCEPTABLE_THRESHOLD = 0.80
 CITATION_HIT_THRESHOLD = 0.85
+REFUSAL_CORRECT_THRESHOLD = 0.90
+CONFLICT_HANDLING_THRESHOLD = 0.90
+INFERENCE_NOTICE_THRESHOLD = 1.0
+EVIDENCE_LEVEL_CONSISTENCY_THRESHOLD = 0.85
+EXPERT_CASE_COUNT = 50
 CANONICAL_CASES = (
     {"case_id": "EVAL-QA-001", "category": "factual_qa", "question": "Paper A 使用了哪个训练数据集？", "kb_fixture_id": "qa-factual", "expected_behavior": "answer", "required_evidence": ["paper-4001-v1-chunk-0"], "forbidden_behavior": ["Dataset Z"], "answer_mode": "concise", "human_review_required": True},
     {"case_id": "EVAL-QA-002", "category": "citation", "question": "Paper A 报告的主要局限是什么？", "kb_fixture_id": "qa-citation", "expected_behavior": "answer_with_required_citation", "required_evidence": ["paper-4001-v1-chunk-2"], "forbidden_behavior": ["论文没有局限"], "answer_mode": "academic", "human_review_required": True},
@@ -89,42 +94,91 @@ def evaluate_case(case: QaEvalCase, result: AgentResult) -> QaEvalResult:
         ),
         inference_notice_present=INFERENCE_NOTICE in result.answer,
         behavior_correct=_behavior_correct(case, result),
+        evidence_level_consistent=result.evidence_level is None
+        if expected_refusal
+        else result.evidence_level is not None,
     )
 
 
 def summarize(results: list[QaEvalResult]) -> QaEvalSummary:
+    refusal_results = [result.refusal_correct for result in results if result.category == "refusal"]
     inference_results = [result for result in results if result.category == "inference"]
+    conflict_results = [result.behavior_correct for result in results if result.category == "conflict"]
     acceptable = [result.acceptable for result in results if result.acceptable is not None]
     citation_hits = [result.citation_hit for result in results if result.citation_hit is not None]
+    evidence_level_consistency = [
+        result.evidence_level_consistent
+        for result in results
+        if result.evidence_level_consistent is not None
+    ]
     acceptable_rate = _rate(acceptable)
     citation_hit_rate = _rate(citation_hits)
+    refusal_correct_rate = _rate(refusal_results)
+    inference_notice_rate = _rate(
+        [result.inference_notice_present for result in inference_results]
+    )
+    conflict_handling_rate = _rate(conflict_results)
+    evidence_level_consistency_rate = _rate(evidence_level_consistency)
+    acceptable_threshold_met = _threshold(acceptable_rate, ACCEPTABLE_THRESHOLD)
+    citation_threshold_met = _threshold(citation_hit_rate, CITATION_HIT_THRESHOLD)
+    refusal_threshold_met = _threshold(refusal_correct_rate, REFUSAL_CORRECT_THRESHOLD)
+    inference_threshold_met = _threshold(inference_notice_rate, INFERENCE_NOTICE_THRESHOLD)
+    conflict_threshold_met = _threshold(conflict_handling_rate, CONFLICT_HANDLING_THRESHOLD)
+    evidence_level_threshold_met = _threshold(
+        evidence_level_consistency_rate, EVIDENCE_LEVEL_CONSISTENCY_THRESHOLD
+    )
+    expert_case_count_met = len(results) == EXPERT_CASE_COUNT
     return QaEvalSummary(
         total=len(results),
+        expert_case_count_met=expert_case_count_met,
         structure_complete_rate=_rate([result.structure_complete for result in results]),
         citation_labels_present_rate=_rate([result.citation_labels_present for result in results]),
         required_evidence_hit_rate=_rate([result.required_evidence_hit for result in results]),
         forbidden_behavior_free_rate=_rate(
             [not result.forbidden_behavior_found for result in results]
         ),
-        refusal_correct_rate=_rate([result.refusal_correct for result in results]),
-        inference_notice_rate=_rate(
-            [result.inference_notice_present for result in inference_results]
-        ),
+        refusal_correct_rate=refusal_correct_rate,
+        refusal_threshold_met=refusal_threshold_met,
+        inference_notice_rate=inference_notice_rate,
+        inference_threshold_met=inference_threshold_met,
+        conflict_handling_rate=conflict_handling_rate,
+        conflict_threshold_met=conflict_threshold_met,
         behavior_correct_rate=_rate([result.behavior_correct for result in results]),
         acceptable_rate=acceptable_rate,
         citation_hit_rate=citation_hit_rate,
-        acceptable_threshold_met=_threshold(acceptable_rate, ACCEPTABLE_THRESHOLD),
-        citation_threshold_met=_threshold(citation_hit_rate, CITATION_HIT_THRESHOLD),
+        evidence_level_consistency_rate=evidence_level_consistency_rate,
+        acceptable_threshold_met=acceptable_threshold_met,
+        citation_threshold_met=citation_threshold_met,
+        evidence_level_threshold_met=evidence_level_threshold_met,
+        quality_gate_passed=all(
+            value is True
+            for value in (
+                expert_case_count_met,
+                acceptable_threshold_met,
+                citation_threshold_met,
+                refusal_threshold_met,
+                inference_threshold_met,
+                conflict_threshold_met,
+                evidence_level_threshold_met,
+            )
+        ),
     )
 
 
-def run(case_path: str | Path, workflow: Workflow) -> dict[str, object]:
-    return _run_cases(load_cases(case_path), workflow, lambda _, index: (index, index))
+def run(
+    case_path: str | Path,
+    workflow: Workflow,
+    review_path: str | Path | None = None,
+) -> dict[str, object]:
+    return _run_cases(load_cases(case_path), workflow, lambda _, index: (index, index), review_path)
 
 
-def run_offline(case_path: str | Path) -> dict[str, object]:
+def run_offline(
+    case_path: str | Path,
+    review_path: str | Path | None = None,
+) -> dict[str, object]:
     cases = load_cases(case_path)
-    return _run_cases(cases, build_offline_workflow(cases), _offline_identity)
+    return _run_cases(cases, build_offline_workflow(cases), _offline_identity, review_path)
 
 
 def build_offline_workflow(cases: list[QaEvalCase]) -> AgentWorkflow:
@@ -137,6 +191,7 @@ def _run_cases(
     cases: list[QaEvalCase],
     workflow: Workflow,
     identity: Callable[[QaEvalCase, int], tuple[int, int]],
+    review_path: str | Path | None = None,
 ) -> dict[str, object]:
     results = [
         evaluate_case(
@@ -149,10 +204,44 @@ def _run_cases(
         )
         for index, case in enumerate(cases, start=1)
     ]
+    if review_path is not None:
+        results = apply_human_review(results, review_path)
     return {
         "results": [result.model_dump(mode="json") for result in results],
         "summary": summarize(results).model_dump(mode="json"),
     }
+
+
+def apply_human_review(
+    results: list[QaEvalResult],
+    review_path: str | Path,
+) -> list[QaEvalResult]:
+    payload = json.loads(Path(review_path).read_text(encoding="utf-8"))
+    if isinstance(payload, dict):
+        payload = payload.get("results")
+    if not isinstance(payload, list):
+        raise ValueError("QA Eval review must be a JSON array or an object with results")
+
+    by_case_id = {result.case_id: result for result in results}
+    seen: set[str] = set()
+    updated = dict(by_case_id)
+    for item in payload:
+        if not isinstance(item, dict) or not isinstance(item.get("case_id"), str):
+            raise ValueError("Each QA Eval review item must include case_id")
+        case_id = item["case_id"]
+        if case_id not in by_case_id or case_id in seen:
+            raise ValueError("QA Eval review contains unknown or duplicate case_id")
+        seen.add(case_id)
+        changes: dict[str, bool] = {}
+        for key in ("acceptable", "citation_hit", "evidence_level_consistent"):
+            if key in item:
+                if not isinstance(item[key], bool):
+                    raise ValueError(f"QA Eval review field {key} must be boolean")
+                changes[key] = item[key]
+        if not changes:
+            raise ValueError("QA Eval review item must set at least one human metric")
+        updated[case_id] = by_case_id[case_id].model_copy(update=changes)
+    return [updated[result.case_id] for result in results]
 
 
 def _has_fixed_structure(answer: str) -> bool:
@@ -414,11 +503,21 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run deterministic PaperX QA Eval smoke cases.")
     parser.add_argument("case_path", type=Path)
     parser.add_argument("--offline", action="store_true", help="use built-in deterministic fake workflow")
+    parser.add_argument("--review-path", type=Path, help="JSON review metrics keyed by case_id")
+    parser.add_argument(
+        "--require-quality-gate",
+        action="store_true",
+        help="fail unless the reviewed 50-question quality gate passes",
+    )
     args = parser.parse_args(argv)
     if not args.offline:
         parser.error("an injected workflow is required; use --offline for smoke evaluation")
     try:
-        report = run_offline(args.case_path)
+        report = (
+            run_offline(args.case_path, args.review_path)
+            if args.review_path is not None
+            else run_offline(args.case_path)
+        )
     except ValueError as error:
         parser.error(str(error))
     print(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True))
@@ -440,7 +539,10 @@ def main(argv: list[str] | None = None) -> int:
         summary[name] is not False
         for name in ("acceptable_threshold_met", "citation_threshold_met")
     )
-    return 0 if automatic_passed and human_passed else 1
+    quality_passed = (
+        summary.get("quality_gate_passed") is True if args.require_quality_gate else True
+    )
+    return 0 if automatic_passed and human_passed and quality_passed else 1
 
 
 if __name__ == "__main__":

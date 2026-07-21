@@ -40,18 +40,27 @@ class QaEvalResult(BaseModel):
     behavior_correct: bool
     acceptable: bool | None = None
     citation_hit: bool | None = None
+    evidence_level_consistent: bool | None = None
 
 
 class QaEvalSummary(BaseModel):
     total: int
+    expert_case_count_met: bool
     structure_complete_rate: float | None
     citation_labels_present_rate: float | None
     required_evidence_hit_rate: float | None
     forbidden_behavior_free_rate: float | None
     refusal_correct_rate: float | None
+    refusal_threshold_met: bool | None
     inference_notice_rate: float | None
+    inference_threshold_met: bool | None
+    conflict_handling_rate: float | None
+    conflict_threshold_met: bool | None
     behavior_correct_rate: float | None
     acceptable_rate: float | None
     citation_hit_rate: float | None
+    evidence_level_consistency_rate: float | None
     acceptable_threshold_met: bool | None
     citation_threshold_met: bool | None
+    evidence_level_threshold_met: bool | None
+    quality_gate_passed: bool
