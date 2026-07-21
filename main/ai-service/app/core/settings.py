@@ -1,8 +1,21 @@
 from dataclasses import dataclass, field
 import os
+from pathlib import Path
+
+from dotenv import dotenv_values
 
 
 LOCAL_INTERNAL_TOKEN = "paperx-local-development-token"
+PROJECT_ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
+
+
+def load_project_env(path: Path = PROJECT_ENV_FILE) -> None:
+    for name, value in dotenv_values(path).items():
+        if name.startswith(("LLM_", "QA_")) and value is not None:
+            os.environ.setdefault(name, value)
+
+
+load_project_env()
 
 
 def _internal_token() -> str:
@@ -43,8 +56,14 @@ class Settings:
     )
     embedding_model: str = os.getenv("EMBEDDING_MODEL", "BAAI/bge-small-zh-v1.5")
     embedding_dimension: int = int(os.getenv("EMBEDDING_DIMENSION", "512"))
-    llm_base_url: str = os.getenv("LLM_BASE_URL", "https://api.openai.com/v1")
-    llm_api_key: str = os.getenv("LLM_API_KEY", "")
-    llm_model: str = os.getenv("LLM_MODEL", "")
-    llm_timeout_seconds: float = float(os.getenv("LLM_TIMEOUT_SECONDS", "60"))
-    qa_retrieval_top_k: int = int(os.getenv("QA_RETRIEVAL_TOP_K", "8"))
+    llm_base_url: str = field(
+        default_factory=lambda: os.getenv("LLM_BASE_URL", "https://api.openai.com/v1")
+    )
+    llm_api_key: str = field(default_factory=lambda: os.getenv("LLM_API_KEY", ""))
+    llm_model: str = field(default_factory=lambda: os.getenv("LLM_MODEL", ""))
+    llm_timeout_seconds: float = field(
+        default_factory=lambda: float(os.getenv("LLM_TIMEOUT_SECONDS", "60"))
+    )
+    qa_retrieval_top_k: int = field(
+        default_factory=lambda: int(os.getenv("QA_RETRIEVAL_TOP_K", "8"))
+    )

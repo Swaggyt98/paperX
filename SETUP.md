@@ -36,7 +36,7 @@ cd paperX
 Copy-Item main/.env.example main/.env
 ```
 
-`main/.env` 只会被 Docker Compose 自动读取，用于 MySQL、RabbitMQ、MinIO 和 Milvus。手动启动的 Spring Boot 与 Python 进程不会自动读取该文件；需要将本节后续启动命令中的变量显式设置到对应进程。本地 profile 内置了一组仅供开发机使用的匹配服务令牌，因此不需要在每个终端手工维护令牌。
+`main/.env` 会被 Docker Compose 自动读取，用于 MySQL、RabbitMQ、MinIO 和 Milvus；AI 服务还会自动读取其中以 `LLM_` 和 `QA_` 开头的 Agent 配置。手动启动的 Spring Boot 不会自动读取该文件。本地 profile 内置了一组仅供开发机使用的匹配服务令牌，因此不需要在每个终端手工维护令牌。
 
 本地默认端口：
 
@@ -154,16 +154,13 @@ mvn spring-boot:run
 
 ### AI HTTP 服务
 
-仅调用 `POST /api/v1/agent/answer` 时必须配置 `LLM_API_KEY` 和 `LLM_MODEL`；`/health`、PDF 解析、Embedding 与对应自动化测试不需要真实 LLM 凭据。`LLM_BASE_URL` 支持 OpenAI-compatible API，`QA_RETRIEVAL_TOP_K` 在本阶段必须保持为 `8`。不要把真实 API key 提交到 `.env.example`、源码或日志。
+AI 服务启动时会自动读取 `main/.env` 中的 `LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL`、`LLM_TIMEOUT_SECONDS` 和 `QA_RETRIEVAL_TOP_K`，无需每次在 PowerShell 中设置变量；已经存在的环境变量仍会覆盖文件默认值。首次使用时复制 `main/.env.example` 为 `main/.env` 并填写模型配置即可。`main/.env` 已被 Git 忽略，不要把真实 API key 提交到 `.env.example`、源码或日志。
+
+仅调用 `POST /api/v1/agent/answer` 时必须填写 `LLM_API_KEY` 和 `LLM_MODEL`；`/health`、PDF 解析、Embedding 与对应自动化测试不需要真实 LLM 凭据。`LLM_BASE_URL` 支持任意 OpenAI-compatible API，`QA_RETRIEVAL_TOP_K` 在本阶段保持为 `8`。
 
 ```powershell
 conda activate paperx-ai
 cd E:\paperX\main\ai-service
-$env:LLM_BASE_URL = "https://api.openai.com/v1"
-$env:LLM_API_KEY = "<your-openai-compatible-key>"
-$env:LLM_MODEL = "<your-model>"
-$env:LLM_TIMEOUT_SECONDS = "60"
-$env:QA_RETRIEVAL_TOP_K = "8"
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
