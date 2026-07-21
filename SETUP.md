@@ -218,7 +218,7 @@ $sql | docker compose exec -T mysql sh -lc 'mysql -u"$MYSQL_USER" -p"$MYSQL_PASS
 cd ..
 ```
 
-这两个账号不写入 `user_roles`。当前 `SecurityConfig` 对用户 API 的要求是 `authenticated`，没有角色限制，因此空角色集合可用于当前 QA 验收；`paid_enabled=TRUE` 用于允许上传和解析论文。
+这两个账号不写入 `user_roles`。当前 `SecurityConfig` 对用户 API 的要求是 `authenticated`，没有角色限制，因此空角色集合可用于当前 QA 验收；`paid_enabled=TRUE` 仅用于与项目现有本地验收用户资料保持一致，当前上传和解析接口不基于该字段做授权判断。
 
 1. 打开 `http://localhost:3000`。
 2. 使用 `paperx_qa_owner` 登录。
