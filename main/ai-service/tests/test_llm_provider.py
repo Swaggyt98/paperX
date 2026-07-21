@@ -1,5 +1,6 @@
 import pytest
 from langchain_core.exceptions import OutputParserException
+from langchain_core.messages import AIMessage
 
 from app.agent.models import (
     AnswerDraft,
@@ -278,6 +279,7 @@ class FakeStructuredRunnable:
     def invoke(self, messages: object) -> object:
         assert messages
         self.owner.invocations.append(self.method)
+        self.owner.messages_by_method[self.method] = messages
         result = self.owner.results[self.method]
         if isinstance(result, Exception):
             raise result
@@ -285,10 +287,22 @@ class FakeStructuredRunnable:
 
 
 class NegotiatingChatModel:
-    def __init__(self, results: dict[str, object]) -> None:
+    def __init__(
+        self, results: dict[str, object], plain_result: object | None = None
+    ) -> None:
         self.results = results
+        self.plain_result = plain_result
         self.requested_methods: list[str] = []
         self.invocations: list[str] = []
+        self.messages_by_method: dict[str, object] = {}
+        self.plain_messages: object | None = None
+
+    def invoke(self, messages: object) -> object:
+        self.invocations.append("prompt_json")
+        self.plain_messages = messages
+        if isinstance(self.plain_result, Exception):
+            raise self.plain_result
+        return self.plain_result
 
     def with_structured_output(
         self, schema: type[object], *, method: str
@@ -307,6 +321,12 @@ def direct_judgment() -> EvidenceJudgment:
             )
         ]
     )
+
+
+VALID_JUDGMENT_JSON = (
+    '{"decisions":[{"chunk_id":"paper-1-v1-chunk-0",'
+    '"support":"DIRECT"}],"conflict_views":[]}'
+)
 
 
 def negotiating_provider(model: object) -> OpenAICompatibleLLMProvider:
@@ -369,3 +389,87 @@ def test_provider_does_not_negotiate_after_timeout() -> None:
         provider.judge("What dataset?", provider_hits())
 
     assert model.invocations == ["json_schema"]
+
+
+@pytest.mark.parametrize(
+    "content",
+    [VALID_JUDGMENT_JSON, f"```json\n{VALID_JUDGMENT_JSON}\n```"],
+)
+def test_provider_falls_back_to_validated_prompt_json(content: str) -> None:
+    model = NegotiatingChatModel(
+        {
+            "json_schema": FakeStatusError(400),
+            "function_calling": FakeStatusError(400),
+            "json_mode": FakeStatusError(422),
+        },
+        plain_result=AIMessage(content=content),
+    )
+    provider = negotiating_provider(model)
+
+    result = provider.judge("What dataset?", provider_hits())
+
+    assert result.decisions[0].support is SupportLabel.DIRECT
+    assert model.invocations == [
+        "json_schema",
+        "function_calling",
+        "json_mode",
+        "prompt_json",
+    ]
+    assert "JSON Schema" in str(model.plain_messages)
+
+
+def test_json_mode_receives_the_pydantic_json_schema() -> None:
+    model = NegotiatingChatModel(
+        {
+            "json_schema": FakeStatusError(400),
+            "function_calling": FakeStatusError(400),
+            "json_mode": direct_judgment(),
+        }
+    )
+    provider = negotiating_provider(model)
+
+    provider.judge("What dataset?", provider_hits())
+
+    assert "chunk_id" in str(model.messages_by_method["json_mode"])
+    assert "conflict_views" in str(model.messages_by_method["json_mode"])
+
+
+@pytest.mark.parametrize(
+    "content", ["not json", 'prefix {"decisions": []}', '{"decisions": []']
+)
+def test_provider_rejects_invalid_prompt_json(content: str) -> None:
+    model = NegotiatingChatModel(
+        {
+            "json_schema": FakeStatusError(400),
+            "function_calling": FakeStatusError(400),
+            "json_mode": FakeStatusError(400),
+        },
+        plain_result=AIMessage(content=content),
+    )
+    provider = negotiating_provider(model)
+
+    with pytest.raises(InvalidAgentOutput, match="invalid structured model output"):
+        provider.judge("What dataset?", provider_hits())
+
+
+def test_provider_renegotiates_when_cached_method_becomes_incompatible() -> None:
+    model = NegotiatingChatModel(
+        {
+            "json_schema": FakeStatusError(400),
+            "function_calling": direct_judgment(),
+            "json_mode": direct_judgment(),
+        }
+    )
+    provider = negotiating_provider(model)
+    provider.judge("first", provider_hits())
+    model.results["function_calling"] = FakeStatusError(400)
+
+    provider.judge("second", provider_hits())
+    provider.judge("third", provider_hits())
+
+    assert model.invocations[-4:] == [
+        "function_calling",
+        "json_schema",
+        "json_mode",
+        "json_mode",
+    ]
