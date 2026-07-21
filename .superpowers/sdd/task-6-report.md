@@ -105,3 +105,15 @@ A separate screenshot pass was not practical because the Playwright-owned Window
 - Production build: `npm run build` passed and emitted `/knowledge-bases/[id]/qa`.
 - Selected Playwright run: 10/10 assertions passed (six workbench plus four QA/citation-navigation scenarios); only the owned-server wrapper teardown exceeded the 180-second bound.
 - `git diff --check` passed.
+
+### Final review race fixes
+
+- Added two focused regressions for obsolete asynchronous failures: a rejected manual create after switching knowledge bases, and a send failure whose history reload overlaps a knowledge-base switch.
+- RED: `npx vitest run src/tests/qa-components.test.tsx -t "does not show" --reporter=verbose` — 2 failed / 13 skipped; the old errors appeared in the newer workspace.
+- GREEN: the same focused race command passed 2/2, with 13 skipped.
+- Added an operation-generation check immediately before each deferred error write; no new state or abstraction was introduced.
+- Narrowed persisted `QaMessageStatus` to `SUCCEEDED | REFUSED | FAILED`; `ANSWERED` remains limited to the synchronous answer API contract.
+- Focused final run: `npx vitest run src/tests/api.test.ts src/tests/qa-components.test.tsx --reporter=verbose` — 2 files / 25 tests passed.
+- Full final run: `npx vitest run` — 4 files / 32 tests passed.
+- Production build: `npm run build` passed and emitted `/knowledge-bases/[id]/qa`.
+- E2E was not rerun because no E2E behavior or fixture changed in this final review pass.

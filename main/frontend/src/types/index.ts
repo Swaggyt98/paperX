@@ -99,7 +99,7 @@ export type AnswerMode =
 
 export type EvidenceLevel = "HIGH" | "MEDIUM" | "LOW";
 export type QaAnswerStatus = "ANSWERED" | "REFUSED";
-export type QaMessageStatus = "SUCCEEDED" | QaAnswerStatus | "FAILED";
+export type QaMessageStatus = "SUCCEEDED" | "REFUSED" | "FAILED";
 export type QaMessageRole = "USER" | "ASSISTANT";
 
 export type QaCitation = {

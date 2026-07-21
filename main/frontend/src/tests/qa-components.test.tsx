@@ -91,7 +91,7 @@ describe("AnswerMessage", () => {
           role: "ASSISTANT",
           content: "## 依据\n\n| 方法 | 数据集 |\n| --- | --- |\n| Transformer | WMT |\n\n<span data-testid=\"unsafe-html\">不应作为 HTML</span>",
           answerMode: "table_compare",
-          status: "ANSWERED",
+          status: "SUCCEEDED",
           evidenceLevel: "MEDIUM",
           uncertainty: "当前知识库只包含一组实验结果。",
           missingEvidence: [],
@@ -262,6 +262,49 @@ describe("QaWorkspace", () => {
 
     expect(screen.queryByRole("button", { name: /旧知识库创建/ })).toBeNull();
     expect(screen.queryByText("Session 6101")).toBeNull();
+  });
+
+  it("does not show a rejected create error in a newer knowledge base", async () => {
+    const obsoleteCreate = deferred<{ sessionId: number }>();
+    vi.spyOn(apiClient, "listQaSessions")
+      .mockResolvedValueOnce({ list: [], total: 0 })
+      .mockResolvedValueOnce({ list: [], total: 0 });
+    vi.spyOn(apiClient, "createQaSession").mockReturnValueOnce(obsoleteCreate.promise);
+
+    const { rerender } = render(<QaWorkspace kbId={3001} />);
+    const title = screen.getByLabelText("新会话标题") as HTMLInputElement;
+    await waitFor(() => expect(title.disabled).toBe(false));
+    fireEvent.change(title, { target: { value: "旧知识库创建" } });
+    fireEvent.click(screen.getByRole("button", { name: "新建会话" }));
+    await waitFor(() => expect(apiClient.createQaSession).toHaveBeenCalledTimes(1));
+
+    rerender(<QaWorkspace kbId={3002} />);
+    await waitFor(() => expect(apiClient.listQaSessions).toHaveBeenCalledTimes(2));
+    await act(async () => obsoleteCreate.reject(new ApiClientError(403, "OLD_KB_FORBIDDEN", "forbidden")));
+
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("does not show a send error when the knowledge base changes during failure reload", async () => {
+    const obsoleteReload = deferred<{ session: ReturnType<typeof session>; messages: ReturnType<typeof userMessage>[] }>();
+    vi.spyOn(apiClient, "listQaSessions")
+      .mockResolvedValueOnce({ list: [], total: 0 })
+      .mockResolvedValueOnce({ list: [], total: 0 });
+    vi.spyOn(apiClient, "createQaSession").mockResolvedValueOnce({ sessionId: 6101 });
+    vi.spyOn(apiClient, "sendQaMessage").mockRejectedValueOnce(new ApiClientError(502, "OLD_QA_MODEL_FAILED", "failed"));
+    vi.spyOn(apiClient, "getQaSession").mockReturnValueOnce(obsoleteReload.promise);
+
+    const { rerender } = render(<QaWorkspace kbId={3001} />);
+    await waitFor(() => expect((screen.getByLabelText("研究问题") as HTMLTextAreaElement).disabled).toBe(false));
+    fireEvent.change(screen.getByLabelText("研究问题"), { target: { value: "旧知识库问题" } });
+    fireEvent.click(screen.getByRole("button", { name: "发送问题" }));
+    await waitFor(() => expect(apiClient.getQaSession).toHaveBeenCalledTimes(1));
+
+    rerender(<QaWorkspace kbId={3002} />);
+    await waitFor(() => expect(apiClient.listQaSessions).toHaveBeenCalledTimes(2));
+    await act(async () => obsoleteReload.resolve({ session: session(6101, "旧会话"), messages: [] }));
+
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("allows only one first-session creation across same-tick duplicate submits", async () => {

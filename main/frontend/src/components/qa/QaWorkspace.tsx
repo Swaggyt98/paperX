@@ -123,6 +123,7 @@ export function QaWorkspace({ kbId }: { kbId: Id }) {
       questionInput.current?.focus();
       return true;
     } catch (error) {
+      if (operation !== operationId.current) return false;
       setErrorCode(error instanceof ApiClientError ? error.code : "QA_SESSION_CREATE_FAILED");
       return false;
     } finally {
@@ -158,6 +159,7 @@ export function QaWorkspace({ kbId }: { kbId: Id }) {
           // loadSession already preserves the stable history-load error code.
         }
       }
+      if (operation !== operationId.current) return;
       setErrorCode(sendErrorCode);
     } finally {
       finishOperation(operation);
