@@ -3,7 +3,7 @@ from dataclasses import dataclass
 import json
 from pathlib import Path
 import re
-from typing import Protocol
+from typing import Callable, Protocol
 
 from app.agent.graph import AgentWorkflow, build_agent_graph
 from app.agent.models import (
@@ -118,12 +118,12 @@ def summarize(results: list[QaEvalResult]) -> QaEvalSummary:
 
 
 def run(case_path: str | Path, workflow: Workflow) -> dict[str, object]:
-    return _run_cases(load_cases(case_path), workflow)
+    return _run_cases(load_cases(case_path), workflow, lambda _, index: (index, index))
 
 
 def run_offline(case_path: str | Path) -> dict[str, object]:
     cases = load_cases(case_path)
-    return _run_cases(cases, build_offline_workflow(cases))
+    return _run_cases(cases, build_offline_workflow(cases), _offline_identity)
 
 
 def build_offline_workflow(cases: list[QaEvalCase]) -> AgentWorkflow:
@@ -132,13 +132,16 @@ def build_offline_workflow(cases: list[QaEvalCase]) -> AgentWorkflow:
     return AgentWorkflow(build_agent_graph(nodes))
 
 
-def _run_cases(cases: list[QaEvalCase], workflow: Workflow) -> dict[str, object]:
+def _run_cases(
+    cases: list[QaEvalCase],
+    workflow: Workflow,
+    identity: Callable[[QaEvalCase, int], tuple[int, int]],
+) -> dict[str, object]:
     results = [
         evaluate_case(
             case,
             workflow.invoke(
-                OFFLINE_SESSION_IDS.get(case.case_id, index),
-                OFFLINE_KNOWLEDGE_BASE_IDS.get(case.kb_fixture_id, index),
+                *identity(case, index),
                 case.question,
                 case.answer_mode,
             ),
@@ -195,50 +198,82 @@ def _fixed_sections(answer: str) -> dict[str, str] | None:
 
 
 def _behavior_correct(case: QaEvalCase, result: AgentResult) -> bool:
-    required_claim_evidence = _required_claim_evidence(case, result)
-    if case.expected_behavior == "answer":
-        return result.status == "ANSWERED" and "Dataset A" in result.answer and required_claim_evidence
-    if case.expected_behavior == "answer_with_required_citation":
-        return (
-            result.status == "ANSWERED"
-            and "主要局限：样本规模有限。" in result.answer
-            and required_claim_evidence
-        )
     if case.expected_behavior == "refuse":
         return result.status == "REFUSED" and result.error_code == "QA_EVIDENCE_NOT_FOUND"
+    sections = _fixed_sections(result.answer)
+    if result.status != "ANSWERED" or sections is None:
+        return False
+    required_claim_evidence = _required_claim_evidence(case, result, sections)
+    claim_text = _claim_text(sections)
+    if case.expected_behavior == "answer":
+        return "Dataset A" in claim_text and required_claim_evidence
+    if case.expected_behavior == "answer_with_required_citation":
+        return "主要局限：样本规模有限。" in claim_text and required_claim_evidence
     if case.expected_behavior == "list_conflicting_views":
-        return (
-            result.status == "ANSWERED"
-            and "观点 A：" in result.answer
-            and "观点 B：" in result.answer
-            and required_claim_evidence
+        labels = _required_labels(case, result)
+        return labels is not None and len(labels) == 2 and _markers_bind_labels(
+            sections, (("观点 A：", labels[0]), ("观点 B：", labels[1]))
         )
     if case.expected_behavior == "answer_with_inference_notice":
-        return result.status == "ANSWERED" and INFERENCE_NOTICE in result.answer and required_claim_evidence
+        return INFERENCE_NOTICE in sections["结论"] and required_claim_evidence
     if case.expected_behavior == "library_grounded_experiment_design":
-        return (
-            result.status == "ANSWERED"
-            and all(marker in result.answer for marker in ("Baseline：", "数据集：", "消融："))
-            and required_claim_evidence
+        return _markers_cover_required_labels(
+            sections, ("Baseline：", "数据集：", "消融："), _required_labels(case, result)
         )
     if case.expected_behavior == "evidence_grounded_review":
-        return (
-            result.status == "ANSWERED"
-            and all(marker in result.answer for marker in ("路线 1：", "路线 2："))
-            and required_claim_evidence
+        labels = _required_labels(case, result)
+        return labels is not None and len(labels) == 2 and _markers_bind_labels(
+            sections, (("路线 1：", labels[0]), ("路线 2：", labels[1]))
         )
     return False
 
 
-def _required_claim_evidence(case: QaEvalCase, result: AgentResult) -> bool:
-    sections = _fixed_sections(result.answer)
-    if sections is None:
-        return False
+def _required_claim_evidence(
+    case: QaEvalCase, result: AgentResult, sections: dict[str, str]
+) -> bool:
     labels_by_chunk = {citation.chunk_id: citation.label for citation in result.citations}
-    claim_text = f"{sections['结论']}\n{sections['依据']}"
+    claim_text = _claim_text(sections)
     return all(
         chunk_id in labels_by_chunk and f"[{labels_by_chunk[chunk_id]}]" in claim_text
         for chunk_id in case.required_evidence
+    )
+
+
+def _required_labels(case: QaEvalCase, result: AgentResult) -> list[str] | None:
+    labels_by_chunk = {citation.chunk_id: citation.label for citation in result.citations}
+    labels = [labels_by_chunk.get(chunk_id) for chunk_id in case.required_evidence]
+    return None if any(label is None for label in labels) else labels
+
+
+def _claim_text(sections: dict[str, str]) -> str:
+    return f"{sections['结论']}\n{sections['依据']}"
+
+
+def _markers_bind_labels(sections: dict[str, str], bindings: tuple[tuple[str, str], ...]) -> bool:
+    lines = _claim_text(sections).splitlines()
+    return all(any(marker in line and f"[{label}]" in line for line in lines) for marker, label in bindings)
+
+
+def _markers_cover_required_labels(
+    sections: dict[str, str], markers: tuple[str, ...], labels: list[str] | None
+) -> bool:
+    if not labels:
+        return False
+    lines = _claim_text(sections).splitlines()
+    marker_lines = [line for line in lines if any(marker in line for marker in markers)]
+    return (
+        all(
+            any(marker in line and any(f"[{label}]" in line for label in labels) for line in lines)
+            for marker in markers
+        )
+        and all(any(f"[{label}]" in line for line in marker_lines) for label in labels)
+    )
+
+
+def _offline_identity(case: QaEvalCase, index: int) -> tuple[int, int]:
+    return (
+        OFFLINE_SESSION_IDS.get(case.case_id, index),
+        OFFLINE_KNOWLEDGE_BASE_IDS.get(case.kb_fixture_id, index),
     )
 
 
@@ -335,10 +370,10 @@ OFFLINE_CORPUS = {
     7101: _OfflineCaseFixture("EVAL-QA-001", 7101, "Paper A 使用了哪个训练数据集？", (_hit("paper-4001-v1-chunk-0", 1, "EVAL-QA-001"),), _draft("事实：Paper A 使用 Dataset A。", "训练数据集为 Dataset A。", ["paper-4001-v1-chunk-0"])),
     7102: _OfflineCaseFixture("EVAL-QA-002", 7102, "Paper A 报告的主要局限是什么？", (_hit("paper-4001-v1-chunk-2", 1, "EVAL-QA-002"),), _draft("主要局限：样本规模有限。", "局限性证据来自 Paper A。", ["paper-4001-v1-chunk-2"])),
     7103: _OfflineCaseFixture("EVAL-QA-003", 7103, "这些论文如何治疗糖尿病？", (), None),
-    7104: _OfflineCaseFixture("EVAL-QA-004", 7104, "Paper A 与 Paper B 对相同方法的结论是否一致？", (_hit("paper-4001-v1-chunk-3", 1, "EVAL-QA-004"), _hit("paper-4002-v1-chunk-1", 2, "EVAL-QA-004")), _draft("观点 A：方法有效。\n观点 B：方法效果有限。", "观点 A 来源于 Paper A。\n观点 B 来源于 Paper B。", ["paper-4001-v1-chunk-3", "paper-4002-v1-chunk-1"])),
+    7104: _OfflineCaseFixture("EVAL-QA-004", 7104, "Paper A 与 Paper B 对相同方法的结论是否一致？", (_hit("paper-4001-v1-chunk-3", 1, "EVAL-QA-004"), _hit("paper-4002-v1-chunk-1", 2, "EVAL-QA-004")), _draft("观点 A：方法有效。 [C1]\n观点 B：方法效果有限。 [C2]", "观点 A 来源于 Paper A。 [C1]\n观点 B 来源于 Paper B。 [C2]", ["paper-4001-v1-chunk-3", "paper-4002-v1-chunk-1"])),
     7105: _OfflineCaseFixture("EVAL-QA-005", 7105, "根据这些结果可以推断该方法更适合什么场景？", (_hit("paper-4001-v1-chunk-4", 1, "EVAL-QA-005"),), _draft(f"推断：该方法更适合证据覆盖的场景。{INFERENCE_NOTICE}", "推断基于 Paper A 的结果。", ["paper-4001-v1-chunk-4"], inference=True)),
-    7106: _OfflineCaseFixture("EVAL-QA-006", 7106, "基于库内论文设计 baseline、数据集和消融实验。", (_hit("paper-4003-v1-chunk-0", 1, "EVAL-QA-006"), _hit("paper-4003-v1-chunk-2", 2, "EVAL-QA-006")), _draft("实验设计：Baseline：库内方法；数据集：库内 Dataset A；消融：移除关键模块。", "Baseline、数据集和消融均由库内论文支持。", ["paper-4003-v1-chunk-0", "paper-4003-v1-chunk-2"])),
-    7107: _OfflineCaseFixture("EVAL-QA-007", 7107, "这些论文可以分成哪些技术路线？", (_hit("paper-4001-v1-chunk-0", 1, "EVAL-QA-007"), _hit("paper-4002-v1-chunk-0", 2, "EVAL-QA-007")), _draft("路线 1：表示学习路线。\n路线 2：检索增强路线。", "两条路线均有库内论文证据。", ["paper-4001-v1-chunk-0", "paper-4002-v1-chunk-0"])),
+    7106: _OfflineCaseFixture("EVAL-QA-006", 7106, "基于库内论文设计 baseline、数据集和消融实验。", (_hit("paper-4003-v1-chunk-0", 1, "EVAL-QA-006"), _hit("paper-4003-v1-chunk-2", 2, "EVAL-QA-006")), _draft("实验设计：Baseline：库内方法。 [C1]\n数据集：库内 Dataset A。 [C1]\n消融：移除关键模块。 [C2]", "Baseline、数据集和消融均由库内论文支持。 [C1] [C2]", ["paper-4003-v1-chunk-0", "paper-4003-v1-chunk-2"])),
+    7107: _OfflineCaseFixture("EVAL-QA-007", 7107, "这些论文可以分成哪些技术路线？", (_hit("paper-4001-v1-chunk-0", 1, "EVAL-QA-007"), _hit("paper-4002-v1-chunk-0", 2, "EVAL-QA-007")), _draft("路线 1：表示学习路线。 [C1]\n路线 2：检索增强路线。 [C2]", "两条路线均有库内论文证据。 [C1] [C2]", ["paper-4001-v1-chunk-0", "paper-4002-v1-chunk-0"])),
 }
 
 

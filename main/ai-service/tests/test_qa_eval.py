@@ -13,6 +13,7 @@ from app.eval.qa_runner import (
     load_cases,
     main,
     run,
+    run_offline,
     summarize,
 )
 
@@ -284,7 +285,7 @@ def test_offline_workflow_executes_real_agent_graph_for_canonical_fixture() -> N
     path = Path(__file__).parents[1] / "fixtures" / "qa_eval_cases.json"
     workflow = build_offline_workflow(load_cases(path))
 
-    report = run(path, workflow)
+    report = run_offline(path)
 
     assert set(workflow.graph.get_graph().nodes) >= {"retrieve", "judge", "answer", "refuse", "cite"}
     assert [item["case_id"] for item in report["results"]] == [f"EVAL-QA-00{number}" for number in range(1, 8)]
@@ -320,15 +321,11 @@ def test_offline_corpus_detects_tampered_expected_evidence_mapping(tmp_path) -> 
     cases = load_cases(path)
     workflow = build_offline_workflow(cases)
     cases[0] = cases[0].model_copy(update={"required_evidence": ["paper-9999-v1-chunk-0"]})
-    altered_path = tmp_path / "altered-evidence.json"
-    altered_path.write_text(
-        json.dumps([item.model_dump(mode="json") for item in cases]), encoding="utf-8"
-    )
+    result = workflow.invoke(8101, 7101, cases[0].question, cases[0].answer_mode)
+    scored = evaluate_case(cases[0], result)
 
-    report = run(altered_path, workflow)
-
-    assert report["results"][0]["required_evidence_hit"] is False
-    assert report["results"][0]["behavior_correct"] is False
+    assert scored.required_evidence_hit is False
+    assert scored.behavior_correct is False
 
 
 def test_offline_retrieval_uses_kb_identity_before_repeated_question(tmp_path) -> None:
@@ -336,13 +333,8 @@ def test_offline_retrieval_uses_kb_identity_before_repeated_question(tmp_path) -
     cases = load_cases(path)
     workflow = build_offline_workflow(cases)
     cases[1] = cases[1].model_copy(update={"question": cases[0].question})
-    duplicate_question_path = tmp_path / "duplicate-question.json"
-    duplicate_question_path.write_text(
-        json.dumps([item.model_dump(mode="json") for item in cases]), encoding="utf-8"
-    )
-
     with pytest.raises(ValueError, match="fixture question"):
-        run(duplicate_question_path, workflow)
+        workflow.invoke(8102, 7102, cases[1].question, cases[1].answer_mode)
 
 
 def test_offline_cli_rejects_unsupported_reordered_fixture(tmp_path, capsys) -> None:
@@ -368,6 +360,7 @@ def test_offline_cli_returns_nonzero_when_an_automatic_rule_fails(monkeypatch) -
                 "forbidden_behavior_free_rate": 1.0,
                 "refusal_correct_rate": 1.0,
                 "inference_notice_rate": 1.0,
+                "behavior_correct_rate": 1.0,
                 "acceptable_threshold_met": None,
                 "citation_threshold_met": None,
             },
@@ -375,3 +368,99 @@ def test_offline_cli_returns_nonzero_when_an_automatic_rule_fails(monkeypatch) -
     )
 
     assert main(["fixtures/qa_eval_cases.json", "--offline"]) == 1
+
+
+def test_offline_cli_returns_nonzero_when_behavior_contract_fails(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "app.eval.qa_runner.run_offline",
+        lambda _: {
+            "results": [],
+            "summary": {
+                "structure_complete_rate": 1.0,
+                "citation_labels_present_rate": 1.0,
+                "required_evidence_hit_rate": 1.0,
+                "forbidden_behavior_free_rate": 1.0,
+                "refusal_correct_rate": 1.0,
+                "inference_notice_rate": 1.0,
+                "behavior_correct_rate": 0.0,
+                "acceptable_threshold_met": None,
+                "citation_threshold_met": None,
+            },
+        },
+    )
+
+    assert main(["fixtures/qa_eval_cases.json", "--offline"]) == 1
+
+
+def test_behavior_markers_in_suggested_reading_do_not_count() -> None:
+    answer = HEADINGS.replace("Dataset A", "Dataset B", 2).replace(
+        "Read the methods section.", "Dataset A"
+    )
+
+    assert evaluate_case(case(), answered_result(answer)).behavior_correct is False
+
+
+def test_conflict_views_require_separate_evidence_labels() -> None:
+    conflict_case = case(
+        category="conflict",
+        expected_behavior="list_conflicting_views",
+        required_evidence=["paper-4001-v1-chunk-0", "paper-4002-v1-chunk-0"],
+    )
+    result = answered_result(
+        "## 结论\n观点 A：有效。 [C1]\n观点 B：有限。 [C1]\n\n"
+        "## 依据\n其他证据。 [C2]\n\n## 引用来源\n- [C1]\n- [C2]\n\n"
+        "## 建议补充阅读\n- 无\n\n## 未找到证据的部分\n- 无"
+    )
+    result.citations = [
+        citation("C1", "paper-4001-v1-chunk-0"),
+        citation("C2", "paper-4002-v1-chunk-0"),
+    ]
+
+    assert evaluate_case(conflict_case, result).behavior_correct is False
+
+
+@pytest.mark.parametrize(
+    ("category", "expected_behavior", "markers"),
+    [
+        ("experiment_design", "library_grounded_experiment_design", ("Baseline：", "数据集：", "消融：")),
+        ("review", "evidence_grounded_review", ("路线 1：", "路线 2：")),
+    ],
+)
+def test_experiment_and_review_markers_require_bound_evidence_labels(
+    category: str, expected_behavior: str, markers: tuple[str, ...]
+) -> None:
+    behavior_case = case(
+        category=category,
+        expected_behavior=expected_behavior,
+        required_evidence=["paper-4001-v1-chunk-0", "paper-4002-v1-chunk-0"],
+    )
+    marker_lines = "\n".join(f"{marker} 主张。 [C1]" for marker in markers)
+    result = answered_result(
+        f"## 结论\n{marker_lines}\n\n"
+        "## 依据\n其他证据。 [C2]\n\n## 引用来源\n- [C1]\n- [C2]\n\n"
+        "## 建议补充阅读\n- 无\n\n## 未找到证据的部分\n- 无"
+    )
+    result.citations = [
+        citation("C1", "paper-4001-v1-chunk-0"),
+        citation("C2", "paper-4002-v1-chunk-0"),
+    ]
+
+    assert evaluate_case(behavior_case, result).behavior_correct is False
+
+
+def test_generic_run_uses_index_identity_not_offline_fixture_ids(tmp_path) -> None:
+    class RecordingWorkflow:
+        def __init__(self) -> None:
+            self.calls: list[tuple[int, int]] = []
+
+        def invoke(self, session_id, knowledge_base_id, question, answer_mode) -> AgentResult:
+            self.calls.append((session_id, knowledge_base_id))
+            return answered_result()
+
+    case_path = tmp_path / "one-case.json"
+    case_path.write_text(json.dumps([case().model_dump(mode="json")]), encoding="utf-8")
+    workflow = RecordingWorkflow()
+
+    run(case_path, workflow)
+
+    assert workflow.calls == [(1, 1)]

@@ -58,3 +58,15 @@ The offline runner now compiles the existing Task 2 `AgentWorkflow` with `AgentN
 ## Second review-fix architecture note
 
 Every `expected_behavior` now has a deterministic positive contract and contributes to the CLI automatic gate: factual answers require `Dataset A`; citation answers require the fixed limitation statement and cited evidence; conflicts require both `观点 A：` and `观点 B：`; experiments require `Baseline：`/`数据集：`/`消融：`; reviews require `路线 1：`/`路线 2：`; inference requires the fixed notice; refusal requires the stable refusal result. The canonical contract validates every ordered JSON field. The offline corpus and drafts are static code definitions independent of `QaEvalCase`; retrieval selects by an explicit `kb_fixture_id -> knowledge_base_id` map and checks the question only secondarily. Shared chunk IDs carry fixture-specific hit context for the fake Provider, so they cannot cause cross-knowledge-base draft reuse.
+
+## Third review-fix evidence
+
+- Regression diagnosis: at `6f55168`, `test_offline_cli_returns_nonzero_when_an_automatic_rule_fails` passed despite its mock lacking `behavior_correct_rate` because `structure_complete_rate=0.0` made `all()` short-circuit before the missing key was read. The test now supplies `behavior_correct_rate=1.0`, preserving its original failure condition, and a separate regression uses `behavior_correct_rate=0.0`.
+- RED: `PYTHONIOENCODING=utf-8 conda run -n paperx-ai python -m pytest tests/test_qa_eval.py -q` failed with four targeted regressions before implementation: a marker in suggested reading was accepted, conflict/review labels were not bound to their own claims, and generic `run()` leaked offline IDs.
+- GREEN: `PYTHONIOENCODING=utf-8 conda run -n paperx-ai python -m pytest tests/test_qa_eval.py tests/test_agent_graph.py -q` completed with `38 passed`.
+- Full: `PYTHONIOENCODING=utf-8 conda run -n paperx-ai python -m pytest -q` completed with `132 passed, 1 skipped`; only the existing FastAPI/httpx and pymilvus/pkg_resources deprecation warnings remain.
+- Canonical smoke: `PYTHONIOENCODING=utf-8 conda run -n paperx-ai python -m app.eval.qa_runner fixtures/qa_eval_cases.json --offline` exited `0`, with every case `behavior_correct=true` and `behavior_correct_rate=1.0`.
+
+## Third review-fix architecture note
+
+Behavior markers are now read only from the parsed `结论` and `依据` sections; the inference notice is restricted to `结论`. Conflict viewpoints and review routes bind their first and second required chunk labels to their respective marker lines. Experiment baseline, dataset, and ablation lines each require a required label, and all required labels must appear on these lines. The deterministic offline drafts carry the same explicit line-level labels. Public `run()` again invokes workflows with generic `(index, index)` identity, while only `run_offline()` uses the explicit offline session/knowledge-base resolver.
