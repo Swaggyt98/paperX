@@ -154,6 +154,53 @@ def test_live_run_records_failure_and_continues() -> None:
     assert [item.status for item in report.observations] == ["ANSWERED", "FAILED", "ANSWERED"]
 
 
+@pytest.mark.parametrize(
+    ("category", "expected_behavior"),
+    [
+        ("factual_qa", "answer"),
+        ("citation", "answer_with_required_citation"),
+        ("conflict", "list_conflicting_views"),
+        ("experiment_design", "library_grounded_experiment_design"),
+        ("review", "evidence_grounded_review"),
+    ],
+)
+def test_live_behavior_scoring_does_not_require_offline_smoke_phrases(
+    category: str, expected_behavior: str
+) -> None:
+    live_case = case(category=category, expected_behavior=expected_behavior)
+    live_result = answered_result(HEADINGS.replace("Dataset A", "The cited paper supports this claim"))
+
+    report = run_live_cases(
+        cases=[live_case],
+        workflow=type("Workflow", (), {"invoke": lambda *_: live_result})(),
+        knowledge_base_id=3019,
+        session_id_base=900000,
+        metadata=live_metadata([live_case]),
+    )
+
+    assert evaluate_case(live_case, live_result).behavior_correct is False
+    assert report.results[0].behavior_correct is True
+
+
+def test_live_behavior_scoring_requires_inference_notice() -> None:
+    live_case = case(category="inference", expected_behavior="answer_with_inference_notice")
+    without_notice = answered_result(HEADINGS.replace("Dataset A", "A supported inference"))
+    with_notice = answered_result(f"{without_notice.answer}\n\n{INFERENCE_NOTICE}")
+
+    reports = [
+        run_live_cases(
+            cases=[live_case],
+            workflow=type("Workflow", (), {"invoke": lambda *_args, result=result: result})(),
+            knowledge_base_id=3019,
+            session_id_base=900000,
+            metadata=live_metadata([live_case]),
+        )
+        for result in (without_notice, with_notice)
+    ]
+
+    assert [report.results[0].behavior_correct for report in reports] == [False, True]
+
+
 def test_live_run_persists_each_case_and_retries_only_failed_case(tmp_path, monkeypatch) -> None:
     class RecordingWorkflow:
         def __init__(self, fail: bool = False) -> None:
@@ -526,6 +573,48 @@ def test_reviewed_50_case_fixture_uses_kb_chunk_id_format() -> None:
         assert all(chunk_id.fullmatch(value) for value in item.required_evidence)
 
 
+def test_reviewed_50_case_fixture_questions_do_not_leak_reviewed_answers() -> None:
+    by_id = {item.case_id: item for item in load_cases(FIXTURES / "qa_eval_50_cases.json")}
+    leaked_phrases = {
+        "EVAL-3019-004": ("拆成 L and ab channels",),
+        "EVAL-3019-008": ("shuffled Batch Normalization",),
+        "EVAL-3019-010": ("freeze patch projection", "fixed random projection"),
+        "EVAL-3019-011": ("random crop、color distortion 和 Gaussian blur",),
+        "EVAL-3019-012": ("teacher predictions", "self-training or distillation"),
+    }
+
+    for case_id, phrases in leaked_phrases.items():
+        assert all(phrase not in by_id[case_id].question for phrase in phrases)
+
+
+def test_reviewed_50_case_fixture_conflicts_bind_evidence_from_multiple_papers() -> None:
+    cases = load_cases(FIXTURES / "qa_eval_50_cases.json")
+
+    for item in cases:
+        if item.category == "conflict":
+            paper_ids = {chunk_id.split("-")[1] for chunk_id in item.required_evidence}
+            assert len(paper_ids) >= 2, item.case_id
+
+
+def test_reviewed_50_case_fixture_uses_verified_comparison_evidence() -> None:
+    by_id = {item.case_id: item for item in load_cases(FIXTURES / "qa_eval_50_cases.json")}
+
+    assert by_id["EVAL-3019-024"].required_evidence == [
+        "paper-4035-v1-chunk-20",
+        "paper-4036-v1-chunk-9",
+    ]
+    assert "paper-4037-v1-chunk-9" in by_id["EVAL-3019-025"].required_evidence
+    assert by_id["EVAL-3019-044"].forbidden_behavior == ["两篇论文只评估同一个下游任务"]
+
+
+def test_reviewed_experiment_cases_target_distinct_plausible_unsupported_claims() -> None:
+    cases = load_cases(FIXTURES / "qa_eval_50_cases.json")
+    forbidden = [item.forbidden_behavior[0] for item in cases if item.category == "experiment_design"]
+
+    assert len(set(forbidden)) == 6
+    assert all("医疗影像数据集" not in value for value in forbidden)
+
+
 def test_eval_rejects_duplicate_labels_or_chunks() -> None:
     result = answered_result()
     result.citations = [citation("C1", "paper-4001-v1-chunk-0"), citation("C1", "other-chunk")]
@@ -721,6 +810,149 @@ def test_offline_cli_returns_nonzero_when_behavior_contract_fails(monkeypatch) -
     )
 
     assert main(["fixtures/qa_eval_cases.json", "--offline"]) == 1
+
+
+def test_live_cli_succeeds_after_writing_report_even_when_cases_fail(monkeypatch, tmp_path) -> None:
+    summary = type(
+        "Summary",
+        (),
+        {
+            "model_dump": lambda self, mode: {
+                "structure_complete_rate": 0.0,
+                "citation_labels_present_rate": 0.0,
+                "required_evidence_hit_rate": 0.0,
+                "forbidden_behavior_free_rate": 1.0,
+                "refusal_correct_rate": 0.0,
+                "inference_notice_rate": 0.0,
+                "behavior_correct_rate": 0.0,
+                "acceptable_threshold_met": None,
+                "citation_threshold_met": None,
+                "quality_gate_passed": False,
+            }
+        },
+    )()
+    monkeypatch.setattr(
+        "app.eval.qa_runner.run_live",
+        lambda *_args: type("Report", (), {"summary": summary})(),
+    )
+
+    assert main(
+        [
+            "cases.json",
+            "--live",
+            "--knowledge-base-id",
+            "3019",
+            "--session-id-base",
+            "900000",
+            "--output",
+            str(tmp_path / "raw.json"),
+        ]
+    ) == 0
+
+
+@pytest.mark.parametrize(
+    ("require_gate", "quality_gate_passed", "expected_exit"),
+    [(False, False, 0), (True, True, 0), (True, False, 1)],
+)
+def test_score_report_cli_exit_depends_only_on_requested_quality_gate(
+    monkeypatch, tmp_path, require_gate: bool, quality_gate_passed: bool, expected_exit: int
+) -> None:
+    payload = {
+        "structure_complete_rate": 0.0,
+        "citation_labels_present_rate": 0.0,
+        "required_evidence_hit_rate": 0.0,
+        "forbidden_behavior_free_rate": 0.0,
+        "refusal_correct_rate": 1.0,
+        "inference_notice_rate": 1.0,
+        "behavior_correct_rate": 0.0,
+        "acceptable_threshold_met": True,
+        "citation_threshold_met": True,
+        "quality_gate_passed": quality_gate_passed,
+    }
+    summary = type("Summary", (), {"model_dump": lambda self, mode: payload})()
+    monkeypatch.setattr(
+        "app.eval.qa_runner.score_live_report",
+        lambda *_args: type("Report", (), {"summary": summary})(),
+    )
+    args = [
+        "cases.json",
+        "--score-report",
+        "raw.json",
+        "--review-path",
+        "review.json",
+        "--output",
+        str(tmp_path / "scored.json"),
+    ]
+    if require_gate:
+        args.append("--require-quality-gate")
+
+    assert main(args) == expected_exit
+
+
+def test_score_report_cli_quality_gate_is_not_blocked_by_smoke_behavior_rate(
+    tmp_path,
+) -> None:
+    cases = load_cases(FIXTURES / "qa_eval_50_cases.json")
+    by_question = {item.question: item for item in cases}
+
+    class Workflow:
+        def invoke(self, _session_id, _knowledge_base_id, question, _answer_mode) -> AgentResult:
+            item = by_question[question]
+            if item.expected_behavior == "refuse":
+                return refused_result()
+            result = answered_result()
+            if item.expected_behavior == "answer_with_inference_notice":
+                result.answer = f"{result.answer}\n\n{INFERENCE_NOTICE}"
+            return result
+
+    raw_report = run_live_cases(
+        cases=cases,
+        workflow=Workflow(),
+        knowledge_base_id=3019,
+        session_id_base=900000,
+        metadata=live_metadata(cases),
+    )
+    raw_report.results = [
+        item.model_copy(update={"behavior_correct": False}) for item in raw_report.results
+    ]
+    raw_report.summary = summarize(raw_report.results)
+    case_path = tmp_path / "cases.json"
+    raw_path = tmp_path / "raw.json"
+    review_path = tmp_path / "review.json"
+    case_path.write_text(
+        json.dumps([item.model_dump(mode="json") for item in cases]), encoding="utf-8"
+    )
+    raw_path.write_text(raw_report.model_dump_json(indent=2), encoding="utf-8")
+    review_path.write_text(
+        json.dumps(
+            [
+                {
+                    "case_id": item.case_id,
+                    "acceptable": True,
+                    "citation_hit": True,
+                    "evidence_level_consistent": True,
+                }
+                | ({"behavior_correct": True} if item.category == "conflict" else {})
+                for item in cases
+            ]
+        ),
+        encoding="utf-8",
+    )
+    args = [
+        str(case_path),
+        "--score-report",
+        str(raw_path),
+        "--review-path",
+        str(review_path),
+        "--output",
+        str(tmp_path / "scored.json"),
+    ]
+
+    assert main(args) == 0
+    assert main([*args[:-1], str(tmp_path / "gated.json"), "--require-quality-gate"]) == 0
+    scored = json.loads((tmp_path / "gated.json").read_text(encoding="utf-8"))
+    assert scored["summary"]["behavior_correct_rate"] == 0.0
+    assert scored["summary"]["quality_gate_passed"] is True
 
 
 def test_behavior_markers_in_suggested_reading_do_not_count() -> None:

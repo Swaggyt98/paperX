@@ -113,6 +113,11 @@ def evaluate_case(case: QaEvalCase, result: AgentResult) -> QaEvalResult:
     )
 
 
+def _evaluate_live_case(case: QaEvalCase, result: AgentResult) -> QaEvalResult:
+    evaluated = evaluate_case(case, result)
+    return evaluated.model_copy(update={"behavior_correct": _live_behavior_correct(case, result)})
+
+
 def summarize(results: list[QaEvalResult]) -> QaEvalSummary:
     refusal_results = [result.refusal_correct for result in results if result.category == "refusal"]
     inference_results = [result for result in results if result.category == "inference"]
@@ -278,7 +283,7 @@ def run_live_cases(
                 error_code=result.error_code,
                 elapsed_ms=round((monotonic() - started) * 1000),
             )
-            evaluated = evaluate_case(case, result)
+            evaluated = _evaluate_live_case(case, result)
         except Exception:
             observation = QaEvalObservation(
                 case_id=case.case_id,
@@ -607,6 +612,30 @@ def _behavior_correct(case: QaEvalCase, result: AgentResult) -> bool:
     return False
 
 
+def _live_behavior_correct(case: QaEvalCase, result: AgentResult) -> bool:
+    if case.expected_behavior == "refuse":
+        return result.status == "REFUSED" and result.error_code == "QA_EVIDENCE_NOT_FOUND"
+    if case.expected_behavior not in {
+        "answer",
+        "answer_with_required_citation",
+        "list_conflicting_views",
+        "answer_with_inference_notice",
+        "library_grounded_experiment_design",
+        "evidence_grounded_review",
+    }:
+        return False
+    sections = _fixed_sections(result.answer)
+    if result.status != "ANSWERED" or sections is None:
+        return False
+    if not _required_claim_evidence(case, result, sections):
+        return False
+    return (
+        INFERENCE_NOTICE in result.answer
+        if case.expected_behavior == "answer_with_inference_notice"
+        else True
+    )
+
+
 def _required_claim_evidence(
     case: QaEvalCase, result: AgentResult, sections: dict[str, str]
 ) -> bool:
@@ -849,7 +878,11 @@ def main(argv: list[str] | None = None) -> int:
             sort_keys=True,
         )
     )
-    return _report_exit_code(report.summary.model_dump(mode="json"), args.require_quality_gate)
+    if args.live:
+        return 0
+    return _scored_report_exit_code(
+        report.summary.model_dump(mode="json"), args.require_quality_gate
+    )
 
 
 def _report_exit_code(summary: object, require_quality_gate: bool) -> int:
@@ -874,6 +907,13 @@ def _report_exit_code(summary: object, require_quality_gate: bool) -> int:
         summary.get("quality_gate_passed") is True if require_quality_gate else True
     )
     return 0 if automatic_passed and human_passed and quality_passed else 1
+
+
+def _scored_report_exit_code(summary: object, require_quality_gate: bool) -> int:
+    assert isinstance(summary, dict)
+    if not require_quality_gate:
+        return 0
+    return 0 if summary.get("quality_gate_passed") is True else 1
 
 
 if __name__ == "__main__":
