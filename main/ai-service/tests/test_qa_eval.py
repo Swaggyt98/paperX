@@ -420,6 +420,31 @@ def test_cli_rejects_mode_inapplicable_arguments(args) -> None:
     assert error.value.code == 2
 
 
+def test_cli_rejects_quality_gate_for_live(monkeypatch, capsys) -> None:
+    monkeypatch.setattr(
+        "app.eval.qa_runner.run_live",
+        lambda *_args: pytest.fail("invalid live arguments must be rejected before execution"),
+    )
+
+    with pytest.raises(SystemExit) as error:
+        main(
+            [
+                "cases.json",
+                "--live",
+                "--knowledge-base-id",
+                "3019",
+                "--session-id-base",
+                "900000",
+                "--output",
+                "raw.json",
+                "--require-quality-gate",
+            ]
+        )
+
+    assert error.value.code == 2
+    assert "--require-quality-gate is supported only with --score-report" in capsys.readouterr().err
+
+
 def test_eval_case_requires_tdd_fields() -> None:
     with pytest.raises(ValidationError):
         QaEvalCase(case_id="EVAL-QA-001")

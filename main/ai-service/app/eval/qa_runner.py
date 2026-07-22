@@ -841,6 +841,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--knowledge-base-id and --session-id-base are supported only with --live")
     if not args.live and args.retry_failed:
         parser.error("--retry-failed is supported only with --live")
+    if args.live and args.require_quality_gate:
+        parser.error("--require-quality-gate is supported only with --score-report")
     if args.offline and args.output is not None:
         parser.error("--output is supported only with --live or --score-report")
     try:
