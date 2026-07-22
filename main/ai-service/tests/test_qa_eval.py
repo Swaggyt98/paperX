@@ -1,4 +1,6 @@
 import json
+import re
+from collections import Counter
 from hashlib import sha256
 from pathlib import Path
 
@@ -21,6 +23,9 @@ from app.eval.qa_runner import (
     score_live_report,
     summarize,
 )
+
+
+FIXTURES = Path(__file__).parents[1] / "fixtures"
 
 
 HEADINGS = "\n".join(
@@ -418,7 +423,7 @@ def test_eval_scores_refusal_inference_and_human_metrics_without_unset_denominat
 
 
 def test_eval_loads_complete_ordered_smoke_fixture() -> None:
-    cases = load_cases(Path(__file__).parents[1] / "fixtures" / "qa_eval_cases.json")
+    cases = load_cases(FIXTURES / "qa_eval_cases.json")
 
     assert [(item.case_id, item.category, item.expected_behavior) for item in cases] == [
         ("EVAL-QA-001", "factual_qa", "answer"),
@@ -476,6 +481,49 @@ def test_eval_loads_complete_ordered_smoke_fixture() -> None:
     ]
     assert [item.human_review_required for item in cases] == [True, True, False, True, True, True, True]
     assert cases[4].expected_behavior == "answer_with_inference_notice"
+
+
+def test_reviewed_50_case_fixture_has_required_distribution() -> None:
+    cases = load_cases(FIXTURES / "qa_eval_50_cases.json")
+
+    assert len(cases) == 50
+    assert Counter(item.category for item in cases) == {
+        "factual_qa": 12,
+        "citation": 8,
+        "conflict": 6,
+        "inference": 6,
+        "experiment_design": 6,
+        "review": 6,
+        "refusal": 6,
+    }
+
+
+def test_reviewed_50_case_fixture_has_stable_identity() -> None:
+    cases = load_cases(FIXTURES / "qa_eval_50_cases.json")
+
+    assert [item.case_id for item in cases] == [
+        f"EVAL-3019-{number:03d}" for number in range(1, 51)
+    ]
+    assert len({item.question for item in cases}) == 50
+    assert all(item.kb_fixture_id == "kb-3019" for item in cases)
+
+
+def test_reviewed_50_case_fixture_covers_every_answer_mode() -> None:
+    cases = load_cases(FIXTURES / "qa_eval_50_cases.json")
+
+    assert {item.answer_mode for item in cases} == set(AnswerMode)
+
+
+def test_reviewed_50_case_fixture_uses_kb_chunk_id_format() -> None:
+    cases = load_cases(FIXTURES / "qa_eval_50_cases.json")
+    chunk_id = re.compile(r"paper-(4029|403[0-7])-v1-chunk-\d+")
+
+    for item in cases:
+        if item.category == "refusal":
+            assert item.required_evidence == []
+        else:
+            assert item.required_evidence
+        assert all(chunk_id.fullmatch(value) for value in item.required_evidence)
 
 
 def test_eval_rejects_duplicate_labels_or_chunks() -> None:
@@ -565,7 +613,7 @@ def test_eval_rejects_each_behavior_when_its_deterministic_contract_is_missing(
 
 
 def test_offline_workflow_executes_real_agent_graph_for_canonical_fixture() -> None:
-    path = Path(__file__).parents[1] / "fixtures" / "qa_eval_cases.json"
+    path = FIXTURES / "qa_eval_cases.json"
     workflow = build_offline_workflow(load_cases(path))
 
     report = run_offline(path)
@@ -591,7 +639,7 @@ def test_offline_workflow_executes_real_agent_graph_for_canonical_fixture() -> N
     ],
 )
 def test_offline_workflow_rejects_any_tampered_canonical_case_field(field: str, value: object) -> None:
-    path = Path(__file__).parents[1] / "fixtures" / "qa_eval_cases.json"
+    path = FIXTURES / "qa_eval_cases.json"
     cases = load_cases(path)
     cases[0] = cases[0].model_copy(update={field: value})
 
@@ -600,7 +648,7 @@ def test_offline_workflow_rejects_any_tampered_canonical_case_field(field: str, 
 
 
 def test_offline_corpus_detects_tampered_expected_evidence_mapping(tmp_path) -> None:
-    path = Path(__file__).parents[1] / "fixtures" / "qa_eval_cases.json"
+    path = FIXTURES / "qa_eval_cases.json"
     cases = load_cases(path)
     workflow = build_offline_workflow(cases)
     cases[0] = cases[0].model_copy(update={"required_evidence": ["paper-9999-v1-chunk-0"]})
@@ -612,7 +660,7 @@ def test_offline_corpus_detects_tampered_expected_evidence_mapping(tmp_path) -> 
 
 
 def test_offline_retrieval_uses_kb_identity_before_repeated_question(tmp_path) -> None:
-    path = Path(__file__).parents[1] / "fixtures" / "qa_eval_cases.json"
+    path = FIXTURES / "qa_eval_cases.json"
     cases = load_cases(path)
     workflow = build_offline_workflow(cases)
     cases[1] = cases[1].model_copy(update={"question": cases[0].question})
@@ -621,7 +669,7 @@ def test_offline_retrieval_uses_kb_identity_before_repeated_question(tmp_path) -
 
 
 def test_offline_cli_rejects_unsupported_reordered_fixture(tmp_path, capsys) -> None:
-    cases = json.loads((Path(__file__).parents[1] / "fixtures" / "qa_eval_cases.json").read_text(encoding="utf-8"))
+    cases = json.loads((FIXTURES / "qa_eval_cases.json").read_text(encoding="utf-8"))
     (tmp_path / "reordered.json").write_text(json.dumps(list(reversed(cases))), encoding="utf-8")
 
     with pytest.raises(SystemExit) as error:
