@@ -1,9 +1,12 @@
 import argparse
 from dataclasses import dataclass
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 import re
+from time import monotonic
 from typing import Callable, Iterable, Protocol
+from urllib.parse import urlparse
 
 from app.agent.graph import AgentWorkflow, build_agent_graph
 from app.agent.models import (
@@ -19,8 +22,17 @@ from app.agent.models import (
 )
 from app.agent.nodes import AgentNodes
 from app.agent.prompts import INFERENCE_NOTICE
+from app.api.agent import get_agent_workflow
+from app.core.settings import Settings
 from app.embedding.models import SearchHit
-from app.eval.qa_models import QaEvalCase, QaEvalResult, QaEvalSummary
+from app.eval.qa_models import (
+    QaEvalCase,
+    QaEvalObservation,
+    QaEvalReport,
+    QaEvalResult,
+    QaEvalRunMetadata,
+    QaEvalSummary,
+)
 
 
 HEADINGS = ("结论", "依据", "引用来源", "建议补充阅读", "未找到证据的部分")
@@ -190,6 +202,117 @@ def run_offline(
     return _run_cases(cases, build_offline_workflow(cases), _offline_identity, review_path)
 
 
+def run_live(
+    case_path: str | Path,
+    knowledge_base_id: int,
+    session_id_base: int,
+    output_path: str | Path,
+    retry_failed: bool = False,
+) -> QaEvalReport:
+    output = Path(output_path)
+    existing = _load_live_report(output) if output.exists() else None
+    if existing is not None and existing.metadata.knowledge_base_id != knowledge_base_id:
+        raise ValueError("existing live QA Eval report belongs to a different knowledge base")
+    settings = Settings()
+    metadata = QaEvalRunMetadata(
+        knowledge_base_id=knowledge_base_id,
+        model=settings.llm_model,
+        llm_host=urlparse(settings.llm_base_url).hostname or "",
+        embedding_model=settings.embedding_model,
+        prompt_version="qa-agent-v1-2026-07-22",
+        retrieval_top_k=settings.qa_retrieval_top_k,
+        started_at=datetime.now(timezone.utc).isoformat(),
+    )
+    return run_live_cases(
+        cases=load_cases(case_path),
+        workflow=get_agent_workflow(),
+        knowledge_base_id=knowledge_base_id,
+        session_id_base=session_id_base,
+        metadata=metadata,
+        output_path=output,
+        existing_report=existing,
+        retry_failed=retry_failed,
+    )
+
+
+def run_live_cases(
+    cases: list[QaEvalCase],
+    workflow: Workflow,
+    knowledge_base_id: int,
+    session_id_base: int,
+    metadata: QaEvalRunMetadata,
+    output_path: str | Path | None = None,
+    existing_report: QaEvalReport | None = None,
+    retry_failed: bool = False,
+) -> QaEvalReport:
+    if knowledge_base_id <= 0 or session_id_base < 0:
+        raise ValueError("knowledge_base_id must be positive and session_id_base must be non-negative")
+    if metadata.knowledge_base_id != knowledge_base_id:
+        raise ValueError("live report metadata knowledge_base_id does not match the run")
+    if existing_report is not None and existing_report.metadata.knowledge_base_id != knowledge_base_id:
+        raise ValueError("existing live QA Eval report belongs to a different knowledge base")
+    observations, results = _live_report_maps(cases, existing_report)
+    report_metadata = existing_report.metadata if existing_report is not None else metadata
+    destination = Path(output_path) if output_path is not None else None
+
+    for index, case in enumerate(cases, start=1):
+        existing = observations.get(case.case_id)
+        if existing is not None and (existing.status != "FAILED" or not retry_failed):
+            continue
+        started = monotonic()
+        try:
+            result = workflow.invoke(
+                session_id_base + index,
+                knowledge_base_id,
+                case.question,
+                case.answer_mode,
+            )
+            observation = QaEvalObservation(
+                case_id=case.case_id,
+                status=result.status,
+                answer=result.answer,
+                citations=[citation.model_dump(mode="json") for citation in result.citations],
+                retrieval_chunk_ids=result.retrieval_chunk_ids,
+                evidence_level=result.evidence_level.value if result.evidence_level else None,
+                error_code=result.error_code,
+                elapsed_ms=round((monotonic() - started) * 1000),
+            )
+            evaluated = evaluate_case(case, result)
+        except Exception:
+            observation = QaEvalObservation(
+                case_id=case.case_id,
+                status="FAILED",
+                answer="",
+                citations=[],
+                retrieval_chunk_ids=[],
+                evidence_level=None,
+                error_code="QA_EVAL_RUN_FAILED",
+                elapsed_ms=round((monotonic() - started) * 1000),
+            )
+            evaluated = _failed_result(case)
+        observations[case.case_id] = observation
+        results[case.case_id] = evaluated
+        report = _live_report(report_metadata, cases, observations, results)
+        if destination is not None:
+            _write_live_report(report, destination)
+
+    return _live_report(report_metadata, cases, observations, results)
+
+
+def score_live_report(
+    case_path: str | Path,
+    raw_report_path: str | Path,
+    review_path: str | Path,
+    output_path: str | Path,
+) -> QaEvalReport:
+    report = _load_live_report(Path(raw_report_path))
+    _live_report_maps(load_cases(case_path), report)
+    reviewed_results = apply_human_review(report.results, review_path, require_complete=True)
+    scored = report.model_copy(update={"results": reviewed_results, "summary": summarize(reviewed_results)})
+    _write_live_report(scored, Path(output_path))
+    return scored
+
+
 def build_offline_workflow(cases: list[QaEvalCase]) -> AgentWorkflow:
     _validate_canonical_cases(cases)
     nodes = AgentNodes(_OfflineRetrieval(OFFLINE_CORPUS), _OfflineProvider(OFFLINE_CORPUS))
@@ -219,6 +342,67 @@ def _run_cases(
         "results": [result.model_dump(mode="json") for result in results],
         "summary": summarize(results).model_dump(mode="json"),
     }
+
+
+def _failed_result(case: QaEvalCase) -> QaEvalResult:
+    return QaEvalResult(
+        case_id=case.case_id,
+        category=case.category,
+        structure_complete=False,
+        citation_labels_present=False,
+        required_evidence_hit=False,
+        forbidden_behavior_found=False,
+        refusal_correct=False,
+        inference_notice_present=False,
+        behavior_correct=False,
+    )
+
+
+def _live_report(
+    metadata: QaEvalRunMetadata,
+    cases: list[QaEvalCase],
+    observations: dict[str, QaEvalObservation],
+    results: dict[str, QaEvalResult],
+) -> QaEvalReport:
+    ordered_observations = [observations[case.case_id] for case in cases if case.case_id in observations]
+    ordered_results = [results[case.case_id] for case in cases if case.case_id in results]
+    return QaEvalReport(
+        metadata=metadata,
+        observations=ordered_observations,
+        results=ordered_results,
+        summary=summarize(ordered_results),
+    )
+
+
+def _live_report_maps(
+    cases: list[QaEvalCase], report: QaEvalReport | None
+) -> tuple[dict[str, QaEvalObservation], dict[str, QaEvalResult]]:
+    case_ids = [case.case_id for case in cases]
+    if len(case_ids) != len(set(case_ids)):
+        raise ValueError("QA Eval cases contain duplicate case_id")
+    if report is None:
+        return {}, {}
+    observations = {item.case_id: item for item in report.observations}
+    results = {item.case_id: item for item in report.results}
+    if len(observations) != len(report.observations) or len(results) != len(report.results):
+        raise ValueError("live QA Eval report contains duplicate case_id")
+    if set(observations) != set(results) or not set(observations).issubset(case_ids):
+        raise ValueError("live QA Eval report cases do not match the requested fixture")
+    return observations, results
+
+
+def _load_live_report(path: Path) -> QaEvalReport:
+    try:
+        return QaEvalReport.model_validate_json(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise ValueError("unable to read live QA Eval report") from error
+
+
+def _write_live_report(report: QaEvalReport, path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f"{path.name}.tmp")
+    temporary.write_text(report.model_dump_json(indent=2), encoding="utf-8")
+    temporary.replace(path)
 
 
 def apply_human_review(
@@ -558,28 +742,62 @@ def _validate_canonical_cases(cases: list[QaEvalCase]) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Run deterministic PaperX QA Eval smoke cases.")
+    parser = argparse.ArgumentParser(description="Run PaperX QA Eval cases.")
     parser.add_argument("case_path", type=Path)
-    parser.add_argument("--offline", action="store_true", help="use built-in deterministic fake workflow")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--offline", action="store_true", help="use built-in deterministic fake workflow")
+    mode.add_argument("--live", action="store_true", help="run the production Agent workflow")
+    mode.add_argument("--score-report", type=Path, help="apply human review to a saved live report")
+    parser.add_argument("--knowledge-base-id", type=int, help="knowledge base for --live")
+    parser.add_argument("--session-id-base", type=int, help="first live session ID is this value plus one")
+    parser.add_argument("--output", type=Path, help="destination for live or scored report")
     parser.add_argument("--review-path", type=Path, help="JSON review metrics keyed by case_id")
+    parser.add_argument("--retry-failed", action="store_true", help="rerun only failed live cases")
     parser.add_argument(
         "--require-quality-gate",
         action="store_true",
         help="fail unless the reviewed 50-question quality gate passes",
     )
     args = parser.parse_args(argv)
-    if not args.offline:
-        parser.error("an injected workflow is required; use --offline for smoke evaluation")
     try:
-        report = (
-            run_offline(args.case_path, args.review_path)
-            if args.review_path is not None
-            else run_offline(args.case_path)
-        )
+        if args.offline:
+            report = (
+                run_offline(args.case_path, args.review_path)
+                if args.review_path is not None
+                else run_offline(args.case_path)
+            )
+            print(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True))
+            return _report_exit_code(report["summary"], args.require_quality_gate)
+        if args.live:
+            if args.knowledge_base_id is None or args.session_id_base is None or args.output is None:
+                parser.error("--live requires --knowledge-base-id, --session-id-base, and --output")
+            if args.review_path is not None:
+                parser.error("--review-path is supported only with --offline or --score-report")
+            report = run_live(
+                args.case_path,
+                args.knowledge_base_id,
+                args.session_id_base,
+                args.output,
+                args.retry_failed,
+            )
+        else:
+            if args.review_path is None or args.output is None:
+                parser.error("--score-report requires --review-path and --output")
+            report = score_live_report(args.case_path, args.score_report, args.review_path, args.output)
     except ValueError as error:
         parser.error(str(error))
-    print(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True))
-    summary = report["summary"]
+    print(
+        json.dumps(
+            {"output": str(args.output), "summary": report.summary.model_dump(mode="json")},
+            ensure_ascii=False,
+            indent=2,
+            sort_keys=True,
+        )
+    )
+    return _report_exit_code(report.summary.model_dump(mode="json"), args.require_quality_gate)
+
+
+def _report_exit_code(summary: object, require_quality_gate: bool) -> int:
     assert isinstance(summary, dict)
     automatic_passed = all(
         summary[name] == 1.0
@@ -598,7 +816,7 @@ def main(argv: list[str] | None = None) -> int:
         for name in ("acceptable_threshold_met", "citation_threshold_met")
     )
     quality_passed = (
-        summary.get("quality_gate_passed") is True if args.require_quality_gate else True
+        summary.get("quality_gate_passed") is True if require_quality_gate else True
     )
     return 0 if automatic_passed and human_passed and quality_passed else 1
 

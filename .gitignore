@@ -20,6 +20,7 @@ main/ai-service/**/__pycache__/
 main/ai-service/.mypy_cache/
 main/ai-service/.ruff_cache/
 main/ai-service/*.egg-info/
+main/ai-service/eval-results/
 
 # Local environment
 .env

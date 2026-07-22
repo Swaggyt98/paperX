@@ -6,7 +6,7 @@ from pydantic import ValidationError
 
 from app.agent.models import AgentCitation, AgentResult, AnswerMode, EvidenceLevel
 from app.agent.prompts import INFERENCE_NOTICE
-from app.eval.qa_models import QaEvalCase, QaEvalResult
+from app.eval.qa_models import QaEvalCase, QaEvalResult, QaEvalRunMetadata
 from app.eval.qa_runner import (
     apply_human_review,
     build_offline_workflow,
@@ -14,7 +14,10 @@ from app.eval.qa_runner import (
     load_cases,
     main,
     run,
+    run_live,
+    run_live_cases,
     run_offline,
+    score_live_report,
     summarize,
 )
 
@@ -84,6 +87,159 @@ def refused_result() -> AgentResult:
         answer="The current personal knowledge base has no direct evidence.",
         uncertainty="No reliable conclusion can be formed.",
     )
+
+
+def test_live_run_records_failure_and_continues() -> None:
+    class RecordingWorkflow:
+        def __init__(self) -> None:
+            self.calls: list[tuple[int, int]] = []
+
+        def invoke(
+            self, session_id: int, knowledge_base_id: int, question: str, answer_mode: AnswerMode
+        ) -> AgentResult:
+            self.calls.append((session_id, knowledge_base_id))
+            if question == "EVAL-050-002":
+                raise RuntimeError("simulated workflow failure")
+            return answered_result()
+
+    cases = [
+        case(case_id=f"EVAL-050-00{number}", question=f"EVAL-050-00{number}")
+        for number in range(1, 4)
+    ]
+    workflow = RecordingWorkflow()
+    metadata = QaEvalRunMetadata(
+        knowledge_base_id=3019,
+        model="test-model",
+        llm_host="models.example",
+        embedding_model="test-embedding",
+        prompt_version="test",
+        retrieval_top_k=8,
+        started_at="2026-07-22T00:00:00+00:00",
+    )
+
+    report = run_live_cases(
+        cases=cases,
+        workflow=workflow,
+        knowledge_base_id=3019,
+        session_id_base=900000,
+        metadata=metadata,
+    )
+
+    assert workflow.calls == [(900001, 3019), (900002, 3019), (900003, 3019)]
+    assert [item.status for item in report.observations] == ["ANSWERED", "FAILED", "ANSWERED"]
+
+
+def test_live_run_persists_each_case_and_retries_only_failed_case(tmp_path, monkeypatch) -> None:
+    class RecordingWorkflow:
+        def __init__(self, fail: bool = False) -> None:
+            self.fail = fail
+            self.calls: list[tuple[int, int]] = []
+
+        def invoke(
+            self, session_id: int, knowledge_base_id: int, question: str, answer_mode: AnswerMode
+        ) -> AgentResult:
+            self.calls.append((session_id, knowledge_base_id))
+            if len(self.calls) == 2:
+                persisted = json.loads(output_path.read_text(encoding="utf-8"))
+                assert [item["case_id"] for item in persisted["observations"]] == ["EVAL-050-001"]
+            if self.fail and question == "EVAL-050-002":
+                raise RuntimeError("simulated workflow failure")
+            return answered_result()
+
+    case_path = tmp_path / "cases.json"
+    cases = [
+        case(case_id=f"EVAL-050-00{number}", question=f"EVAL-050-00{number}")
+        for number in range(1, 4)
+    ]
+    case_path.write_text(json.dumps([item.model_dump(mode="json") for item in cases]), encoding="utf-8")
+    output_path = tmp_path / "live.json"
+    settings = type(
+        "TestSettings",
+        (),
+        {
+            "llm_model": "test-model",
+            "llm_base_url": "https://secret-key@models.example/v1",
+            "embedding_model": "test-embedding",
+            "qa_retrieval_top_k": 8,
+        },
+    )
+    first_workflow = RecordingWorkflow(fail=True)
+    monkeypatch.setattr("app.eval.qa_runner.Settings", settings)
+    monkeypatch.setattr("app.eval.qa_runner.get_agent_workflow", lambda: first_workflow)
+
+    first = run_live(case_path, 3019, 900000, output_path)
+
+    assert [item.status for item in first.observations] == ["ANSWERED", "FAILED", "ANSWERED"]
+    assert "secret-key" not in output_path.read_text(encoding="utf-8")
+    assert not output_path.with_name(f"{output_path.name}.tmp").exists()
+
+    resumed_workflow = RecordingWorkflow()
+    monkeypatch.setattr("app.eval.qa_runner.get_agent_workflow", lambda: resumed_workflow)
+    run_live(case_path, 3019, 900000, output_path)
+
+    assert resumed_workflow.calls == []
+
+    retried = run_live(case_path, 3019, 900000, output_path, retry_failed=True)
+
+    assert retried.observations[1].status == "ANSWERED"
+    assert resumed_workflow.calls == [(900002, 3019)]
+
+
+def test_score_report_requires_complete_review_without_calling_model(tmp_path, monkeypatch) -> None:
+    raw_path = tmp_path / "raw.json"
+    scored_path = tmp_path / "scored.json"
+    review_path = tmp_path / "review.json"
+    cases = [case(case_id=f"EVAL-050-00{number}") for number in range(1, 4)]
+    report = run_live_cases(
+        cases=cases,
+        workflow=type("Workflow", (), {"invoke": lambda *_: answered_result()})(),
+        knowledge_base_id=3019,
+        session_id_base=900000,
+        metadata=QaEvalRunMetadata(
+            knowledge_base_id=3019,
+            model="test-model",
+            llm_host="models.example",
+            embedding_model="test-embedding",
+            prompt_version="test",
+            retrieval_top_k=8,
+            started_at="2026-07-22T00:00:00+00:00",
+        ),
+    )
+    raw_path.write_text(report.model_dump_json(indent=2), encoding="utf-8")
+    review_path.write_text(
+        json.dumps(
+            [
+                {
+                    "case_id": item.case_id,
+                    "acceptable": True,
+                    "citation_hit": True,
+                    "evidence_level_consistent": True,
+                }
+                for item in cases
+            ]
+        ),
+        encoding="utf-8",
+    )
+    called: list[bool] = []
+    original = apply_human_review
+
+    def reviewed(results, path, require_complete=False):
+        called.append(require_complete)
+        return original(results, path, require_complete)
+
+    monkeypatch.setattr("app.eval.qa_runner.apply_human_review", reviewed)
+    monkeypatch.setattr(
+        "app.eval.qa_runner.get_agent_workflow",
+        lambda: pytest.fail("score-report must not call the model"),
+    )
+    case_path = tmp_path / "cases.json"
+    case_path.write_text(json.dumps([item.model_dump(mode="json") for item in cases]), encoding="utf-8")
+
+    scored = score_live_report(case_path, raw_path, review_path, scored_path)
+
+    assert called == [True]
+    assert scored_path.exists()
+    assert scored.results[0].acceptable is True
 
 
 def test_eval_case_requires_tdd_fields() -> None:
