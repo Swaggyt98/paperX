@@ -467,6 +467,35 @@ def test_generic_run_uses_index_identity_not_offline_fixture_ids(tmp_path) -> No
     assert workflow.calls == [(1, 1)]
 
 
+def test_quality_gate_requires_review_for_every_case() -> None:
+    results = [
+        QaEvalResult(
+            case_id=f"EVAL-50-{index:03d}",
+            category="factual_qa",
+            structure_complete=True,
+            citation_labels_present=True,
+            required_evidence_hit=True,
+            forbidden_behavior_found=False,
+            refusal_correct=True,
+            inference_notice_present=False,
+            behavior_correct=True,
+        )
+        for index in range(1, 51)
+    ]
+    results[0] = results[0].model_copy(
+        update={
+            "acceptable": True,
+            "citation_hit": True,
+            "evidence_level_consistent": True,
+        }
+    )
+
+    summary = summarize(results)
+
+    assert summary.human_review_complete is False
+    assert summary.quality_gate_passed is False
+
+
 def test_reviewed_50_case_quality_gate_applies_human_metrics(tmp_path) -> None:
     categories = (
         ["refusal"] * 5
@@ -499,17 +528,19 @@ def test_reviewed_50_case_quality_gate_applies_human_metrics(tmp_path) -> None:
                     "citation_hit": result.category != "refusal",
                     "evidence_level_consistent": True,
                 }
+                | ({"behavior_correct": True} if result.category == "conflict" else {})
                 for result in results
             ]
         ),
         encoding="utf-8",
     )
 
-    reviewed = apply_human_review(results, review_path)
+    reviewed = apply_human_review(results, review_path, require_complete=True)
     summary = summarize(reviewed)
 
     assert reviewed[0].acceptable is True
     assert reviewed[0].evidence_level_consistent is True
+    assert reviewed[10].human_behavior_correct is True
     assert summary.total == 50
     assert summary.expert_case_count_met is True
     assert summary.acceptable_threshold_met is True
@@ -520,3 +551,38 @@ def test_reviewed_50_case_quality_gate_applies_human_metrics(tmp_path) -> None:
     assert summary.evidence_level_threshold_met is True
     assert summary.quality_gate_passed is True
     assert summarize(reviewed[:49]).quality_gate_passed is False
+
+
+def test_complete_human_review_requires_conflict_confirmation(tmp_path) -> None:
+    results = [
+        QaEvalResult(
+            case_id=f"EVAL-{number:03d}",
+            category=category,
+            structure_complete=True,
+            citation_labels_present=True,
+            required_evidence_hit=True,
+            forbidden_behavior_found=False,
+            refusal_correct=True,
+            inference_notice_present=False,
+            behavior_correct=True,
+        )
+        for number, category in enumerate(("factual_qa", "conflict"), start=1)
+    ]
+    review_path = tmp_path / "review.json"
+    review_path.write_text(
+        json.dumps(
+            [
+                {
+                    "case_id": result.case_id,
+                    "acceptable": True,
+                    "citation_hit": True,
+                    "evidence_level_consistent": True,
+                }
+                for result in results
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="behavior_correct"):
+        apply_human_review(results, review_path, require_complete=True)

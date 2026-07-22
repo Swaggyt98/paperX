@@ -3,7 +3,7 @@ from dataclasses import dataclass
 import json
 from pathlib import Path
 import re
-from typing import Callable, Protocol
+from typing import Callable, Iterable, Protocol
 
 from app.agent.graph import AgentWorkflow, build_agent_graph
 from app.agent.models import (
@@ -103,7 +103,13 @@ def evaluate_case(case: QaEvalCase, result: AgentResult) -> QaEvalResult:
 def summarize(results: list[QaEvalResult]) -> QaEvalSummary:
     refusal_results = [result.refusal_correct for result in results if result.category == "refusal"]
     inference_results = [result for result in results if result.category == "inference"]
-    conflict_results = [result.behavior_correct for result in results if result.category == "conflict"]
+    conflict_results = [
+        result.human_behavior_correct
+        if result.human_behavior_correct is not None
+        else result.behavior_correct
+        for result in results
+        if result.category == "conflict"
+    ]
     acceptable = [result.acceptable for result in results if result.acceptable is not None]
     citation_hits = [result.citation_hit for result in results if result.citation_hit is not None]
     evidence_level_consistency = [
@@ -128,6 +134,7 @@ def summarize(results: list[QaEvalResult]) -> QaEvalSummary:
         evidence_level_consistency_rate, EVIDENCE_LEVEL_CONSISTENCY_THRESHOLD
     )
     expert_case_count_met = len(results) == EXPERT_CASE_COUNT
+    human_review_complete = _human_review_complete(results)
     return QaEvalSummary(
         total=len(results),
         expert_case_count_met=expert_case_count_met,
@@ -150,10 +157,12 @@ def summarize(results: list[QaEvalResult]) -> QaEvalSummary:
         acceptable_threshold_met=acceptable_threshold_met,
         citation_threshold_met=citation_threshold_met,
         evidence_level_threshold_met=evidence_level_threshold_met,
+        human_review_complete=human_review_complete,
         quality_gate_passed=all(
             value is True
             for value in (
                 expert_case_count_met,
+                human_review_complete,
                 acceptable_threshold_met,
                 citation_threshold_met,
                 refusal_threshold_met,
@@ -215,6 +224,7 @@ def _run_cases(
 def apply_human_review(
     results: list[QaEvalResult],
     review_path: str | Path,
+    require_complete: bool = False,
 ) -> list[QaEvalResult]:
     payload = json.loads(Path(review_path).read_text(encoding="utf-8"))
     if isinstance(payload, dict):
@@ -233,15 +243,55 @@ def apply_human_review(
             raise ValueError("QA Eval review contains unknown or duplicate case_id")
         seen.add(case_id)
         changes: dict[str, bool] = {}
-        for key in ("acceptable", "citation_hit", "evidence_level_consistent"):
+        for key in ("acceptable", "citation_hit", "evidence_level_consistent", "behavior_correct"):
             if key in item:
                 if not isinstance(item[key], bool):
                     raise ValueError(f"QA Eval review field {key} must be boolean")
                 changes[key] = item[key]
+                if key == "behavior_correct":
+                    changes["human_behavior_correct"] = item[key]
         if not changes:
             raise ValueError("QA Eval review item must set at least one human metric")
         updated[case_id] = by_case_id[case_id].model_copy(update=changes)
+    if require_complete:
+        if seen != set(by_case_id):
+            raise ValueError("QA Eval review must cover every case")
+        _require_complete_human_metrics(updated.values())
     return [updated[result.case_id] for result in results]
+
+
+def _human_review_complete(results: list[QaEvalResult]) -> bool:
+    return len(results) == EXPERT_CASE_COUNT and all(
+        result.acceptable is not None
+        and result.evidence_level_consistent is not None
+        and (result.category == "refusal" or result.citation_hit is not None)
+        and (result.category != "conflict" or result.human_behavior_correct is not None)
+        for result in results
+    )
+
+
+def _require_complete_human_metrics(results: Iterable[QaEvalResult]) -> None:
+    for result in results:
+        missing = [
+            field
+            for field, value in (
+                ("acceptable", result.acceptable),
+                ("evidence_level_consistent", result.evidence_level_consistent),
+                (
+                    "citation_hit",
+                    result.citation_hit if result.category != "refusal" else True,
+                ),
+                (
+                    "behavior_correct",
+                    result.human_behavior_correct if result.category == "conflict" else True,
+                ),
+            )
+            if value is None
+        ]
+        if missing:
+            raise ValueError(
+                f"QA Eval review for {result.case_id} is missing required fields: {', '.join(missing)}"
+            )
 
 
 def _has_fixed_structure(answer: str) -> bool:

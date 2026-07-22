@@ -41,6 +41,7 @@ class QaEvalResult(BaseModel):
     acceptable: bool | None = None
     citation_hit: bool | None = None
     evidence_level_consistent: bool | None = None
+    human_behavior_correct: bool | None = None
 
 
 class QaEvalSummary(BaseModel):
@@ -63,4 +64,33 @@ class QaEvalSummary(BaseModel):
     acceptable_threshold_met: bool | None
     citation_threshold_met: bool | None
     evidence_level_threshold_met: bool | None
+    human_review_complete: bool
     quality_gate_passed: bool
+
+
+class QaEvalRunMetadata(BaseModel):
+    knowledge_base_id: int
+    model: str
+    llm_host: str
+    embedding_model: str
+    prompt_version: str
+    retrieval_top_k: int
+    started_at: str
+
+
+class QaEvalObservation(BaseModel):
+    case_id: str
+    status: Literal["ANSWERED", "REFUSED", "FAILED"]
+    answer: str
+    citations: list[dict[str, object]]
+    retrieval_chunk_ids: list[str]
+    evidence_level: str | None
+    error_code: str | None
+    elapsed_ms: int
+
+
+class QaEvalReport(BaseModel):
+    metadata: QaEvalRunMetadata
+    observations: list[QaEvalObservation]
+    results: list[QaEvalResult]
+    summary: QaEvalSummary
