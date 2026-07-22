@@ -70,6 +70,8 @@ class QaEvalSummary(BaseModel):
 
 class QaEvalRunMetadata(BaseModel):
     knowledge_base_id: int
+    session_id_base: int
+    case_payload_sha256: str
     model: str
     llm_host: str
     embedding_model: str

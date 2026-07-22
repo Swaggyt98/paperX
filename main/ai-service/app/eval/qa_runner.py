@@ -1,6 +1,7 @@
 import argparse
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from hashlib import sha256
 import json
 from pathlib import Path
 import re
@@ -210,12 +211,13 @@ def run_live(
     retry_failed: bool = False,
 ) -> QaEvalReport:
     output = Path(output_path)
+    cases = load_cases(case_path)
     existing = _load_live_report(output) if output.exists() else None
-    if existing is not None and existing.metadata.knowledge_base_id != knowledge_base_id:
-        raise ValueError("existing live QA Eval report belongs to a different knowledge base")
     settings = Settings()
     metadata = QaEvalRunMetadata(
         knowledge_base_id=knowledge_base_id,
+        session_id_base=session_id_base,
+        case_payload_sha256=_case_payload_sha256(cases),
         model=settings.llm_model,
         llm_host=urlparse(settings.llm_base_url).hostname or "",
         embedding_model=settings.embedding_model,
@@ -224,7 +226,7 @@ def run_live(
         started_at=datetime.now(timezone.utc).isoformat(),
     )
     return run_live_cases(
-        cases=load_cases(case_path),
+        cases=cases,
         workflow=get_agent_workflow(),
         knowledge_base_id=knowledge_base_id,
         session_id_base=session_id_base,
@@ -247,10 +249,9 @@ def run_live_cases(
 ) -> QaEvalReport:
     if knowledge_base_id <= 0 or session_id_base < 0:
         raise ValueError("knowledge_base_id must be positive and session_id_base must be non-negative")
-    if metadata.knowledge_base_id != knowledge_base_id:
-        raise ValueError("live report metadata knowledge_base_id does not match the run")
-    if existing_report is not None and existing_report.metadata.knowledge_base_id != knowledge_base_id:
-        raise ValueError("existing live QA Eval report belongs to a different knowledge base")
+    _validate_live_identity(metadata, cases, knowledge_base_id, session_id_base)
+    if existing_report is not None:
+        _validate_live_identity(existing_report.metadata, cases, knowledge_base_id, session_id_base)
     observations, results = _live_report_maps(cases, existing_report)
     report_metadata = existing_report.metadata if existing_report is not None else metadata
     destination = Path(output_path) if output_path is not None else None
@@ -306,7 +307,14 @@ def score_live_report(
     output_path: str | Path,
 ) -> QaEvalReport:
     report = _load_live_report(Path(raw_report_path))
-    _live_report_maps(load_cases(case_path), report)
+    cases = load_cases(case_path)
+    _live_report_maps(cases, report, require_complete=True)
+    _validate_live_identity(
+        report.metadata,
+        cases,
+        report.metadata.knowledge_base_id,
+        report.metadata.session_id_base,
+    )
     reviewed_results = apply_human_review(report.results, review_path, require_complete=True)
     scored = report.model_copy(update={"results": reviewed_results, "summary": summarize(reviewed_results)})
     _write_live_report(scored, Path(output_path))
@@ -375,7 +383,7 @@ def _live_report(
 
 
 def _live_report_maps(
-    cases: list[QaEvalCase], report: QaEvalReport | None
+    cases: list[QaEvalCase], report: QaEvalReport | None, require_complete: bool = False
 ) -> tuple[dict[str, QaEvalObservation], dict[str, QaEvalResult]]:
     case_ids = [case.case_id for case in cases]
     if len(case_ids) != len(set(case_ids)):
@@ -386,9 +394,48 @@ def _live_report_maps(
     results = {item.case_id: item for item in report.results}
     if len(observations) != len(report.observations) or len(results) != len(report.results):
         raise ValueError("live QA Eval report contains duplicate case_id")
-    if set(observations) != set(results) or not set(observations).issubset(case_ids):
+    expected_case_ids = set(case_ids)
+    if set(observations) != set(results) or not set(observations).issubset(expected_case_ids):
         raise ValueError("live QA Eval report cases do not match the requested fixture")
+    if require_complete and (
+        len(cases) != EXPERT_CASE_COUNT
+        or len(observations) != EXPERT_CASE_COUNT
+        or set(observations) != expected_case_ids
+    ):
+        raise ValueError("live QA Eval score report must contain exactly 50 fixture cases")
+    by_case_id = {case.case_id: case for case in cases}
+    for case_id, observation in observations.items():
+        result = results[case_id]
+        case = by_case_id[case_id]
+        if result.category != case.category:
+            raise ValueError("live QA Eval report result category does not match the requested fixture")
+        if observation.status == "FAILED" and result != _failed_result(case):
+            raise ValueError("live QA Eval report failed observation and result are incoherent")
+        if observation.status != "FAILED" and result == _failed_result(case):
+            raise ValueError("live QA Eval report completed observation and result are incoherent")
     return observations, results
+
+
+def _validate_live_identity(
+    metadata: QaEvalRunMetadata,
+    cases: list[QaEvalCase],
+    knowledge_base_id: int,
+    session_id_base: int,
+) -> None:
+    if (
+        metadata.knowledge_base_id != knowledge_base_id
+        or metadata.session_id_base != session_id_base
+        or metadata.case_payload_sha256 != _case_payload_sha256(cases)
+    ):
+        raise ValueError("live QA Eval run identity does not match the requested fixture")
+
+
+def _case_payload_sha256(cases: list[QaEvalCase]) -> str:
+    payload = [case.model_dump(mode="json") for case in cases]
+    encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode(
+        "utf-8"
+    )
+    return sha256(encoded).hexdigest()
 
 
 def _load_live_report(path: Path) -> QaEvalReport:
@@ -759,6 +806,14 @@ def main(argv: list[str] | None = None) -> int:
         help="fail unless the reviewed 50-question quality gate passes",
     )
     args = parser.parse_args(argv)
+    if not args.live and any(
+        value is not None for value in (args.knowledge_base_id, args.session_id_base)
+    ):
+        parser.error("--knowledge-base-id and --session-id-base are supported only with --live")
+    if not args.live and args.retry_failed:
+        parser.error("--retry-failed is supported only with --live")
+    if args.offline and args.output is not None:
+        parser.error("--output is supported only with --live or --score-report")
     try:
         if args.offline:
             report = (

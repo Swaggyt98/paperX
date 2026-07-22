@@ -1,4 +1,5 @@
 import json
+from hashlib import sha256
 from pathlib import Path
 
 import pytest
@@ -89,6 +90,33 @@ def refused_result() -> AgentResult:
     )
 
 
+def live_metadata(cases: list[QaEvalCase], session_id_base: int = 900000) -> QaEvalRunMetadata:
+    payload = json.dumps(
+        [case_item.model_dump(mode="json") for case_item in cases],
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return QaEvalRunMetadata(
+        knowledge_base_id=3019,
+        session_id_base=session_id_base,
+        case_payload_sha256=sha256(payload).hexdigest(),
+        model="test-model",
+        llm_host="models.example",
+        embedding_model="test-embedding",
+        prompt_version="test",
+        retrieval_top_k=8,
+        started_at="2026-07-22T00:00:00+00:00",
+    )
+
+
+def fifty_cases() -> list[QaEvalCase]:
+    return [
+        case(case_id=f"EVAL-050-{number:03d}", question=f"EVAL-050-{number:03d}")
+        for number in range(1, 51)
+    ]
+
+
 def test_live_run_records_failure_and_continues() -> None:
     class RecordingWorkflow:
         def __init__(self) -> None:
@@ -107,15 +135,7 @@ def test_live_run_records_failure_and_continues() -> None:
         for number in range(1, 4)
     ]
     workflow = RecordingWorkflow()
-    metadata = QaEvalRunMetadata(
-        knowledge_base_id=3019,
-        model="test-model",
-        llm_host="models.example",
-        embedding_model="test-embedding",
-        prompt_version="test",
-        retrieval_top_k=8,
-        started_at="2026-07-22T00:00:00+00:00",
-    )
+    metadata = live_metadata(cases)
 
     report = run_live_cases(
         cases=cases,
@@ -185,25 +205,17 @@ def test_live_run_persists_each_case_and_retries_only_failed_case(tmp_path, monk
     assert resumed_workflow.calls == [(900002, 3019)]
 
 
-def test_score_report_requires_complete_review_without_calling_model(tmp_path, monkeypatch) -> None:
+def test_score_report_requires_exact_50_case_report_without_calling_model(tmp_path, monkeypatch) -> None:
     raw_path = tmp_path / "raw.json"
     scored_path = tmp_path / "scored.json"
     review_path = tmp_path / "review.json"
-    cases = [case(case_id=f"EVAL-050-00{number}") for number in range(1, 4)]
+    cases = fifty_cases()
     report = run_live_cases(
         cases=cases,
         workflow=type("Workflow", (), {"invoke": lambda *_: answered_result()})(),
         knowledge_base_id=3019,
         session_id_base=900000,
-        metadata=QaEvalRunMetadata(
-            knowledge_base_id=3019,
-            model="test-model",
-            llm_host="models.example",
-            embedding_model="test-embedding",
-            prompt_version="test",
-            retrieval_top_k=8,
-            started_at="2026-07-22T00:00:00+00:00",
-        ),
+        metadata=live_metadata(cases),
     )
     raw_path.write_text(report.model_dump_json(indent=2), encoding="utf-8")
     review_path.write_text(
@@ -240,6 +252,120 @@ def test_score_report_requires_complete_review_without_calling_model(tmp_path, m
     assert called == [True]
     assert scored_path.exists()
     assert scored.results[0].acceptable is True
+
+
+def test_score_report_rejects_incomplete_raw_report(tmp_path) -> None:
+    cases = fifty_cases()
+    raw_path = tmp_path / "raw.json"
+    case_path = tmp_path / "cases.json"
+    review_path = tmp_path / "review.json"
+    case_path.write_text(json.dumps([item.model_dump(mode="json") for item in cases]), encoding="utf-8")
+    report = run_live_cases(
+        cases=cases[:-1],
+        workflow=type("Workflow", (), {"invoke": lambda *_: answered_result()})(),
+        knowledge_base_id=3019,
+        session_id_base=900000,
+        metadata=live_metadata(cases[:-1]),
+    )
+    raw_path.write_text(report.model_dump_json(indent=2), encoding="utf-8")
+    review_path.write_text("[]", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="exactly 50"):
+        score_live_report(case_path, raw_path, review_path, tmp_path / "scored.json")
+
+
+@pytest.mark.parametrize(
+    ("update", "message"),
+    [
+        (("result", {"category": "citation"}), "result category"),
+        (("observation", {"status": "FAILED"}), "incoherent"),
+    ],
+)
+def test_score_report_rejects_incoherent_raw_case(tmp_path, update, message) -> None:
+    cases = fifty_cases()
+    case_path = tmp_path / "cases.json"
+    raw_path = tmp_path / "raw.json"
+    case_path.write_text(json.dumps([item.model_dump(mode="json") for item in cases]), encoding="utf-8")
+    report = run_live_cases(
+        cases=cases,
+        workflow=type("Workflow", (), {"invoke": lambda *_: answered_result()})(),
+        knowledge_base_id=3019,
+        session_id_base=900000,
+        metadata=live_metadata(cases),
+    )
+    target, values = update
+    if target == "result":
+        report.results[0] = report.results[0].model_copy(update=values)
+    else:
+        report.observations[0] = report.observations[0].model_copy(update=values)
+    raw_path.write_text(report.model_dump_json(indent=2), encoding="utf-8")
+
+    with pytest.raises(ValueError, match=message):
+        score_live_report(case_path, raw_path, tmp_path / "review.json", tmp_path / "scored.json")
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("question", "changed question"),
+        ("category", "citation"),
+        ("answer_mode", AnswerMode.REVIEW),
+        ("required_evidence", ["different-chunk"]),
+    ],
+)
+def test_live_resume_rejects_changed_case_payload(tmp_path, monkeypatch, field, value) -> None:
+    case_path = tmp_path / "cases.json"
+    output_path = tmp_path / "live.json"
+    cases = [case(case_id="EVAL-050-001")]
+    case_path.write_text(json.dumps([item.model_dump(mode="json") for item in cases]), encoding="utf-8")
+    monkeypatch.setattr("app.eval.qa_runner.Settings", lambda: type("Settings", (), {
+        "llm_model": "test-model", "llm_base_url": "https://models.example/v1",
+        "embedding_model": "test-embedding", "qa_retrieval_top_k": 8,
+    })())
+    monkeypatch.setattr(
+        "app.eval.qa_runner.get_agent_workflow",
+        lambda: type("Workflow", (), {"invoke": lambda *_: answered_result()})(),
+    )
+    run_live(case_path, 3019, 900000, output_path)
+    cases[0] = cases[0].model_copy(update={field: value})
+    case_path.write_text(json.dumps([item.model_dump(mode="json") for item in cases]), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="identity"):
+        run_live(case_path, 3019, 900000, output_path)
+
+
+def test_live_resume_rejects_changed_session_id_base(tmp_path, monkeypatch) -> None:
+    case_path = tmp_path / "cases.json"
+    output_path = tmp_path / "live.json"
+    cases = [case(case_id="EVAL-050-001")]
+    case_path.write_text(json.dumps([item.model_dump(mode="json") for item in cases]), encoding="utf-8")
+    monkeypatch.setattr("app.eval.qa_runner.Settings", lambda: type("Settings", (), {
+        "llm_model": "test-model", "llm_base_url": "https://models.example/v1",
+        "embedding_model": "test-embedding", "qa_retrieval_top_k": 8,
+    })())
+    monkeypatch.setattr(
+        "app.eval.qa_runner.get_agent_workflow",
+        lambda: type("Workflow", (), {"invoke": lambda *_: answered_result()})(),
+    )
+    run_live(case_path, 3019, 900000, output_path)
+
+    with pytest.raises(ValueError, match="identity"):
+        run_live(case_path, 3019, 910000, output_path)
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["fixtures/qa_eval_cases.json", "--offline", "--retry-failed"],
+        ["fixtures/qa_eval_cases.json", "--offline", "--knowledge-base-id", "3019"],
+        ["fixtures/qa_eval_cases.json", "--offline", "--session-id-base", "900000"],
+    ],
+)
+def test_cli_rejects_mode_inapplicable_arguments(args) -> None:
+    with pytest.raises(SystemExit) as error:
+        main(args)
+
+    assert error.value.code == 2
 
 
 def test_eval_case_requires_tdd_fields() -> None:
