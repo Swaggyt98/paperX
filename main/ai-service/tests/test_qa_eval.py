@@ -586,3 +586,89 @@ def test_complete_human_review_requires_conflict_confirmation(tmp_path) -> None:
 
     with pytest.raises(ValueError, match="behavior_correct"):
         apply_human_review(results, review_path, require_complete=True)
+
+
+def test_complete_human_review_rejects_duplicate_result_case_ids(tmp_path) -> None:
+    result = QaEvalResult(
+        case_id="EVAL-001",
+        category="factual_qa",
+        structure_complete=True,
+        citation_labels_present=True,
+        required_evidence_hit=True,
+        forbidden_behavior_found=False,
+        refusal_correct=True,
+        inference_notice_present=False,
+        behavior_correct=True,
+    )
+    review_path = tmp_path / "review.json"
+    review_path.write_text(
+        json.dumps(
+            [
+                {
+                    "case_id": "EVAL-001",
+                    "acceptable": True,
+                    "citation_hit": True,
+                    "evidence_level_consistent": True,
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="duplicate result case_id"):
+        apply_human_review([result, result], review_path, require_complete=True)
+
+
+def test_human_conflict_review_does_not_overwrite_automatic_behavior(tmp_path) -> None:
+    result = QaEvalResult(
+        case_id="EVAL-001",
+        category="conflict",
+        structure_complete=True,
+        citation_labels_present=True,
+        required_evidence_hit=True,
+        forbidden_behavior_found=False,
+        refusal_correct=True,
+        inference_notice_present=False,
+        behavior_correct=True,
+    )
+    review_path = tmp_path / "review.json"
+    review_path.write_text(
+        json.dumps(
+            [
+                {
+                    "case_id": "EVAL-001",
+                    "acceptable": True,
+                    "citation_hit": True,
+                    "evidence_level_consistent": True,
+                    "behavior_correct": False,
+                }
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    reviewed = apply_human_review([result], review_path, require_complete=True)
+
+    assert reviewed[0].behavior_correct is True
+    assert reviewed[0].human_behavior_correct is False
+
+
+def test_human_behavior_review_is_rejected_for_non_conflict_case(tmp_path) -> None:
+    result = QaEvalResult(
+        case_id="EVAL-001",
+        category="factual_qa",
+        structure_complete=True,
+        citation_labels_present=True,
+        required_evidence_hit=True,
+        forbidden_behavior_found=False,
+        refusal_correct=True,
+        inference_notice_present=False,
+        behavior_correct=True,
+    )
+    review_path = tmp_path / "review.json"
+    review_path.write_text(
+        json.dumps([{"case_id": "EVAL-001", "behavior_correct": True}]), encoding="utf-8"
+    )
+
+    with pytest.raises(ValueError, match="behavior_correct.*conflict"):
+        apply_human_review([result], review_path)

@@ -232,6 +232,9 @@ def apply_human_review(
     if not isinstance(payload, list):
         raise ValueError("QA Eval review must be a JSON array or an object with results")
 
+    result_case_ids = [result.case_id for result in results]
+    if len(result_case_ids) != len(set(result_case_ids)):
+        raise ValueError("QA Eval results contain duplicate result case_id")
     by_case_id = {result.case_id: result for result in results}
     seen: set[str] = set()
     updated = dict(by_case_id)
@@ -247,9 +250,14 @@ def apply_human_review(
             if key in item:
                 if not isinstance(item[key], bool):
                     raise ValueError(f"QA Eval review field {key} must be boolean")
-                changes[key] = item[key]
                 if key == "behavior_correct":
+                    if by_case_id[case_id].category != "conflict":
+                        raise ValueError(
+                            "QA Eval review field behavior_correct is allowed only for conflict cases"
+                        )
                     changes["human_behavior_correct"] = item[key]
+                else:
+                    changes[key] = item[key]
         if not changes:
             raise ValueError("QA Eval review item must set at least one human metric")
         updated[case_id] = by_case_id[case_id].model_copy(update=changes)
