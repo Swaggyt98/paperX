@@ -1,5 +1,7 @@
 import json
+import logging
 from threading import Lock
+from time import sleep
 from typing import Any, Protocol
 
 from langchain_core.exceptions import OutputParserException
@@ -20,6 +22,8 @@ from app.embedding.models import SearchHit
 
 STRUCTURED_OUTPUT_METHODS = ("json_schema", "function_calling", "json_mode")
 PROMPT_JSON_METHOD = "prompt_json"
+TRANSIENT_RETRY_DELAY_SECONDS = 1.5
+logger = logging.getLogger(__name__)
 
 
 def _status_code(exc: Exception) -> int | None:
@@ -35,6 +39,29 @@ def _can_try_next_mode(exc: Exception) -> bool:
     return isinstance(exc, (ValidationError, OutputParserException)) or _status_code(
         exc
     ) in {400, 422}
+
+
+def _is_transient_failure(exc: Exception) -> bool:
+    status = _status_code(exc)
+    if status is not None:
+        return status == 408 or status >= 500
+    current: BaseException | None = exc
+    while current is not None:
+        if isinstance(current, (TimeoutError, ConnectionError, OSError)) or type(
+            current
+        ).__name__ in {
+            "APIConnectionError",
+            "APITimeoutError",
+            "ConnectError",
+            "ConnectTimeout",
+            "PoolTimeout",
+            "ReadTimeout",
+            "RemoteProtocolError",
+            "WriteTimeout",
+        }:
+            return True
+        current = current.__cause__ or current.__context__
+    return False
 
 
 def _schema_messages(schema: type[Any], messages: object) -> list[object]:
@@ -97,6 +124,7 @@ class OpenAICompatibleLLMProvider:
                 api_key=api_key,
                 base_url=base_url,
                 timeout=timeout,
+                temperature=0,
                 max_retries=0,
             )
         self._chat_model = chat_model
@@ -104,8 +132,10 @@ class OpenAICompatibleLLMProvider:
         self._negotiation_lock = Lock()
 
     def judge(self, question: str, hits: tuple[SearchHit, ...]) -> EvidenceJudgment:
-        return self._structured_output(
-            EvidenceJudgment, judgment_messages(question, hits)
+        return self._with_transient_retry(
+            lambda: self._structured_output(
+                EvidenceJudgment, judgment_messages(question, hits)
+            )
         )
 
     def answer(
@@ -116,10 +146,27 @@ class OpenAICompatibleLLMProvider:
         hits: tuple[SearchHit, ...],
         conflict_views: tuple[ConflictView, ...] = (),
     ) -> AnswerDraft:
-        return self._structured_output(
-            AnswerDraft,
-            answer_messages(question, mode, evidence_level, hits, conflict_views),
+        return self._with_transient_retry(
+            lambda: self._structured_output(
+                AnswerDraft,
+                answer_messages(question, mode, evidence_level, hits, conflict_views),
+            )
         )
+
+    def _with_transient_retry(self, operation: Any) -> Any:
+        try:
+            return operation()
+        except Exception as exc:
+            if not _is_transient_failure(exc):
+                raise
+            logger.warning(
+                "qa_model_retry error_type=%s status=%s delay_seconds=%s",
+                type(exc).__name__,
+                _status_code(exc),
+                TRANSIENT_RETRY_DELAY_SECONDS,
+            )
+            sleep(TRANSIENT_RETRY_DELAY_SECONDS)
+            return operation()
 
     def _structured_output(self, schema: type[Any], messages: object) -> Any:
         failed_method: str | None = None

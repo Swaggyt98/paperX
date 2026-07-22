@@ -24,7 +24,7 @@ public class AiAgentClient {
     public AiAgentClient(
             @Value("${paperx.ai-service.base-url}") String baseUrl,
             @Value("${paperx.internal-token}") String internalToken,
-            @Value("${paperx.ai-service.timeout:65s}") Duration timeout
+            @Value("${paperx.ai-service.timeout:190s}") Duration timeout
     ) {
         this(configuredBuilder(timeout), baseUrl, internalToken);
     }

@@ -83,6 +83,8 @@ cd ../..
 
 `main/ai-service/requirements.txt` 是 AI 依赖的唯一清单，`pyproject.toml` 会读取该文件，因此不要在两处重复维护依赖。
 
+依赖清单包含 `socksio`，用于支持 HTTPX 继承 `ALL_PROXY=socks5://...` 的本机代理环境；缺少该依赖时，模型客户端会在初始化阶段失败，尚未发出模型请求。
+
 验证解释器、CUDA 和关键依赖：
 
 ```powershell
@@ -142,7 +144,7 @@ Backend 同步调用 Agent 时读取以下环境变量；超时使用 Spring `Du
 
 ```powershell
 $env:AI_SERVICE_BASE_URL = "http://localhost:8000"
-$env:AI_SERVICE_TIMEOUT = "65s"
+$env:AI_SERVICE_TIMEOUT = "190s"
 ```
 
 ```powershell
@@ -158,12 +160,30 @@ AI 服务启动时会自动读取 `main/.env` 中的 `LLM_BASE_URL`、`LLM_API_K
 
 仅调用 `POST /api/v1/agent/answer` 时必须填写 `LLM_API_KEY` 和 `LLM_MODEL`；`/health`、PDF 解析、Embedding 与对应自动化测试不需要真实 LLM 凭据。`LLM_BASE_URL` 支持任意 OpenAI-compatible API，`QA_RETRIEVAL_TOP_K` 在本阶段保持为 `8`。
 
-PaperX 只要求模型服务实现 OpenAI-compatible Chat Completions。AI 服务会依次尝试 `json_schema`、`function_calling`、`json_mode` 和普通 Prompt JSON，并在进程内缓存当前模型成功使用的方式。无需填写供应商类型或结构化模式。鉴权、限流、超时和服务端故障不会触发重复模型调用。模型至少需要可靠遵守 JSON 指令；否则返回 `QA_RESPONSE_INVALID`。
+PaperX 只要求模型服务实现 OpenAI-compatible Chat Completions。AI 服务会依次尝试 `json_schema`、`function_calling`、`json_mode` 和普通 Prompt JSON，并在进程内缓存当前模型成功使用的方式。无需填写供应商类型或结构化模式。`401/403/429` 不会触发重复模型调用；连接错误、超时、`408` 和 `5xx` 只会在 1.5 秒后受控重试一次。模型结构化输出漏判检索 chunk 或违反回答动态契约时也只重生成一次，仍不合法则返回稳定错误码。Backend 的 `AI_SERVICE_TIMEOUT=190s` 用于给同步 Agent 的受控恢复留出时间，不代表每次请求都会等待 190 秒。Frontend 的 Next.js rewrite 代理窗口为 200 秒，必须长于 Backend 等待窗口；修改 `next.config.ts` 后需要重启 Frontend，避免 HF Embedding 模型首次加载超过 Next.js 默认 30 秒时页面提前显示 `HTTP_500`。
 
 ```powershell
 conda activate paperx-ai
 cd E:\paperX\main\ai-service
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+### QA 50 问真实质量门禁
+
+真实门禁会调用 `.env` 配置的模型提供商，并将每题检索到的知识库内容随请求发送给该提供商。执行前应确认拥有相应论文的合法使用权限，并取得数据外发授权；不得在命令行参数、题集、日志或 Git 中记录 API Key。原始回答和引用定位只保存在 Git 已忽略的 `main/ai-service/eval-results/`，不得提交。
+
+先运行真实 50 问；每完成一题都会原子写入报告，因此中断后用相同命令可继续未完成的题目。已记录的 `FAILED` 不会自动覆盖；仅在明确希望重跑失败题时追加 `--retry-failed`。
+
+```powershell
+conda activate paperx-ai
+cd E:\paperX\main\ai-service
+python -m app.eval.qa_runner fixtures/qa_eval_50_cases.json --live --knowledge-base-id 3019 --session-id-base 93019000 --output eval-results/qa-3019-<timestamp>-raw.json
+```
+
+完成逐题人工复核后，离线应用完整评分文件。该命令不会调用模型；只有 50 题评分完整且质量阈值全部通过才返回 `0`。
+
+```powershell
+python -m app.eval.qa_runner fixtures/qa_eval_50_cases.json --score-report eval-results/qa-3019-<timestamp>-raw.json --review-path eval-results/qa-3019-<timestamp>-review.json --output eval-results/qa-3019-<timestamp>-scored.json --require-quality-gate
 ```
 
 ### PDF 解析 Worker
@@ -236,6 +256,8 @@ cd ..
 6. 分别使用 `table_compare`、`experiment_design` 和 `evidence_only`，确认表格结构、只基于库内数据集的建议和纯证据输出。
 7. 重启浏览器后重新打开历史会话，确认消息从 MySQL 恢复。
 8. 改用 `paperx_qa_other` 登录并访问 owner 的会话和引用，确认返回 403 或为避免泄露资源存在性而返回 404，且不得读取对方数据。
+
+如果库内相关问题偶发返回无证据而同题重问正常，先不要反复改写问题。请记录发生时间、知识库 ID、会话/消息 ID、回答模式，并保留前后两次请求对应的 Backend 与 AI 日志；这些信息用于比较检索结果和 `judge` 判定。单次且无法通过重启服务、新建会话或重复提问复现的现象，记录为观察项，不应直接增加无限重试或放宽证据约束。
 
 ### 本地 QA 验收数据清理
 

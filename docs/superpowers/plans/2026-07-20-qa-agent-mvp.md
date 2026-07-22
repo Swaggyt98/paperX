@@ -1262,3 +1262,35 @@ The plan contains no unspecified implementation steps. The 50-question expert da
 4. 固定或约束 `judge` 的随机性，并用完全相同检索命中的重复调用测试验证稳定结果。
 5. 为 `QA_RESPONSE_INVALID` 保留可诊断但不含敏感内容的原因码，并验证 AI `502` 与 Backend 本地契约失败可区分。
 6. 修复后重新执行 Task 8 Step 2、Step 3；只有真实 8 步全部通过后，才更新为“实现完成，质量验收待完成”。
+
+## 2026-07-22 冷启动与结构化输出稳定性修复记录
+
+- 脱敏历史查询证明同一问题哈希、相同回答模式会交替出现 `SUCCEEDED`、`QA_RESPONSE_INVALID` 和 `QA_EVIDENCE_NOT_FOUND`，不是前端误报。
+- 真实逐阶段诊断复现 `judge` 返回通过 Pydantic 的结构，但只覆盖 7/8 个检索 chunk，最终在动态完整性校验处失败；因此根因不是检索漂移，也不能笼统归因于 DeepSeek 冷启动抖动。
+- 按 TDD 增加冷启动、同题重问、换题、换模式、切回、瞬时 `5xx/timeout`、动态漏项、无直接证据二次确认、回答模式契约修复和安全日志测试。
+- 实现 `temperature=0`、完整动态 ID Prompt、单次语义重生成、单次瞬时传输恢复和脱敏阶段日志；`401/403/429` 保持不重试。Backend 默认同步等待调整为 `190s`。
+- 自动化结果：AI `260 passed, 1 skipped`，Backend `84/84`，Frontend Vitest `34/34`，Next.js 生产构建通过。QA Playwright 4 项均 `ok`，但 Windows WebServer teardown 未退出，外层命令超时。
+- 使用 8 条合成命中调用真实 `https://api.deepseek.com` / `deepseek-v4-flash`：5 次全新 Provider 首问全部 `ANSWERED`；同一 Provider 的首问、同题、换题、`table_compare`、切回均 `ANSWERED`。未发送个人知识库内容。
+- Task 8 Step 3 的知识库 `3019` 完整复验已在用户明确授权私有内容发送后通过；Task 8 Step 4 的 50 问专家门禁仍未完成。
+
+## 2026-07-22 知识库 3019 最终真实复验
+
+- 修复后首次完整复验的会话 `8` 仍出现 4 次 Backend `502/QA_RESPONSE_INVALID`，但对应 AI 内部接口全部返回 HTTP 200。逐字段诊断确认部分真实 `AnswerDraft` 返回空 `uncertainty`；Python Schema 当时允许空字符串，而 Java `ResponseValidator` 要求非空，形成跨服务契约不一致。
+- 按 TDD 新增空白 `uncertainty` 拒绝测试并确认 RED，再为 `AnswerDraft` 和 `AgentResult` 增加去空白、最小长度 1、最大长度 2000 的约束，同时强化 Prompt：没有额外不确定性时也必须显式说明。目标测试 `45 passed`，AI 全量 `260 passed, 1 skipped`。
+- 仅重启 AI、保留 Backend 进程后，新会话 `9` 的 AI 冷启动首问、同题重问、换题、`evidence_only`、切回、`table_compare`、`experiment_design` 全部为 HTTP 200 `ANSWERED`；无关问题为 HTTP 200 `REFUSED/QA_EVIDENCE_NOT_FOUND`。会话共持久化 16 条消息，其中 7 条成功回答、1 条拒答、0 条失败。
+- 引用 `92` 可定位到论文 `4032`、段落 `606`、第 2 页；论文详情包含原始文件名和该段落。真实 Frontend 登录后展示 Session 9 和 26 张引用卡，展开原文成功且链接为 `/papers/4032?page=2&paragraphId=606`；关闭页面后在同一浏览器上下文重新打开，Session 9 与 26 张引用卡均恢复，页面可见错误数为 0。
+- 专用第二用户访问 owner 的会话 `9` 和引用 `92` 均返回 403，未暴露数据。Task 8 Step 3 的八项真实链路检查通过；由于 Task 8 Step 4 的 50 问专家集尚未提供和执行，QA MVP 状态更新为“实现完成，质量验收待完成”，不能标记为全部完成。
+
+## 2026-07-22 Frontend 冷启动代理超时修复
+
+- 人工启动 Frontend、Backend 和 AI 后，页面第一问先显示 `操作未完成：HTTP_500`，随后 AI 才输出 HF Hub 提示、加载 71 组权重并记录内部 Agent HTTP 200。数据流证明 AI 最终成功，错误发生在 Frontend 到 Backend 的等待边界。
+- 本地 Next.js 15.5.20 实现确认 rewrite 的 `experimental.proxyTimeout` 未配置时使用 `30000ms`；此前真实 AI 冷启动首问耗时 `45.78s`，稳定超过该窗口。此前验收直接请求 Backend `8080`，绕过了 Frontend rewrite，因而遗漏这个问题。
+- 按 TDD 新增 `next-config.test.ts`，先确认 `proxyTimeout` 为 `undefined` 时 RED，再在 `next.config.ts` 设置 `200000ms`，确保长于 Backend `190s`。Frontend 全量 `35/35` 与生产构建通过。
+- 仅重启 AI 后，从 Frontend `3000/api/v1` 发出会话 `11` 的第一问；日志确认先加载 HF Embedding 权重再完成 Agent 请求。总耗时 `38.81s`，超过旧的 30 秒限制，但 Frontend 最终返回 HTTP 200 `ANSWERED`、3 条引用且无 `HTTP_500`。
+
+## 2026-07-22 人工复验补充观察
+
+- 用户后续人工验收曾观察到 1 次低频现象：一个库内相关问题首次返回无证据，同样问题再次询问后正常返回带引用回答。
+- 随后通过重复提问、重启 Frontend/AI/Backend、新建会话等控制变量测试均未再次复现；当前没有足够证据判断是检索结果变化、`judge` 误拒答还是其他阶段问题，因此不实施猜测性修改。
+- 该现象保留为已知观察项，不视为已证明解决，也不阻塞已经通过的错误链路修复结论。若再次复现，应保留发生时间、知识库 ID、会话/消息 ID、完整回答模式和前后两次检索记录，再按 `retrieval -> judge -> answer` 阶段定位。
+- 除该未复现观察项外，本轮人工控制变量测试未再出现页面回答错误、`HTTP_500`、`QA_MODEL_FAILED` 或 `QA_RESPONSE_INVALID`。QA MVP 仍因 50 问专家质量门禁未执行而保持“实现完成，质量验收待完成”。

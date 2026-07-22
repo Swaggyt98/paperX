@@ -190,7 +190,7 @@ def test_agent_auth_runs_before_workflow_resolution(headers: dict[str, str]) -> 
     assert resolved is False
 
 
-def test_agent_api_maps_provider_failure_without_provider_message() -> None:
+def test_agent_api_maps_provider_failure_without_provider_message(caplog) -> None:
     workflow = RecordingWorkflow(RuntimeError("provider secret failure"))
 
     response = make_client(workflow).post(
@@ -204,6 +204,9 @@ def test_agent_api_maps_provider_failure_without_provider_message() -> None:
         "code": "QA_MODEL_FAILED",
         "message": "Agent provider failed.",
     }
+    assert "qa_agent_failed stage=workflow session_id=6101" in caplog.text
+    assert "provider secret failure" not in caplog.text
+    assert "What dataset?" not in caplog.text
 
 
 def test_agent_api_maps_workflow_construction_failure_without_provider_message(monkeypatch) -> None:

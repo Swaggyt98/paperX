@@ -6,7 +6,7 @@ INFERENCE_NOTICE = "以下为基于论文证据的推断，不是论文原文结
 EVIDENCE_ONLY_CONCLUSION = "仅列出以下引用证据。"
 
 JUDGMENT_SYSTEM_PROMPT = """You judge whether retrieved paper chunks support a question.
-Return decisions for the supplied chunk IDs. Unknown chunk IDs are forbidden.
+Return exactly one decision for every supplied chunk ID. Unknown, duplicate, and missing chunk IDs are forbidden.
 Label each supplied chunk DIRECT, INDIRECT, or IRRELEVANT.
 Also return conflict_views.
 Use conflict_views=[] as the empty list when retrieved evidence does not contain actual conflicting or meaningfully different paper views.
@@ -17,6 +17,7 @@ Do not mark conflict merely because the question says conflict."""
 ANSWER_SYSTEM_PROMPT = f"""Answer only from the supplied personal knowledge-base chunks.
 unknown chunk IDs, library-external datasets, and unsupported claims are forbidden.
 Every conclusion and experiment-design recommendation must cite supplied chunk IDs.
+The uncertainty must be non-empty and no longer than 2000 characters. When no additional uncertainty is identified, state that explicitly instead of returning an empty string.
 Use one separately cited section per paper viewpoint only for the structured conflict views supplied below.
 For each structured conflict view, identify the paper/year or experimental setting and provide that view's own evidence.
 Do not mark conflict merely because the question says conflict, and do not force structured conflicting views into one conclusion.
@@ -53,7 +54,17 @@ MODE_INSTRUCTIONS = {
 def judgment_messages(question: str, hits: tuple[SearchHit, ...]) -> list[tuple[str, str]]:
     return [
         ("system", JUDGMENT_SYSTEM_PROMPT),
-        ("human", f"Question:\n{question}\n\nRetrieved chunks:\n{_hit_context(hits)}"),
+        (
+            "human",
+            "\n\n".join(
+                [
+                    f"Question:\n{question}",
+                    f"Required decision count: {len(hits)}",
+                    "Required chunk IDs: " + ", ".join(hit.chunk_id for hit in hits),
+                    f"Retrieved chunks:\n{_hit_context(hits)}",
+                ]
+            ),
+        ),
     ]
 
 

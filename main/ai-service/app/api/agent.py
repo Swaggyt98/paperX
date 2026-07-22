@@ -1,4 +1,6 @@
 from functools import lru_cache
+import logging
+from time import monotonic
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -11,6 +13,9 @@ from app.agent.provider import OpenAICompatibleLLMProvider
 from app.api.dependencies import require_internal_token
 from app.api.retrieval import get_retrieval_service
 from app.core.settings import Settings
+
+
+logger = logging.getLogger(__name__)
 
 
 class AgentAnswerRequest(BaseModel):
@@ -83,6 +88,10 @@ def get_agent_workflow() -> AgentWorkflow:
         nodes = AgentNodes(get_retrieval_service(), provider)
         return AgentWorkflow(build_agent_graph(nodes))
     except Exception as exc:
+        logger.error(
+            "qa_agent_failed stage=initialization error_type=%s",
+            type(exc).__name__,
+        )
         raise HTTPException(
             status_code=502,
             detail={"code": "QA_MODEL_FAILED", "message": "Agent provider failed."},
@@ -101,6 +110,7 @@ def answer(
     request: AgentAnswerRequest,
     workflow: Annotated[AgentWorkflow, Depends(get_agent_workflow)],
 ) -> AgentAnswerResponse:
+    started = monotonic()
     try:
         result = workflow.invoke(
             request.sessionId,
@@ -110,15 +120,39 @@ def answer(
         )
         return _response(result)
     except InvalidAgentOutput as exc:
+        logger.warning(
+            "qa_agent_failed stage=workflow session_id=%s knowledge_base_id=%s code=QA_RESPONSE_INVALID error_type=%s elapsed_ms=%s",
+            request.sessionId,
+            request.knowledgeBaseId,
+            type(exc).__name__,
+            round((monotonic() - started) * 1000),
+        )
         raise HTTPException(
             status_code=502,
             detail={"code": "QA_RESPONSE_INVALID", "message": str(exc)},
         ) from exc
     except Exception as exc:
+        logger.error(
+            "qa_agent_failed stage=workflow session_id=%s knowledge_base_id=%s code=QA_MODEL_FAILED error_type=%s status=%s elapsed_ms=%s",
+            request.sessionId,
+            request.knowledgeBaseId,
+            type(exc).__name__,
+            _exception_status(exc),
+            round((monotonic() - started) * 1000),
+        )
         raise HTTPException(
             status_code=502,
             detail={"code": "QA_MODEL_FAILED", "message": "Agent provider failed."},
         ) from exc
+
+
+def _exception_status(exc: Exception) -> int | None:
+    direct = getattr(exc, "status_code", None)
+    if isinstance(direct, int):
+        return direct
+    response = getattr(exc, "response", None)
+    nested = getattr(response, "status_code", None)
+    return nested if isinstance(nested, int) else None
 
 
 def _response(result: AgentResult) -> AgentAnswerResponse:

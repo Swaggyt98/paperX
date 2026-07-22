@@ -34,6 +34,28 @@ def test_answer_draft_requires_conclusion_citations() -> None:
         )
 
 
+def test_answer_models_reject_blank_uncertainty() -> None:
+    with pytest.raises(ValidationError):
+        AnswerDraft(
+            conclusion="Supported claim",
+            conclusion_citation_chunk_ids=["chunk-1"],
+            sections=[],
+            suggested_reading=[],
+            unsupported_parts=[],
+            uncertainty="   ",
+            contains_inference=False,
+        )
+
+    with pytest.raises(ValidationError):
+        AgentResult(
+            status="ANSWERED",
+            answer="Supported claim.",
+            citations=[],
+            uncertainty="",
+            evidence_level=EvidenceLevel.LOW,
+        )
+
+
 def test_refused_result_requires_no_evidence_code_and_no_citations() -> None:
     with pytest.raises(ValidationError):
         AgentResult(
@@ -67,7 +89,7 @@ def test_answered_result_requires_an_evidence_level() -> None:
         status="ANSWERED",
         answer="Supported claim.",
         citations=[],
-        uncertainty="",
+        uncertainty="No additional uncertainty identified.",
         evidence_level=EvidenceLevel.LOW,
     )
 

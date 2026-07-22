@@ -20,6 +20,7 @@ from app.agent.prompts import (
     INFERENCE_NOTICE,
     JUDGMENT_SYSTEM_PROMPT,
     answer_messages,
+    judgment_messages,
 )
 from app.embedding.models import SearchHit
 
@@ -58,7 +59,7 @@ class FakeStructuredChatModel:
             sections=[],
             suggested_reading=[],
             unsupported_parts=[],
-            uncertainty="",
+            uncertainty="No additional uncertainty identified.",
             contains_inference=False,
         )
 
@@ -112,11 +113,26 @@ def test_provider_disables_chat_openai_client_retries(monkeypatch: pytest.Monkey
     assert provider._chat_model.root_client.max_retries == 0
 
 
+def test_provider_uses_deterministic_temperature(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("ALL_PROXY", "all_proxy"):
+        monkeypatch.delenv(name, raising=False)
+
+    provider = OpenAICompatibleLLMProvider(
+        model="test-model",
+        api_key="test-key",
+        base_url="https://example.test/v1",
+        timeout=60.0,
+    )
+
+    assert provider._chat_model.temperature == 0
+
+
 def test_answer_prompt_forbids_ungrounded_output() -> None:
     assert INFERENCE_NOTICE in ANSWER_SYSTEM_PROMPT
     assert "unknown chunk IDs" in ANSWER_SYSTEM_PROMPT
     assert "library-external datasets" in ANSWER_SYSTEM_PROMPT
     assert "unsupported claims" in ANSWER_SYSTEM_PROMPT
+    assert "uncertainty must be non-empty" in ANSWER_SYSTEM_PROMPT
 
 
 def test_judgment_prompt_requests_structured_conflict_views() -> None:
@@ -125,6 +141,14 @@ def test_judgment_prompt_requests_structured_conflict_views() -> None:
     assert "two or more" in JUDGMENT_SYSTEM_PROMPT
     assert "conflicting or meaningfully different paper-level views" in JUDGMENT_SYSTEM_PROMPT
     assert "Do not mark conflict merely because the question says conflict" in JUDGMENT_SYSTEM_PROMPT
+
+
+def test_judgment_prompt_requires_one_decision_per_dynamic_chunk_id() -> None:
+    messages = judgment_messages("What dataset?", provider_hits())
+
+    assert "exactly one decision for every supplied chunk ID" in messages[0][1]
+    assert "Required decision count: 1" in messages[1][1]
+    assert "paper-1-v1-chunk-0" in messages[1][1]
 
 
 @pytest.mark.parametrize(
@@ -300,6 +324,8 @@ class FakeStructuredRunnable:
         self.owner.invocations.append(self.method)
         self.owner.messages_by_method[self.method] = messages
         result = self.owner.results[self.method]
+        if isinstance(result, list):
+            result = result.pop(0)
         if isinstance(result, Exception):
             raise result
         return result
@@ -485,8 +511,8 @@ def test_provider_falls_back_from_json_schema_to_function_calling_and_caches_it(
     ]
 
 
-@pytest.mark.parametrize("status_code", [401, 403, 429, 500, 503])
-def test_provider_does_not_negotiate_after_non_compatibility_http_error(
+@pytest.mark.parametrize("status_code", [401, 403, 429])
+def test_provider_does_not_retry_non_transient_http_error(
     status_code: int,
 ) -> None:
     model = NegotiatingChatModel({"json_schema": FakeStatusError(status_code)})
@@ -498,14 +524,37 @@ def test_provider_does_not_negotiate_after_non_compatibility_http_error(
     assert model.invocations == ["json_schema"]
 
 
-def test_provider_does_not_negotiate_after_timeout() -> None:
+@pytest.mark.parametrize("status_code", [500, 503])
+def test_provider_retries_server_error_once(
+    status_code: int, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    model = NegotiatingChatModel(
+        {"json_schema": [FakeStatusError(status_code), direct_judgment()]}
+    )
+    provider = negotiating_provider(model)
+    delays: list[float] = []
+    monkeypatch.setattr("app.agent.provider.sleep", delays.append)
+
+    result = provider.judge("What dataset?", provider_hits())
+
+    assert result.decisions[0].support is SupportLabel.DIRECT
+    assert model.invocations == ["json_schema", "json_schema"]
+    assert delays == [1.5]
+    assert "qa_model_retry error_type=FakeStatusError status=" in caplog.text
+    assert "What dataset?" not in caplog.text
+
+
+def test_provider_retries_timeout_once_then_propagates(monkeypatch: pytest.MonkeyPatch) -> None:
     model = NegotiatingChatModel({"json_schema": TimeoutError("timed out")})
     provider = negotiating_provider(model)
+    delays: list[float] = []
+    monkeypatch.setattr("app.agent.provider.sleep", delays.append)
 
     with pytest.raises(TimeoutError, match="timed out"):
         provider.judge("What dataset?", provider_hits())
 
-    assert model.invocations == ["json_schema"]
+    assert model.invocations == ["json_schema", "json_schema"]
+    assert delays == [1.5]
 
 
 @pytest.mark.parametrize(

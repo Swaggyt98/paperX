@@ -113,6 +113,32 @@ class RecordingProvider:
         return self.answer_draft
 
 
+class SequencedProvider(RecordingProvider):
+    def __init__(
+        self,
+        evidence: list[EvidenceJudgment],
+        answer_drafts: list[AnswerDraft] | None = None,
+    ) -> None:
+        super().__init__(evidence[0], (answer_drafts or [draft()])[0])
+        self.evidence_results = evidence
+        self.answer_results = answer_drafts or [draft()]
+
+    def judge(self, question: str, hits: tuple[SearchHit, ...]) -> EvidenceJudgment:
+        self.judge_calls.append((question, hits))
+        return self.evidence_results.pop(0)
+
+    def answer(
+        self,
+        question: str,
+        mode: AnswerMode,
+        evidence_level: EvidenceLevel,
+        hits: tuple[SearchHit, ...],
+        conflict_views: tuple[object, ...] = (),
+    ) -> AnswerDraft:
+        self.answer_calls.append((question, mode, evidence_level, hits, conflict_views))
+        return self.answer_results.pop(0)
+
+
 def make_nodes(
     hits: tuple[SearchHit, ...] | None = None,
     evidence: EvidenceJudgment | None = None,
@@ -185,13 +211,99 @@ def test_answer_passes_validated_structured_conflict_views_to_provider() -> None
 
 def test_judge_requires_a_decision_for_every_retrieved_hit() -> None:
     first, second = hit("first"), hit("second")
-    nodes, _, _ = make_nodes(
+    nodes, _, provider = make_nodes(
         hits=(first, second),
         evidence=judgment(("first", SupportLabel.DIRECT)),
     )
 
     with pytest.raises(InvalidAgentOutput, match="missing decision"):
         nodes.judge({"question": "What dataset?", "retrieval_hits": (first, second)})
+
+    assert len(provider.judge_calls) == 2
+
+
+def test_judge_retries_once_when_first_result_omits_a_retrieved_hit(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    first, second = hit("first"), hit("second")
+    provider = SequencedProvider(
+        [
+            judgment(("first", SupportLabel.DIRECT)),
+            judgment(
+                ("first", SupportLabel.DIRECT),
+                ("second", SupportLabel.INDIRECT),
+            ),
+        ]
+    )
+    nodes = AgentNodes(RecordingRetrieval((first, second)), provider)
+
+    update = nodes.judge(
+        {
+            "session_id": 6101,
+            "question": "What dataset?",
+            "retrieval_hits": (first, second),
+        }
+    )
+
+    assert update["evidence_level"] is EvidenceLevel.MEDIUM
+    assert len(provider.judge_calls) == 2
+    assert "qa_agent_retry stage=judge session_id=6101" in caplog.text
+    assert "What dataset?" not in caplog.text
+    assert "The experiment uses Dataset A." not in caplog.text
+
+
+def test_judge_requires_two_no_direct_results_before_refusing() -> None:
+    search_hit = hit()
+    provider = SequencedProvider(
+        [
+            judgment((search_hit.chunk_id, SupportLabel.IRRELEVANT)),
+            judgment((search_hit.chunk_id, SupportLabel.DIRECT)),
+        ]
+    )
+    nodes = AgentNodes(RecordingRetrieval((search_hit,)), provider)
+
+    update = nodes.judge(
+        {
+            "session_id": 6101,
+            "question": "What dataset?",
+            "retrieval_hits": (search_hit,),
+        }
+    )
+
+    assert update["evidence_level"] is EvidenceLevel.LOW
+    assert len(provider.judge_calls) == 2
+
+
+def test_cite_retries_answer_once_when_first_draft_breaks_mode_contract() -> None:
+    search_hit = hit()
+    invalid = draft(
+        sections=[
+            AnswerSection(
+                heading="比较",
+                content="No Markdown table.",
+                citation_chunk_ids=[search_hit.chunk_id],
+            )
+        ]
+    )
+    valid = draft(
+        sections=[
+            AnswerSection(
+                heading="比较",
+                content="| Method | Dataset |\n| --- | --- |\n| A | Dataset A |",
+                citation_chunk_ids=[search_hit.chunk_id],
+            )
+        ]
+    )
+    evidence = judgment((search_hit.chunk_id, SupportLabel.DIRECT))
+    provider = SequencedProvider([evidence], [valid])
+    nodes = AgentNodes(RecordingRetrieval((search_hit,)), provider)
+    state = answered_state(invalid)
+    state.update(answer_mode=AnswerMode.TABLE_COMPARE, answer_attempts=1)
+
+    result = nodes.cite(state)["result"]
+
+    assert result.status == "ANSWERED"
+    assert len(provider.answer_calls) == 1
 
 
 @pytest.mark.parametrize("mode", list(AnswerMode))
@@ -217,7 +329,7 @@ def test_answer_passes_each_mode_and_only_supported_hits(mode: AnswerMode) -> No
     assert provider.answer_calls == [
         ("What dataset?", mode, EvidenceLevel.MEDIUM, (direct, indirect), ())
     ]
-    assert update == {"draft": provider.answer_draft}
+    assert update == {"draft": provider.answer_draft, "answer_attempts": 1}
 
 
 def test_refuse_returns_all_candidate_papers_for_indirect_and_irrelevant_hits() -> None:

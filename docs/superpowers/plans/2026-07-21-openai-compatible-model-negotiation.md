@@ -15,7 +15,7 @@
 - Do not add dependencies, database migrations, frontend pages, provider registries, or new top-level modules.
 - Keep existing `LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL`、`LLM_TIMEOUT_SECONDS` configuration unchanged.
 - Only `400/422`, structured parser failures, JSON decode failures, and Pydantic validation failures may trigger mode fallback.
-- `401/403`、`429`、network errors、timeouts and `5xx` must propagate immediately without another model call.
+- `401/403` and `429` must propagate immediately. Connection errors, timeouts, `408` and `5xx` may retry the same structured operation once after 1.5 seconds; they must not trigger output-mode fallback.
 - Every returned judgment or answer must pass the existing Pydantic Schema and downstream citation validation.
 - Automated tests must use fake models and must not access a real LLM.
 - Write and run each failing test before changing production code.
@@ -163,11 +163,11 @@ def test_provider_falls_back_from_json_schema_to_function_calling_and_caches_it(
     ]
 ```
 
-- [ ] **Step 3: Write failing tests proving transport and service errors do not retry**
+- [ ] **Step 3: Write failing tests proving bounded transport recovery does not trigger mode negotiation**
 
 ```python
-@pytest.mark.parametrize("status_code", [401, 403, 429, 500, 503])
-def test_provider_does_not_negotiate_after_non_compatibility_http_error(
+@pytest.mark.parametrize("status_code", [401, 403, 429])
+def test_provider_does_not_retry_auth_or_rate_limit_error(
     status_code: int,
 ) -> None:
     model = NegotiatingChatModel({"json_schema": FakeStatusError(status_code)})
@@ -179,14 +179,18 @@ def test_provider_does_not_negotiate_after_non_compatibility_http_error(
     assert model.invocations == ["json_schema"]
 
 
-def test_provider_does_not_negotiate_after_timeout() -> None:
-    model = NegotiatingChatModel({"json_schema": TimeoutError("timed out")})
+@pytest.mark.parametrize("status_code", [500, 503])
+def test_provider_retries_transient_service_error_once_without_switching_mode(
+    status_code: int,
+) -> None:
+    model = NegotiatingChatModel(
+        {"json_schema": [FakeStatusError(status_code), valid_judgment()]}
+    )
     provider = negotiating_provider(model)
 
-    with pytest.raises(TimeoutError, match="timed out"):
-        provider.judge("What dataset?", provider_hits())
+    assert provider.judge("What dataset?", provider_hits()) == valid_judgment()
 
-    assert model.invocations == ["json_schema"]
+    assert model.invocations == ["json_schema", "json_schema"]
 ```
 
 - [ ] **Step 4: Run the Task 1 tests and verify RED**
@@ -548,7 +552,7 @@ git commit -m "fix: fall back to portable llm json"
 In `SETUP.md`, replace wording that implies every OpenAI-compatible endpoint already supports the same structured protocol with this exact behavior summary:
 
 ```text
-PaperX 只要求模型服务实现 OpenAI-compatible Chat Completions。AI 服务会依次尝试 json_schema、function_calling、json_mode 和普通 Prompt JSON，并在进程内缓存当前模型成功使用的方式。无需填写供应商类型或结构化模式。鉴权、限流、超时和服务端故障不会触发重复模型调用。模型至少需要可靠遵守 JSON 指令；否则返回 QA_RESPONSE_INVALID。
+PaperX 只要求模型服务实现 OpenAI-compatible Chat Completions。AI 服务会依次尝试 json_schema、function_calling、json_mode 和普通 Prompt JSON，并在进程内缓存当前模型成功使用的方式。无需填写供应商类型或结构化模式。鉴权和限流不重试；连接错误、超时、408 和 5xx 会在 1.5 秒后使用同一模式重试一次，不会触发输出模式切换。模型至少需要可靠遵守 JSON 指令；受控恢复后仍不符合要求时返回 QA_RESPONSE_INVALID 或 QA_MODEL_FAILED。
 ```
 
 Keep the existing `.env` instructions and do not add a new variable.

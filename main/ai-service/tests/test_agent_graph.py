@@ -54,6 +54,58 @@ class FakeProvider:
         )
 
 
+class ColdStartBehaviorProvider:
+    def __init__(self) -> None:
+        complete = EvidenceJudgment(
+            decisions=[
+                EvidenceDecision(chunk_id=CHUNK_ID, support=SupportLabel.DIRECT),
+                EvidenceDecision(
+                    chunk_id="paper-4002-v1-chunk-0",
+                    support=SupportLabel.INDIRECT,
+                ),
+            ]
+        )
+        self.judgments = [
+            EvidenceJudgment(
+                decisions=[EvidenceDecision(chunk_id=CHUNK_ID, support=SupportLabel.DIRECT)]
+            ),
+            complete,
+            complete,
+            complete,
+        ]
+        self.answer_calls = 0
+
+    def judge(self, question: str, hits: tuple[SearchHit, ...]) -> EvidenceJudgment:
+        return self.judgments.pop(0)
+
+    def answer(self, question, mode, evidence_level, hits, conflict_views=()) -> AnswerDraft:
+        self.answer_calls += 1
+        if self.answer_calls == 1:
+            citation_ids = ["unknown-chunk"]
+            content = "Invalid first draft."
+        else:
+            citation_ids = [CHUNK_ID]
+            content = (
+                "| Method | Dataset |\n| --- | --- |\n| A | Dataset A |"
+                if mode == AnswerMode.TABLE_COMPARE
+                else "The paper reports Dataset A."
+            )
+        return AnswerDraft(
+            conclusion="Dataset A was used.",
+            conclusion_citation_chunk_ids=citation_ids,
+            sections=[
+                AnswerSection(
+                    heading="实验设置",
+                    content=content,
+                    citation_chunk_ids=citation_ids,
+                )
+            ],
+            suggested_reading=["Read the experiment section."],
+            unsupported_parts=["No second dataset was found."],
+            uncertainty="Only one paper supports this answer.",
+            contains_inference=False,
+        )
+
 def workflow(support: SupportLabel) -> tuple[AgentWorkflow, FakeProvider]:
     provider = FakeProvider(support)
     nodes = AgentNodes(FakeRetrieval((HIT,)), provider)
@@ -108,3 +160,29 @@ def test_workflow_routes_without_direct_evidence_to_refusal(support: SupportLabe
         (4001, 0.82)
     ]
     assert provider.answer_called is False
+
+
+def test_cold_start_repeat_mode_switch_and_switch_back_recover_without_http_failure() -> None:
+    second_hit = SearchHit(
+        "paper-4002-v1-chunk-0",
+        "Dataset A is also reported.",
+        0.78,
+        4002,
+        7002,
+        (7002,),
+        4,
+    )
+    provider = ColdStartBehaviorProvider()
+    agent = AgentWorkflow(
+        build_agent_graph(AgentNodes(FakeRetrieval((HIT, second_hit)), provider))
+    )
+
+    results = [
+        agent.invoke(6101, 3001, "same question", AnswerMode.CONCISE),
+        agent.invoke(6101, 3001, "same question", AnswerMode.TABLE_COMPARE),
+        agent.invoke(6101, 3001, "same question", AnswerMode.CONCISE),
+    ]
+
+    assert [result.status for result in results] == ["ANSWERED"] * 3
+    assert "| Method | Dataset |" in results[1].answer
+    assert provider.answer_calls == 4

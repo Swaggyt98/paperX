@@ -1,7 +1,12 @@
 from enum import Enum
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, StringConstraints, model_validator
+
+
+NonBlankUncertainty = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)
+]
 
 
 class AnswerMode(str, Enum):
@@ -52,7 +57,7 @@ class AnswerDraft(BaseModel):
     sections: list[AnswerSection]
     suggested_reading: list[str]
     unsupported_parts: list[str]
-    uncertainty: str
+    uncertainty: NonBlankUncertainty
     contains_inference: bool
 
 
@@ -83,7 +88,7 @@ class AgentResult(BaseModel):
     citations: list[AgentCitation] = Field(default_factory=list)
     evidence_level: EvidenceLevel | None = None
     retrieved_papers: list[RetrievedPaper] = Field(default_factory=list)
-    uncertainty: str
+    uncertainty: NonBlankUncertainty
     error_code: str | None = None
     missing_evidence: list[str] = Field(default_factory=list)
     suggested_paper_directions: list[str] = Field(default_factory=list)

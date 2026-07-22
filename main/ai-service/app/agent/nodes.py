@@ -1,3 +1,4 @@
+import logging
 import re
 from typing import TypedDict
 
@@ -28,6 +29,7 @@ EVIDENCE_ONLY_HEADINGS = {
     "证据",
     "原文片段",
 }
+logger = logging.getLogger(__name__)
 
 
 class AgentState(TypedDict, total=False):
@@ -39,6 +41,7 @@ class AgentState(TypedDict, total=False):
     judgment: EvidenceJudgment
     evidence_level: EvidenceLevel | None
     draft: AnswerDraft
+    answer_attempts: int
     result: AgentResult
 
 
@@ -55,17 +58,38 @@ class AgentNodes:
 
     def judge(self, state: AgentState) -> dict:
         hits = state["retrieval_hits"]
-        judgment = self._provider.judge(state["question"], hits)
-        validate_decisions(hits, judgment, require_complete=True)
-        return {
-            "judgment": judgment,
-            "evidence_level": evidence_level(hits, judgment),
-        }
+        for attempt in range(2):
+            try:
+                judgment = self._provider.judge(state["question"], hits)
+                validate_decisions(hits, judgment, require_complete=True)
+            except InvalidAgentOutput as exc:
+                if attempt == 1:
+                    raise
+                _log_retry("judge", state, type(exc).__name__)
+                continue
+            level = evidence_level(hits, judgment)
+            if level is not None or attempt == 1:
+                return {"judgment": judgment, "evidence_level": level}
+            _log_retry("judge", state, "NoDirectEvidence")
+        raise AssertionError("unreachable")
 
     def answer(self, state: AgentState) -> dict:
         level = state["evidence_level"]
         if level is None:
             raise InvalidAgentOutput("answer requires direct evidence")
+        for attempt in range(1, 3):
+            try:
+                draft = self._request_answer(state, level)
+                return {"draft": draft, "answer_attempts": attempt}
+            except InvalidAgentOutput as exc:
+                if attempt == 2:
+                    raise
+                _log_retry("answer", state, type(exc).__name__)
+        raise AssertionError("unreachable")
+
+    def _request_answer(
+        self, state: AgentState, level: EvidenceLevel
+    ) -> AnswerDraft:
         supported_ids = {
             decision.chunk_id
             for decision in state["judgment"].decisions
@@ -74,14 +98,13 @@ class AgentNodes:
         supported_hits = tuple(
             hit for hit in state["retrieval_hits"] if hit.chunk_id in supported_ids
         )
-        draft = self._provider.answer(
+        return self._provider.answer(
             state["question"],
             state["answer_mode"],
             level,
             supported_hits,
             tuple(state["judgment"].conflict_views),
         )
-        return {"draft": draft}
 
     def refuse(self, state: AgentState) -> dict:
         return {
@@ -99,6 +122,19 @@ class AgentNodes:
         }
 
     def cite(self, state: AgentState) -> dict:
+        try:
+            return self._cite_once(state)
+        except InvalidAgentOutput as exc:
+            level = state["evidence_level"]
+            if state.get("answer_attempts") != 1 or level is None:
+                raise
+            _log_retry("cite", state, type(exc).__name__)
+            retry_state = dict(state)
+            retry_state["draft"] = self._request_answer(state, level)
+            retry_state["answer_attempts"] = 2
+            return self._cite_once(retry_state)
+
+    def _cite_once(self, state: AgentState) -> dict:
         draft = state["draft"]
         if not draft.conclusion_citation_chunk_ids:
             raise InvalidAgentOutput("conclusion requires citation")
@@ -137,6 +173,15 @@ class AgentNodes:
                 retrieval_mappings=_retrieval_mappings(state["retrieval_hits"]),
             )
         }
+
+
+def _log_retry(stage: str, state: AgentState, error_type: str) -> None:
+    logger.warning(
+        "qa_agent_retry stage=%s session_id=%s error_type=%s",
+        stage,
+        state.get("session_id"),
+        error_type,
+    )
 
 
 def _citation_ids(draft: AnswerDraft) -> list[str]:
