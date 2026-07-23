@@ -5,11 +5,13 @@ spring:
     default: local
   servlet:
     multipart:
-      max-file-size: 50MB
-      max-request-size: 55MB
+      max-file-size: 200MB
+      max-request-size: 210MB
 
 server:
   port: 8080
+  tomcat:
+    max-swallow-size: -1
 
 paperx:
   internal-token: ${PAPERX_INTERNAL_TOKEN}

@@ -61,7 +61,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(PaperTooLargeException.class)
     ResponseEntity<ApiError> handlePaperTooLarge() {
         return ResponseEntity.badRequest()
-                .body(new ApiError("PAPER_TOO_LARGE", "PDF file is too large."));
+                .body(new ApiError("PAPER_TOO_LARGE", "PDF is too large. Max 200 MB per file."));
     }
 
     @ExceptionHandler(MaxUploadSizeExceededException.class)

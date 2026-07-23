@@ -84,11 +84,23 @@ export default function KnowledgeBaseWorkbenchPage() {
     };
   }, [loadPapers, processingCount]);
 
+
+  async function handleUploadComplete() {
+    try {
+      await loadPapers();
+    } catch {
+      // Upload already succeeded; keep stale paper list if refresh fails.
+    }
+  }
   async function handleUpload(file: File, copyrightConfirmed: boolean) {
+    console.log("[Page] handleUpload called, file:", file.name, "size:", file.size, "kbId:", kbId);
     setUploadErrorCode(null);
     try {
-      await apiClient.uploadPaper(kbId, file, copyrightConfirmed);
+      console.log("[Page] Calling apiClient.uploadPaper, kbId:", kbId, "file:", file.name, "confirmed:", copyrightConfirmed);
+      const result = await apiClient.uploadPaper(kbId, file, copyrightConfirmed);
+      console.log("[Page] uploadPaper returned:", JSON.stringify(result));
     } catch (error) {
+      console.error("[Page] uploadPaper threw:", error);
       setUploadErrorCode(error instanceof ApiClientError ? error.code : "PAPER_UPLOAD_FAILED");
       throw error;
     }
@@ -180,7 +192,7 @@ export default function KnowledgeBaseWorkbenchPage() {
       {deleteErrorCode ? <p className="error-text">{'\u6279\u91cf\u5220\u9664\u5931\u8d25\uff1a'}{deleteErrorCode}</p> : null}
       <div className="grid-two">
         <section>
-          <PaperUploadPanel onUpload={handleUpload} />
+          <PaperUploadPanel onUpload={handleUpload} onUploadComplete={handleUploadComplete} />
           {loading ? <p>{'\u6b63\u5728\u52a0\u8f7d\u8bba\u6587'}</p> : (
             <PaperList
               papers={papers}

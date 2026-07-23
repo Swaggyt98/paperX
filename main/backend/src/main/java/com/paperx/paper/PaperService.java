@@ -18,7 +18,7 @@ import java.util.UUID;
 public class PaperService {
     static final String PARSE_EXCHANGE = "paperx.paper.parse";
     static final String PARSE_ROUTING_KEY = "paper.parse.requested";
-    private static final long MAX_FILE_SIZE = 50L * 1024L * 1024L;
+    private static final long MAX_FILE_SIZE = 200L * 1024L * 1024L;
 
     private final UserAccountRepository userAccountRepository;
     private final PaperRepository paperRepository;

@@ -19,6 +19,7 @@ import type {
 } from "@/types";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "/api/v1";
+const BACKEND_URL = "http://127.0.0.1:8080/api/v1";
 const TOKEN_REFRESH_SKEW_MS = 30_000;
 
 export class ApiClientError extends Error {
@@ -33,6 +34,31 @@ export class ApiClientError extends Error {
   }
 }
 
+
+async function fetchUploadFile<T>(path: string, form: FormData): Promise<T> {
+  const token = getAccessToken();
+  const url = BACKEND_URL + path;
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", url, true);
+    if (token) xhr.setRequestHeader("Authorization", "Bearer " + token);
+    xhr.timeout = 120_000;
+    xhr.ontimeout = () => reject(new ApiClientError(0, "UPLOAD_TIMEOUT", "Upload timed out"));
+    xhr.onerror = () => reject(new ApiClientError(0, "UPLOAD_NETWORK", "Network error"));
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try { resolve(JSON.parse(xhr.responseText) as T); }
+        catch { reject(new ApiClientError(xhr.status, "UPLOAD_RESPONSE_INVALID", "Non-JSON response")); }
+      } else {
+        try {
+          const body = JSON.parse(xhr.responseText);
+          reject(new ApiClientError(xhr.status, body.code ?? "HTTP_" + xhr.status, body.message ?? "Upload failed"));
+        } catch { reject(new ApiClientError(xhr.status, "HTTP_" + xhr.status, "Upload failed")); }
+      }
+    };
+    xhr.send(form);
+  });
+}
 async function parseError(response: Response): Promise<ApiClientError> {
   try {
     const body = (await response.json()) as { code?: string; message?: string };
@@ -193,10 +219,10 @@ export const apiClient = {
     form.set("file", file);
     form.set("copyrightConfirmed", String(copyrightConfirmed));
 
-    return requestJson<PaperUploadResponse>(`/knowledge-bases/${kbId}/papers`, {
-      method: "POST",
-      body: form,
-    });
+    return fetchUploadFile<PaperUploadResponse>("/knowledge-bases/" + kbId + "/papers", form);
+
+
+
   },
 
   deleteKnowledgeBase(kbId: Id): Promise<void> {
@@ -216,4 +242,8 @@ export const apiClient = {
       body: JSON.stringify({ paperIds }),
     });
   },
+
+
+
+
 };
