@@ -7,9 +7,24 @@ type QaSessionListProps = {
   creating: boolean;
   onSelect: (sessionId: Id) => void;
   onCreate: (title: string) => Promise<boolean>;
+  onDelete: (sessionId: Id) => void;
+  confirmingDelete: Id | null;
+  onRequestDelete: (sessionId: Id) => void;
+  onCancelDelete: () => void;
 };
 
-export function QaSessionList({ sessions, selectedSessionId, busy, creating, onSelect, onCreate }: QaSessionListProps) {
+export function QaSessionList({
+  sessions,
+  selectedSessionId,
+  busy,
+  creating,
+  onSelect,
+  onCreate,
+  onDelete,
+  confirmingDelete,
+  onRequestDelete,
+  onCancelDelete,
+}: QaSessionListProps) {
   return (
     <aside className="qa-session-rail" aria-label="问答会话">
       <div className="qa-rail-heading">
@@ -35,17 +50,48 @@ export function QaSessionList({ sessions, selectedSessionId, busy, creating, onS
       <div className="qa-session-list">
         {sessions.length === 0 ? <p className="empty-state">还没有会话。首次发送问题时才会创建。</p> : null}
         {sessions.map((session) => (
-          <button
-            aria-current={String(session.sessionId) === String(selectedSessionId) ? "page" : undefined}
-            className="qa-session-item"
-            key={session.sessionId}
-            type="button"
-            disabled={busy}
-            onClick={() => onSelect(session.sessionId)}
-          >
-            <strong>{session.title}</strong>
-            {session.updatedAt ? <span>{new Date(session.updatedAt).toLocaleDateString("zh-CN")}</span> : null}
-          </button>
+          <div className="qa-session-row" key={session.sessionId}>
+            <button
+              aria-current={String(session.sessionId) === String(selectedSessionId) ? "page" : undefined}
+              className="qa-session-item"
+              type="button"
+              disabled={busy}
+              onClick={() => onSelect(session.sessionId)}
+            >
+              <strong>{session.title}</strong>
+              {session.updatedAt ? <span>{new Date(session.updatedAt).toLocaleDateString("zh-CN")}</span> : null}
+            </button>
+            {confirmingDelete === session.sessionId ? (
+              <div className="qa-session-delete-confirm">
+                <button
+                  className="button button-danger button-tiny"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => onDelete(session.sessionId)}
+                >
+                  确认
+                </button>
+                <button
+                  className="button button-secondary button-tiny"
+                  type="button"
+                  disabled={busy}
+                  onClick={onCancelDelete}
+                >
+                  取消
+                </button>
+              </div>
+            ) : (
+              <button
+                className="button button-secondary button-tiny qa-session-delete-btn"
+                type="button"
+                disabled={busy}
+                onClick={() => onRequestDelete(session.sessionId)}
+                aria-label="删除会话"
+              >
+                删除
+              </button>
+            )}
+          </div>
         ))}
       </div>
     </aside>

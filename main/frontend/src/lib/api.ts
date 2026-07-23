@@ -198,4 +198,16 @@ export const apiClient = {
       body: form,
     });
   },
+
+  deleteKnowledgeBase(kbId: Id): Promise<void> {
+    return requestJson<void>(`/knowledge-bases/${kbId}`, { method: "DELETE" });
+  },
+
+  deleteQaSession(sessionId: Id): Promise<void> {
+    return requestJson<void>(`/qa/sessions/${sessionId}`, { method: "DELETE" });
+  },
+
+  deleteQaMessage(messageId: Id): Promise<void> {
+    return requestJson<void>(`/qa/messages/${messageId}`, { method: "DELETE" });
+  },
 };

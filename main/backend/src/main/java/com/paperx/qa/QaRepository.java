@@ -324,6 +324,26 @@ public class QaRepository {
     }
 
     @Transactional
+    public boolean deleteSession(Long sessionId) {
+        int deleted = jdbcTemplate.update("delete from qa_sessions where id = ?", sessionId);
+        return deleted > 0;
+    }
+
+    @Transactional
+    public boolean deleteMessage(Long messageId) {
+        int deleted = jdbcTemplate.update("delete from qa_messages where id = ?", messageId);
+        return deleted > 0;
+    }
+
+    public Optional<Long> findMessageSessionUserId(Long messageId) {
+        return jdbcTemplate.query(
+                "select s.user_id from qa_messages m join qa_sessions s on s.id = m.session_id where m.id = ?",
+                (rs, rowNum) -> rs.getLong("user_id"),
+                messageId
+        ).stream().findFirst();
+    }
+
+    @Transactional
     public QaAnswerResponse saveRefusal(
             QaSessionAccess session,
             Long userMessageId,

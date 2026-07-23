@@ -1,7 +1,14 @@
 import { AnswerMessage } from "@/components/qa/AnswerMessage";
-import type { QaMessage } from "@/types";
+import type { Id, QaMessage } from "@/types";
 
-export function MessageList({ messages, onRetry }: { messages: QaMessage[]; onRetry: (question: string) => void }) {
+type MessageListProps = {
+  messages: QaMessage[];
+  onRetry?: (question: string) => void;
+  onDeleteMessage?: (messageId: Id) => void;
+  deleting?: boolean;
+};
+
+export function MessageList({ messages, onRetry, onDeleteMessage, deleting }: MessageListProps) {
   if (messages.length === 0) {
     return (
       <div className="qa-empty-message">
@@ -20,12 +27,41 @@ export function MessageList({ messages, onRetry }: { messages: QaMessage[]; onRe
           previousQuestion = message.content;
           return (
             <article className="qa-message qa-message-user" key={message.messageId}>
-              <p className="qa-message-kicker">研究问题</p>
+              <div className="qa-message-header">
+                <p className="qa-message-kicker">研究问题</p>
+                {onDeleteMessage ? (
+                  <button
+                    className="button button-secondary button-tiny qa-message-delete-btn"
+                    type="button"
+                    disabled={deleting}
+                    onClick={() => onDeleteMessage(message.messageId)}
+                    aria-label="删除消息"
+                  >
+                    删除
+                  </button>
+                ) : null}
+              </div>
               <p>{message.content}</p>
             </article>
           );
         }
-        return <AnswerMessage key={message.messageId} message={message} previousQuestion={previousQuestion} onRetry={onRetry} />;
+        return (
+          <div key={message.messageId}>
+            <AnswerMessage message={message} previousQuestion={previousQuestion} onRetry={onRetry} />
+            {onDeleteMessage ? (
+              <div className="qa-message-actions">
+                <button
+                  className="button button-secondary button-tiny"
+                  type="button"
+                  disabled={deleting}
+                  onClick={() => onDeleteMessage(message.messageId)}
+                >
+                  删除此回复
+                </button>
+              </div>
+            ) : null}
+          </div>
+        );
       })}
     </div>
   );

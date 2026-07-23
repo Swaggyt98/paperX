@@ -31,6 +31,14 @@ public class KnowledgeBaseService {
         return new KnowledgeBaseListResponse(knowledgeBases, knowledgeBases.size());
     }
 
+    public void delete(String username, Long kbId) {
+        UserAccount user = findUser(username);
+        boolean deleted = knowledgeBaseRepository.deleteByIdAndOwner(kbId, user.id());
+        if (!deleted) {
+            throw new KnowledgeBaseForbiddenException();
+        }
+    }
+
     private UserAccount findUser(String username) {
         return userAccountRepository.findByUsername(username)
                 .orElseThrow(() -> new UsernameNotFoundException(username));

@@ -44,6 +44,29 @@ public class QaSessionService {
         return new QaSessionDetailResponse(session, repository.findMessages(sessionId));
     }
 
+    @Transactional
+    public void deleteSession(String username, Long sessionId) {
+        requireOwned(username, sessionId);
+        boolean deleted = repository.deleteSession(sessionId);
+        if (!deleted) {
+            throw new QaSessionNotFoundException();
+        }
+    }
+
+    @Transactional
+    public void deleteMessage(String username, Long messageId) {
+        Long ownerUserId = repository.findMessageSessionUserId(messageId)
+                .orElseThrow(QaSessionNotFoundException::new);
+        UserAccount user = findUser(username);
+        if (!ownerUserId.equals(user.id())) {
+            throw new QaAccessDeniedException();
+        }
+        boolean deleted = repository.deleteMessage(messageId);
+        if (!deleted) {
+            throw new QaSessionNotFoundException();
+        }
+    }
+
     @Transactional(readOnly = true)
     public QaSessionAccess requireOwned(String username, Long sessionId) {
         UserAccount user = findUser(username);

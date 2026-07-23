@@ -10,6 +10,7 @@ import org.springframework.stereotype.Repository;
 import java.sql.PreparedStatement;
 import java.sql.Statement;
 import java.util.List;
+import org.springframework.transaction.annotation.Transactional;
 
 @Repository
 public class KnowledgeBaseRepository {
@@ -93,5 +94,27 @@ public class KnowledgeBaseRepository {
         } catch (Exception exception) {
             throw new IllegalStateException("Failed to deserialize tags.", exception);
         }
+    }
+
+    @Transactional
+    public boolean deleteByIdAndOwner(Long kbId, Long ownerId) {
+        Integer count = jdbcTemplate.queryForObject(
+                "select count(*) from knowledge_bases where id = ? and owner_id = ?",
+                Integer.class, kbId, ownerId);
+        if (count == null || count == 0) {
+            return false;
+        }
+
+        jdbcTemplate.update("delete from qa_sessions where knowledge_base_id = ?", kbId);
+        jdbcTemplate.update(
+                "delete from paper_parse_tasks where paper_id in (select id from papers where knowledge_base_id = ?)",
+                kbId);
+        jdbcTemplate.update(
+                "delete from paper_paragraphs where paper_id in (select id from papers where knowledge_base_id = ?)",
+                kbId);
+        jdbcTemplate.update("delete from papers where knowledge_base_id = ?", kbId);
+        jdbcTemplate.update("delete from knowledge_bases where id = ? and owner_id = ?", kbId, ownerId);
+
+        return true;
     }
 }

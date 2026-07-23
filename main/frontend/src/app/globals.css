@@ -118,6 +118,19 @@ select {
   padding: 18px;
 }
 
+.kb-card-link {
+  display: block;
+}
+
+.kb-card-actions {
+  align-items: center;
+  border-top: 1px solid var(--line);
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 10px;
+}
+
 .kb-list {
   display: grid;
   gap: 12px;
@@ -209,6 +222,23 @@ textarea.input {
 .button-secondary {
   background: transparent;
   color: var(--annotation);
+}
+
+.button-danger {
+  background: var(--failure);
+  border-color: var(--failure);
+}
+
+.button-small {
+  font-size: 13px;
+  min-height: 32px;
+  padding: 5px 10px;
+}
+
+.button-tiny {
+  font-size: 12px;
+  min-height: 26px;
+  padding: 3px 8px;
 }
 
 .table {
@@ -329,6 +359,21 @@ textarea.input {
   border-left-color: var(--annotation);
 }
 
+.qa-session-row {
+  display: grid;
+  gap: 4px;
+}
+
+.qa-session-delete-confirm {
+  display: flex;
+  gap: 6px;
+  padding-left: 12px;
+}
+
+.qa-session-delete-btn {
+  margin-left: 12px;
+}
+
 .qa-main {
   min-width: 0;
 }
@@ -354,6 +399,21 @@ textarea.input {
   display: grid;
   gap: 16px;
   margin: 22px 0;
+}
+.qa-message-header {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+}
+
+.qa-message-delete-btn {
+  flex-shrink: 0;
+}
+
+.qa-message-actions {
+  margin-top: 6px;
+  text-align: right;
 }
 
 .qa-message {

@@ -14,6 +14,7 @@ export default function KnowledgeBasesPage() {
   const router = useRouter();
   const [items, setItems] = useState<KnowledgeBase[]>([]);
   const [loading, setLoading] = useState(true);
+  const [deleting, setDeleting] = useState(false);
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -57,6 +58,21 @@ export default function KnowledgeBasesPage() {
     }
   }
 
+  async function handleDelete(kbId: KnowledgeBase["id"]) {
+    setDeleting(true);
+    setErrorCode(null);
+    setErrorMessage(null);
+    try {
+      await apiClient.deleteKnowledgeBase(kbId);
+      setItems((current) => current.filter((kb) => kb.id !== kbId));
+    } catch (error) {
+      setErrorCode(error instanceof ApiClientError ? error.code : "KB_DELETE_FAILED");
+      setErrorMessage("删除失败");
+    } finally {
+      setDeleting(false);
+    }
+  }
+
   return (
     <AppShell title="我的研究库" eyebrow="Knowledge bases">
       <section className="toolbar">
@@ -65,7 +81,7 @@ export default function KnowledgeBasesPage() {
       </section>
       {loading ? <p>正在加载研究库</p> : null}
       {errorCode && errorMessage ? <p className="error-text">{errorMessage}：{errorCode}</p> : null}
-      {!loading && !errorCode ? <KnowledgeBaseList items={items} /> : null}
+      {!loading ? <KnowledgeBaseList items={items} deleting={deleting} onDelete={handleDelete} /> : null}
     </AppShell>
   );
 }

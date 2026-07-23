@@ -7,7 +7,7 @@ import { QaSessionList } from "@/components/qa/QaSessionList";
 import { apiClient, ApiClientError } from "@/lib/api";
 import type { AnswerMode, Id, QaMessage, QaSession } from "@/types";
 
-type BusyAction = "loading" | "creating" | "sending";
+type BusyAction = "loading" | "creating" | "sending" | "deleting";
 
 export function QaWorkspace({ kbId }: { kbId: Id }) {
   const [sessions, setSessions] = useState<QaSession[]>([]);
@@ -19,6 +19,7 @@ export function QaWorkspace({ kbId }: { kbId: Id }) {
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [busyAction, setBusyAction] = useState<BusyAction | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
+  const [confirmingDelete, setConfirmingDelete] = useState<Id | null>(null);
   const sessionRequestId = useRef(0);
   const operationId = useRef(0);
   const busyRef = useRef(false);
@@ -88,6 +89,7 @@ export function QaWorkspace({ kbId }: { kbId: Id }) {
     setSelectedSessionId(null);
     setMessages([]);
     setErrorCode(null);
+    setConfirmingDelete(null);
     apiClient
       .listQaSessions(kbId)
       .then(async (response) => {
@@ -185,6 +187,46 @@ export function QaWorkspace({ kbId }: { kbId: Id }) {
     requestAnimationFrame(() => questionInput.current?.focus());
   }
 
+  async function handleDeleteSession(sessionId: Id) {
+    const operation = beginOperation("deleting");
+    if (operation === null) return;
+    setConfirmingDelete(null);
+    try {
+      await apiClient.deleteQaSession(sessionId);
+      if (operation !== operationId.current) return;
+      setSessions((current) => current.filter((s) => s.sessionId !== sessionId));
+      if (String(selectedSessionId) === String(sessionId)) {
+        const remaining = sessions.filter((s) => s.sessionId !== sessionId);
+        if (remaining[0]) {
+          await loadSession(remaining[0].sessionId, false);
+        } else {
+          setSelectedSessionId(null);
+          setMessages([]);
+        }
+      }
+    } catch (error) {
+      if (operation !== operationId.current) return;
+      setErrorCode(error instanceof ApiClientError ? error.code : "QA_SESSION_DELETE_FAILED");
+    } finally {
+      finishOperation(operation);
+    }
+  }
+
+  async function handleDeleteMessage(messageId: Id) {
+    const operation = beginOperation("deleting");
+    if (operation === null) return;
+    try {
+      await apiClient.deleteQaMessage(messageId);
+      if (operation !== operationId.current) return;
+      setMessages((current) => current.filter((m) => m.messageId !== messageId));
+    } catch (error) {
+      if (operation !== operationId.current) return;
+      setErrorCode(error instanceof ApiClientError ? error.code : "QA_MESSAGE_DELETE_FAILED");
+    } finally {
+      finishOperation(operation);
+    }
+  }
+
   return (
     <div className="qa-layout">
       <QaSessionList
@@ -195,6 +237,10 @@ export function QaWorkspace({ kbId }: { kbId: Id }) {
         creating={busyAction === "creating"}
         onCreate={handleCreate}
         onSelect={(sessionId) => loadSession(sessionId).catch(() => undefined)}
+        onDelete={handleDeleteSession}
+        confirmingDelete={confirmingDelete}
+        onRequestDelete={setConfirmingDelete}
+        onCancelDelete={() => setConfirmingDelete(null)}
       />
       <section className="qa-main" aria-busy={busy}>
         <header className="qa-main-header">
@@ -206,7 +252,14 @@ export function QaWorkspace({ kbId }: { kbId: Id }) {
         </header>
         {errorCode ? <p className="error-text qa-error" role="alert">操作未完成：{errorCode}</p> : null}
         {loading ? <p className="qa-loading">正在加载会话…</p> : null}
-        {loadingMessages ? <p className="qa-loading">正在恢复历史消息…</p> : <MessageList messages={messages} onRetry={retryQuestion} />}
+        {loadingMessages ? <p className="qa-loading">正在恢复历史消息…</p> : (
+          <MessageList
+            messages={messages}
+            onRetry={retryQuestion}
+            onDeleteMessage={handleDeleteMessage}
+            deleting={busyAction === "deleting"}
+          />
+        )}
         <form className="qa-composer" onSubmit={handleSend}>
           <label htmlFor="qa-question">研究问题</label>
           <textarea
