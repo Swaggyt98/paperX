@@ -210,4 +210,10 @@ export const apiClient = {
   deleteQaMessage(messageId: Id): Promise<void> {
     return requestJson<void>(`/qa/messages/${messageId}`, { method: "DELETE" });
   },
+  batchDeletePapers(paperIds: Id[]): Promise<{ deleted: number }> {
+    return requestJson<{ deleted: number }>("/papers/batch-delete", {
+      method: "POST",
+      body: JSON.stringify({ paperIds }),
+    });
+  },
 };

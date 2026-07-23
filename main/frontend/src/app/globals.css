@@ -240,6 +240,26 @@ textarea.input {
   min-height: 26px;
   padding: 3px 8px;
 }
+.col-check {
+  width: 36px;
+}
+
+.col-check input[type="checkbox"] {
+  accent-color: var(--annotation);
+  cursor: pointer;
+  height: 16px;
+  width: 16px;
+}
+
+.paper-row-selected {
+  background: #edf4f0;
+}
+
+.manage-actions {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+}
 
 .table {
   background: var(--surface);

@@ -9,9 +9,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.PreparedStatement;
 import java.sql.Statement;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 @Repository
 public class PaperRepository {
@@ -211,6 +213,35 @@ public class PaperRepository {
                 "EMB_PUBLISH_FAILED",
                 "Embedding message could not be published."
         );
+    }
+
+    @Transactional
+    public int batchDelete(List<Long> paperIds, Long ownerId) {
+        if (paperIds == null || paperIds.isEmpty()) {
+            return 0;
+        }
+        // Verify ownership and count matching papers
+        String placeholders = paperIds.stream().map(id -> "?").collect(Collectors.joining(","));
+        List<Object> args = new ArrayList<>();
+        args.add(ownerId);
+        args.addAll(paperIds);
+        Integer matchCount = jdbcTemplate.queryForObject(
+                "select count(*) from papers where owner_id = ? and id in (" + placeholders + ")",
+                Integer.class, args.toArray());
+        if (matchCount == null || matchCount != paperIds.size()) {
+            throw new IllegalArgumentException("One or more papers not found or not owned by user.");
+        }
+        // Delete parse tasks, paragraphs, then papers
+        jdbcTemplate.update(
+                "delete from paper_parse_tasks where paper_id in (" + placeholders + ")",
+                paperIds.toArray());
+        jdbcTemplate.update(
+                "delete from paper_paragraphs where paper_id in (" + placeholders + ")",
+                paperIds.toArray());
+        jdbcTemplate.update(
+                "delete from papers where id in (" + placeholders + ")",
+                paperIds.toArray());
+        return matchCount;
     }
 
     public boolean markParseSucceeded(

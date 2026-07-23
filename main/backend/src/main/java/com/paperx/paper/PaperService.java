@@ -11,6 +11,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -97,6 +98,13 @@ public class PaperService {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Paper forbidden.");
         }
         return new PaperDetailResponse(paper, paperRepository.findParagraphsByPaperId(paperId));
+    }
+
+    public Map<String, Integer> batchDelete(List<Long> paperIds, String username) {
+        UserAccount user = userAccountRepository.findByUsername(username)
+                .orElseThrow(() -> new UsernameNotFoundException(username));
+        int deleted = paperRepository.batchDelete(paperIds, user.id());
+        return Map.of("deleted", deleted);
     }
 
     private boolean isPdf(MultipartFile file) {

@@ -2,15 +2,19 @@ package com.paperx.paper;
 
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.util.List;
+import java.util.Map;
+
 @RestController
-@RequestMapping("/api/v1/knowledge-bases/{kbId}/papers")
+@RequestMapping("/api/v1")
 public class PaperController {
     private final PaperService paperService;
 
@@ -18,7 +22,7 @@ public class PaperController {
         this.paperService = paperService;
     }
 
-    @PostMapping
+    @PostMapping("/knowledge-bases/{kbId}/papers")
     PaperUploadResponse upload(
             @PathVariable Long kbId,
             @RequestParam boolean copyrightConfirmed,
@@ -28,8 +32,13 @@ public class PaperController {
         return paperService.upload(kbId, copyrightConfirmed, file, authentication.getName());
     }
 
-    @GetMapping
+    @GetMapping("/knowledge-bases/{kbId}/papers")
     PaperListResponse list(@PathVariable Long kbId, Authentication authentication) {
         return paperService.list(kbId, authentication.getName());
+    }
+
+    @PostMapping("/papers/batch-delete")
+    Map<String, Integer> batchDelete(@RequestBody Map<String, List<Long>> request, Authentication authentication) {
+        return paperService.batchDelete(request.get("paperIds"), authentication.getName());
     }
 }
