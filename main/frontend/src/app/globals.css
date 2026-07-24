@@ -628,30 +628,24 @@ textarea.input { min-height: 88px; resize: vertical; }
 @media (max-width: 820px) {
   .app-shell, .grid-two, .login-page, .qa-layout, .paper-reader-grid { grid-template-columns: 1fr; }
 .paper-table {
-  table-layout: fixed;
+  table-layout: auto;
+  width: 100%;
 }
 
 .paper-table .col-check {
-  width: 44px;
+  width: 36px;
+}
+
+.paper-table .col-status,
+.paper-table .col-size,
+.paper-table .col-time {
+  text-align: right;
+  white-space: nowrap;
+  width: 1px;
 }
 
 .paper-table .col-name {
-  width: auto;
-}
-
-.paper-table .col-status {
-  text-align: right;
-  width: 90px;
-}
-
-.paper-table .col-size {
-  text-align: right;
-  width: 90px;
-}
-
-.paper-table .col-time {
-  text-align: right;
-  width: 155px;
+  min-width: 120px;
 }
 
 

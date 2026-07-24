@@ -18,7 +18,10 @@ function formatSize(bytes: number | null): string {
 function formatTime(iso: string | null): string {
   if (!iso) return "未知";
   const d = new Date(iso);
-  return d.toLocaleDateString("zh-CN") + " " + d.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return y + "/" + m + "/" + day;
 }
 
 export function PaperList({ papers, manageMode, selected, onSelectionChange }: PaperListProps) {
