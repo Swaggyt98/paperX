@@ -43,6 +43,7 @@ export function AppShell({ title, eyebrow, children }: AppShellProps) {
         </Link>
         <nav className="nav-links">
           <Link href="/knowledge-bases">研究库</Link>
+          <Link href="/ai-chat">AI 对话区</Link>
           <Link href="/papers">论文</Link>
           <Link href="/admin">后台</Link>
         </nav>

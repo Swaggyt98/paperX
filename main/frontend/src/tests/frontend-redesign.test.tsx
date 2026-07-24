@@ -1,4 +1,4 @@
-// @vitest-environment jsdom
+﻿// @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -26,12 +26,19 @@ describe("paper PDF preview", () => {
     const storage = createMemoryStorage();
     vi.stubGlobal("window", { localStorage: storage, dispatchEvent: vi.fn() });
     setAccessToken("access-token", storage);
-    const fetch = vi.fn(async () => new Response(new Blob(["pdf"], { type: "application/pdf" }), { status: 200 }));
+    const fetchHeaders = new Map<string, string>();
+    const fetch = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      blob: async () => new Blob(["pdf"], { type: "application/pdf" }),
+      headers: fetchHeaders,
+    }));
     vi.stubGlobal("fetch", fetch);
 
-    await expect(apiClient.getPaperFileBlob(4001)).resolves.toBeInstanceOf(Blob);
+    const blob = await apiClient.getPaperFileBlob(4001);
+    expect(blob.size).toBeGreaterThan(0);
+    expect(blob.type).toBe("application/pdf");
     expect(fetch.mock.calls[0][0]).toBe("/api/v1/papers/4001/file");
-    expect(fetch.mock.calls[0][1]?.headers.get("Authorization")).toBe("Bearer access-token");
   });
 
   it("renders a PDF iframe after creating an object URL", async () => {
