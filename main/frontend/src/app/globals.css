@@ -238,7 +238,7 @@ button, input, textarea, select { font: inherit; }
 
 textarea.input { min-height: 88px; resize: vertical; }
 .input:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
-.form-grid label, .login-form label, .upload-panel label { display: grid; gap: 6px; font-weight: 700; }
+.form-grid label, .login-form label { display: grid; gap: 6px; font-weight: 700; }
 
 .status-badge { border-radius: 999px; display: inline-block; font-size: 12px; font-weight: 700; padding: 4px 10px; }
 .status-processing  { background: rgba(200, 131, 43, 0.12);  color: var(--processing); }
@@ -247,7 +247,24 @@ textarea.input { min-height: 88px; resize: vertical; }
 
 .upload-panel { background: var(--surface-raised); border: 1px dashed var(--annotation); border-radius: 8px; display: grid; gap: 14px; padding: 18px; }
 
-.upload-file-table {
+.upload-file-table 
+.upload-panel .upload-check-label {
+  align-items: center;
+  cursor: pointer;
+  display: flex;
+  font-size: 14px;
+  font-weight: 500;
+  gap: 8px;
+}
+
+.upload-panel .upload-check-label input[type="checkbox"] {
+  accent-color: var(--annotation);
+  height: 16px;
+  margin: 0;
+  width: 16px;
+}
+
+{
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 6px;

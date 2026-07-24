@@ -111,7 +111,7 @@ export function PaperUploadPanel({ onUpload, onUploadComplete }: PaperUploadPane
         </div>
       ) : null}
 
-      <label>
+      <label className="upload-check-label">
         <input type="checkbox" checked={copyrightConfirmed} disabled={busy} onChange={(event) => setCopyrightConfirmed(event.target.checked)} />
         我确认有权上传并解析这些 PDF
       </label>
