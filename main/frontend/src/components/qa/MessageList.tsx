@@ -12,7 +12,6 @@ export function MessageList({ messages, onRetry, onDeleteMessage, deleting }: Me
   if (messages.length === 0) {
     return (
       <div className="qa-empty-message">
-        <span aria-hidden="true">C1</span>
         <h2>从一个可验证的问题开始</h2>
         <p>回答将标出证据强度，并把引用定位到论文原始段落。</p>
       </div>
@@ -22,7 +21,8 @@ export function MessageList({ messages, onRetry, onDeleteMessage, deleting }: Me
   let previousQuestion = "";
   return (
     <div className="qa-message-list" aria-live="polite">
-      {messages.map((message) => {
+      <div className="qa-messages-inner">
+        {messages.map((message) => {
         if (message.role === "USER") {
           previousQuestion = message.content;
           return (
@@ -62,7 +62,8 @@ export function MessageList({ messages, onRetry, onDeleteMessage, deleting }: Me
             ) : null}
           </div>
         );
-      })}
+        })}
+      </div>
     </div>
   );
 }

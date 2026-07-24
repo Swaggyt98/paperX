@@ -261,22 +261,23 @@ export function QaWorkspace({ kbId }: { kbId: Id }) {
           />
         )}
         <form className="qa-composer" onSubmit={handleSend}>
-          <label htmlFor="qa-question">研究问题</label>
-          <textarea
-            id="qa-question"
-            ref={questionInput}
-            className="input"
-            maxLength={4000}
-            placeholder="例如：这些论文如何比较不同注意力机制？"
-            value={question}
-            disabled={busy}
-            onChange={(event) => setQuestion(event.target.value)}
-          />
-          <div className="qa-composer-actions">
-            <AnswerModeSelect value={answerMode} disabled={busy} onChange={setAnswerMode} />
-            <button className="button" type="submit" disabled={busy || !question.trim()}>
-              {busyAction === "sending" ? "正在分析证据…" : "发送问题"}
-            </button>
+          <div className="qa-composer-inner">
+            <div className="qa-composer-row">
+              <textarea
+                id="qa-question"
+                ref={questionInput}
+                className="input"
+                maxLength={4000}
+                placeholder="输入你的研究问题…"
+                value={question}
+                disabled={busy}
+                onChange={(event) => setQuestion(event.target.value)}
+              />
+              <AnswerModeSelect value={answerMode} disabled={busy} onChange={setAnswerMode} />
+              <button className="button" type="submit" disabled={busy || !question.trim()}>
+                {busyAction === "sending" ? "分析中…" : "发送"}
+              </button>
+            </div>
           </div>
           
         </form>
