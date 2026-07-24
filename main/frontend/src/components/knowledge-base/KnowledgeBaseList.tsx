@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useState } from "react";
 import Link from "next/link";
@@ -14,32 +14,24 @@ export function KnowledgeBaseList({ items, deleting, onDelete }: KnowledgeBaseLi
   const [confirming, setConfirming] = useState<KnowledgeBase["id"] | null>(null);
 
   if (items.length === 0) {
-    return <p className="empty-state">{'还没有知识库。创建第一个研究库后，可以上传 PDF 并跟踪解析状态。'}</p>;
+    return <p className="empty-state">还没有知识库。创建第一个研究库后，可以上传 PDF 并跟踪解析状态。</p>;
   }
 
   return (
     <div className="kb-list">
       {items.map((item) => (
-        <div className="kb-card" key={item.id}>
-          <Link className="kb-card-link" href={`/knowledge-bases/${item.id}`}>
-            <h2>{item.name}</h2>
-            <p>{item.description}</p>
-            <p className="meta">
-              {item.researchArea} {'\u00b7'} {item.domain} {'\u00b7'} {item.visibility}
-            </p>
-            <div className="tag-row">
-              {item.tags.map((tag) => (
-                <span className="tag" key={tag}>
-                  {tag}
-                </span>
-              ))}
-            </div>
+        <div className="kb-row" key={item.id}>
+          <Link className="kb-row-link" href={`/knowledge-bases/${item.id}`}>
+            <strong>{item.name}</strong>
+            <span className="kb-row-meta">
+              {item.researchArea} · {item.domain} · {item.visibility}
+            </span>
           </Link>
-          <div className="kb-card-actions">
+          <div className="kb-row-actions">
             {confirming === item.id ? (
               <>
                 <button
-                  className="button button-danger"
+                  className="button button-danger button-small"
                   type="button"
                   disabled={deleting}
                   onClick={() => {
@@ -47,15 +39,15 @@ export function KnowledgeBaseList({ items, deleting, onDelete }: KnowledgeBaseLi
                     onDelete(item.id);
                   }}
                 >
-                  {'确认删除'}
+                  确认删除
                 </button>
                 <button
-                  className="button button-secondary"
+                  className="button button-secondary button-small"
                   type="button"
                   disabled={deleting}
                   onClick={() => setConfirming(null)}
                 >
-                  {'取消'}
+                  取消
                 </button>
               </>
             ) : (
@@ -65,7 +57,7 @@ export function KnowledgeBaseList({ items, deleting, onDelete }: KnowledgeBaseLi
                 disabled={deleting}
                 onClick={() => setConfirming(item.id)}
               >
-                {'删除'}
+                删除
               </button>
             )}
           </div>
