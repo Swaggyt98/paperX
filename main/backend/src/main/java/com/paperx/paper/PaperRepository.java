@@ -289,6 +289,35 @@ public class PaperRepository {
         }
         jdbcTemplate.update("update papers set status = 'FAILED' where id = ?", paperId);
     }
+    public Optional<FileAccess> findFileAccessById(Long paperId) {
+        return jdbcTemplate.query(
+                """
+                        select id, owner_id, original_filename, object_key, content_type, file_size
+                        from papers
+                        where id = ?
+                        """,
+                (rs, rowNum) -> new FileAccess(
+                        rs.getLong("id"),
+                        rs.getLong("owner_id"),
+                        rs.getString("original_filename"),
+                        rs.getString("object_key"),
+                        rs.getString("content_type"),
+                        rs.getLong("file_size")
+                ),
+                paperId
+        ).stream().findFirst();
+    }
+
+    public record FileAccess(
+            Long paperId,
+            Long ownerId,
+            String originalFilename,
+            String objectKey,
+            String contentType,
+            Long fileSize
+    ) {
+    }
+
 
     private void requireTerminalParseTask(Long taskId) {
         String status = jdbcTemplate.queryForObject(

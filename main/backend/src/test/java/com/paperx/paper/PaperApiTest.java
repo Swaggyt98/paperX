@@ -5,6 +5,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.boot.autoconfigure.web.servlet.MultipartProperties;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -23,11 +25,15 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -93,8 +99,8 @@ class PaperApiTest {
 
     @Test
     void multipartLimitAllowsProductUploadLimit() {
-        assertThat(multipartProperties.getMaxFileSize().toBytes()).isEqualTo(50L * 1024L * 1024L);
-        assertThat(multipartProperties.getMaxRequestSize().toBytes()).isGreaterThanOrEqualTo(50L * 1024L * 1024L);
+        assertThat(multipartProperties.getMaxFileSize().toBytes()).isEqualTo(200L * 1024L * 1024L);
+        assertThat(multipartProperties.getMaxRequestSize().toBytes()).isGreaterThanOrEqualTo(200L * 1024L * 1024L);
     }
 
     @Test
@@ -292,6 +298,72 @@ class PaperApiTest {
                 .andExpect(jsonPath("$.paragraphs[0].pageNo").value(1))
                 .andExpect(jsonPath("$.paragraphs[0].paragraphIndex").value(0))
                 .andExpect(jsonPath("$.paragraphs[0].text").value("First parsed paragraph."));
+    }
+
+    @Test
+    void streamPaperFileReturnsOwnedPdf() throws Exception {
+        jdbcTemplate.update(
+                """
+                        insert into papers
+                        (id, knowledge_base_id, owner_id, original_filename, object_key, content_type, file_size, status, created_at)
+                        values (?, ?, ?, ?, ?, ?, ?, ?, current_timestamp)
+                        """,
+                4001L,
+                3001L,
+                1001L,
+                "attention.pdf",
+                "knowledge-bases/3001/papers/attention.pdf",
+                "application/pdf",
+                14L,
+                "PARSED"
+        );
+        when(paperObjectStorage.open("knowledge-bases/3001/papers/attention.pdf"))
+                .thenReturn(new ByteArrayInputStream("%PDF-1.7 test".getBytes(StandardCharsets.UTF_8)));
+
+        mockMvc.perform(get("/api/v1/papers/{paperId}/file", 4001L)
+                        .header("Authorization", "Bearer " + login("demo")))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Content-Type", "application/pdf"))
+                .andExpect(header().string("Content-Disposition", containsString("attention.pdf")))
+                .andExpect(content().bytes("%PDF-1.7 test".getBytes(StandardCharsets.UTF_8)));
+    }
+
+    @Test
+    void streamPaperFileRejectsOtherUser() throws Exception {
+        jdbcTemplate.update(
+                "insert into users (id, username, password_hash, status, paid_enabled, created_at) values (?, ?, ?, ?, ?, current_timestamp)",
+                1002L,
+                "other",
+                passwordEncoder.encode("password123"),
+                "ENABLED",
+                true
+        );
+        jdbcTemplate.update(
+                """
+                        insert into papers
+                        (id, knowledge_base_id, owner_id, original_filename, object_key, content_type, file_size, status, created_at)
+                        values (?, ?, ?, ?, ?, ?, ?, ?, current_timestamp)
+                        """,
+                4002L,
+                3001L,
+                1002L,
+                "private.pdf",
+                "private.pdf",
+                "application/pdf",
+                8L,
+                "PARSED"
+        );
+
+        mockMvc.perform(get("/api/v1/papers/{paperId}/file", 4002L)
+                        .header("Authorization", "Bearer " + login("demo")))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void streamPaperFileReturns404ForMissingPaper() throws Exception {
+        mockMvc.perform(get("/api/v1/papers/{paperId}/file", 99999L)
+                        .header("Authorization", "Bearer " + login("demo")))
+                .andExpect(status().isNotFound());
     }
 
     private String login(String username) throws Exception {

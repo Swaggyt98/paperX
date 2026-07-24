@@ -1,4 +1,16 @@
 :root {
+  --paper: #f7f8f5;
+  --ink: #17202a;
+  --muted: #61717d;
+  --annotation: #2f6f73;
+  --processing: #c8832b;
+  --success: #2f855a;
+  --failure: #c53030;
+  --line: #d8ded8;
+  --surface: #ffffff;
+  --surface-raised: #fbfcfa;
+  --focus: #79a99c;
+  --shadow-soft: 0 14px 34px rgba(23, 32, 42, 0.08);
   --paper: #f7f6f2;
   --ink: #1f2933;
   --muted: #5f6b76;
@@ -15,10 +27,10 @@
 }
 
 body {
-  margin: 0;
-  background: var(--paper);
+  background: linear-gradient(180deg, rgba(47, 111, 115, 0.08), transparent 260px), var(--paper);
   color: var(--ink);
-  font-family: Arial, "Microsoft YaHei", sans-serif;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  margin: 0;
 }
 
 a {
@@ -790,3 +802,36 @@ textarea.input {
     scroll-behavior: auto !important;
   }
 }
+
+
+/* === Paper Reader === */
+.paper-reader-grid { display: grid; grid-template-columns: 1fr 260px; gap: 24px; }
+.paper-reader-main { display: grid; gap: 16px; }
+.paper-reader-header { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px; }
+.paper-reader-callout { background: rgba(200, 131, 43, 0.12); border-radius: 6px; color: var(--processing); font-size: 14px; margin-top: 8px; padding: 8px 12px; }
+.pdf-preview-panel { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; width: 100%; }
+.pdf-preview-panel iframe { border: none; height: 80vh; width: 100%; }
+.pdf-preview-empty { align-items: center; display: grid; justify-items: center; min-height: 320px; padding: 40px; }
+.pdf-preview-empty h2 { color: var(--muted); margin: 8px 0 0; }
+.paper-tool-rail { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; display: grid; gap: 14px; padding: 18px; align-content: start; }
+.paper-tool-list { display: grid; gap: 8px; }
+.paper-tool-button { align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; color: var(--ink); display: flex; font-size: 14px; height: 42px; justify-content: center; padding: 0 14px; text-decoration: none; width: 100%; }
+.paper-tool-button:disabled { color: var(--muted); cursor: not-allowed; opacity: 0.55; }
+.paper-tool-primary { background: var(--annotation); border-color: var(--annotation); color: #fff; font-weight: 700; }
+
+/* === AI Chat === */
+.ai-chat-page { display: grid; gap: 20px; }
+.ai-chat-heading { margin-bottom: 8px; }
+.ai-chat-heading h2 { margin: 4px 0 0; }
+.knowledge-selector { display: grid; gap: 8px; }
+.knowledge-selector label { font-size: 13px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+.ai-chat-empty { text-align: center; padding: 48px 24px; }
+.ai-chat-empty h2 { margin: 8px 0 4px; }
+.ai-chat-active { display: grid; gap: 16px; }
+
+/* === KB Stats === */
+.kb-stats-grid { display: grid; gap: 12px; grid-template-columns: repeat(3, 1fr); margin-bottom: 16px; }
+.kb-stat { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; }
+.kb-stat span { color: var(--muted); font-size: 13px; }
+.kb-stat strong { display: block; font-size: 24px; font-weight: 800; margin-top: 4px; }
+.ask-entry-panel { display: grid; gap: 10px; align-content: start; }

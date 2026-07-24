@@ -56,6 +56,7 @@ export type PaperStatus = "PROCESSING" | "PARSED" | "FAILED";
 
 export type Paper = {
   id: Id;
+  knowledgeBaseId?: Id;
   originalFilename: string;
   status: PaperStatus;
   fileSize?: number;

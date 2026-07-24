@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { AppShell } from "@/components/app/AppShell";
-import { PaperStatusBadge } from "@/components/paper/PaperStatusBadge";
+import { PaperReaderLayout } from "@/components/paper/PaperReaderLayout";
 import { apiClient, ApiClientError } from "@/lib/api";
 import { hasAccessToken } from "@/lib/auth";
 import type { Id, PaperDetailResponse } from "@/types";
@@ -52,54 +52,12 @@ export default function PaperDetailPage() {
     };
   }, [paperId, router]);
 
-  useEffect(() => {
-    if (!detail || !targetParagraphId) return;
-    const target = document.getElementById(`paragraph-${targetParagraphId}`);
-    target?.scrollIntoView({ block: "center" });
-    target?.focus({ preventScroll: true });
-  }, [detail, targetParagraphId]);
-
   return (
     <AppShell title="论文详情" eyebrow={`Paper ${paperId}`}>
       {loading ? <p>正在加载论文详情</p> : null}
       {errorCode ? <p className="error-text">加载论文详情失败：{errorCode}</p> : null}
       {detail ? (
-        <div className="grid-two">
-          <section className="panel">
-            <div className="toolbar">
-              <div>
-                <h2>{detail.paper.originalFilename}</h2>
-                <p className="meta">
-                  {detail.paper.pageCount ?? 0} 页 · {detail.paragraphs.length} 段 · {detail.paper.fileSize ?? 0} B
-                </p>
-              </div>
-              <PaperStatusBadge status={detail.paper.status} />
-            </div>
-          </section>
-
-          <section className="panel">
-            <h2>解析段落</h2>
-            {detail.paragraphs.length === 0 ? (
-              <p className="empty-state">还没有解析段落。</p>
-            ) : (
-              <div className="stack">
-                {detail.paragraphs.map((paragraph) => (
-                  <article
-                    className={`paragraph-item${String(paragraph.id) === targetParagraphId ? " paragraph-target" : ""}`}
-                    id={`paragraph-${paragraph.id}`}
-                    key={paragraph.id}
-                    tabIndex={-1}
-                  >
-                    <p className="meta">
-                      第 {paragraph.pageNo} 页 · 第 {paragraph.paragraphIndex + 1} 段
-                    </p>
-                    <p>{paragraph.text}</p>
-                  </article>
-                ))}
-              </div>
-            )}
-          </section>
-        </div>
+        <PaperReaderLayout detail={detail} targetPageNo={null} targetParagraphId={targetParagraphId} />
       ) : null}
     </AppShell>
   );

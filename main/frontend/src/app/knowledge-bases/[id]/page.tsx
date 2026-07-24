@@ -25,6 +25,8 @@ export default function KnowledgeBaseWorkbenchPage() {
   const refreshId = useRef(0);
 
   const processingCount = useMemo(() => papers.filter((paper) => paper.status === "PROCESSING").length, [papers]);
+const parsedCount = useMemo(() => papers.filter((paper) => paper.status === "PARSED").length, [papers]);
+
 
   const loadPapers = useCallback(async () => {
     const requestId = ++refreshId.current;
@@ -190,6 +192,20 @@ export default function KnowledgeBaseWorkbenchPage() {
       {uploadErrorCode ? <p className="error-text">{'\u4e0a\u4f20\u5931\u8d25\uff1a'}{uploadErrorCode}</p> : null}
       {loadErrorCode ? <p className="error-text">{'\u52a0\u8f7d\u6216\u5237\u65b0\u5931\u8d25\uff1a'}{loadErrorCode}</p> : null}
       {deleteErrorCode ? <p className="error-text">{'\u6279\u91cf\u5220\u9664\u5931\u8d25\uff1a'}{deleteErrorCode}</p> : null}
+      <section className="kb-stats-grid" aria-label="知识库统计">
+        <div className="kb-stat">
+          <span>论文总数</span>
+          <strong>{papers.length}</strong>
+        </div>
+        <div className="kb-stat">
+          <span>解析中</span>
+          <strong>{processingCount}</strong>
+        </div>
+        <div className="kb-stat">
+          <span>可用于问答</span>
+          <strong>{parsedCount}</strong>
+        </div>
+      </section>
       <div className="grid-two">
         <section>
           <PaperUploadPanel onUpload={handleUpload} onUploadComplete={handleUploadComplete} />

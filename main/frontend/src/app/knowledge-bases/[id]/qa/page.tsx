@@ -1,17 +1,17 @@
 "use client";
 
-import { useParams } from "next/navigation";
-import { AppShell } from "@/components/app/AppShell";
-import { QaWorkspace } from "@/components/qa/QaWorkspace";
+import { useEffect } from "react";
+import { useParams, useRouter } from "next/navigation";
 import type { Id } from "@/types";
 
 export default function KnowledgeBaseQaPage() {
   const params = useParams<{ id: string }>();
+  const router = useRouter();
   const kbId = params.id as Id;
 
-  return (
-    <AppShell title="研究问答" eyebrow={`Knowledge base ${kbId}`}>
-      <QaWorkspace kbId={kbId} />
-    </AppShell>
-  );
+  useEffect(() => {
+    router.replace("/ai-chat?kbId=" + kbId);
+  }, [kbId, router]);
+
+  return <p>正在进入 AI 对话区</p>;
 }

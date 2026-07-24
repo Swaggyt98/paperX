@@ -99,6 +99,30 @@ public class PaperService {
         }
         return new PaperDetailResponse(paper, paperRepository.findParagraphsByPaperId(paperId));
     }
+    public OpenPaperFile openFile(Long paperId, String username) {
+        UserAccount user = userAccountRepository.findByUsername(username)
+                .orElseThrow(() -> new UsernameNotFoundException(username));
+        PaperRepository.FileAccess file = paperRepository.findFileAccessById(paperId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Paper not found."));
+        if (!file.ownerId().equals(user.id())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Paper forbidden.");
+        }
+        return new OpenPaperFile(
+                file.originalFilename(),
+                file.contentType() == null ? "application/pdf" : file.contentType(),
+                file.fileSize(),
+                paperObjectStorage.open(file.objectKey())
+        );
+    }
+
+    public record OpenPaperFile(
+            String filename,
+            String contentType,
+            Long fileSize,
+            java.io.InputStream stream
+    ) {
+    }
+
 
     public Map<String, Integer> batchDelete(List<Long> paperIds, String username) {
         UserAccount user = userAccountRepository.findByUsername(username)

@@ -1,6 +1,7 @@
 package com.paperx.paper;
 
 import io.minio.BucketExistsArgs;
+import io.minio.GetObjectArgs;
 import io.minio.MakeBucketArgs;
 import io.minio.MinioClient;
 import io.minio.PutObjectArgs;
@@ -8,12 +9,14 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.io.InputStream;
+
 @Component
 public class MinioPaperObjectStorage implements PaperObjectStorage {
     private final MinioClient minioClient;
     private final String bucket;
 
-    public MinioPaperObjectStorage(MinioClient minioClient, @Value("${paperx.minio.bucket}") String bucket) {
+    public MinioPaperObjectStorage(MinioClient minioClient, @Value("") String bucket) {
         this.minioClient = minioClient;
         this.bucket = bucket;
     }
@@ -33,6 +36,18 @@ public class MinioPaperObjectStorage implements PaperObjectStorage {
                     .build());
         } catch (Exception exception) {
             throw new IllegalStateException("Failed to store paper PDF.", exception);
+        }
+    }
+
+    @Override
+    public InputStream open(String objectKey) {
+        try {
+            return minioClient.getObject(GetObjectArgs.builder()
+                    .bucket(bucket)
+                    .object(objectKey)
+                    .build());
+        } catch (Exception exception) {
+            throw new IllegalStateException("Failed to open paper PDF.", exception);
         }
     }
 }
