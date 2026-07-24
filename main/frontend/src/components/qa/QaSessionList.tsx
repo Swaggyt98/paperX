@@ -43,12 +43,12 @@ export function QaSessionList({
       >
         <label htmlFor="qa-session-title">新会话标题</label>
         <input id="qa-session-title" className="input" name="title" maxLength={120} placeholder="例如：比较实验设置" disabled={busy} />
-        <button className="button button-secondary" type="submit" disabled={busy}>
-          {creating ? "正在创建…" : "新建会话"}
+        <button className="button button-secondary button-tiny" type="submit" disabled={busy}>
+          {creating ? "创建中…" : "新建会话"}
         </button>
       </form>
       <div className="qa-session-list">
-        {sessions.length === 0 ? <p className="empty-state">还没有会话。首次发送问题时才会创建。</p> : null}
+        {sessions.length === 0 ? <p className="empty-state">还没有会话</p> : null}
         {sessions.map((session) => (
           <div className="qa-session-row" key={session.sessionId}>
             <button
@@ -58,38 +58,18 @@ export function QaSessionList({
               disabled={busy}
               onClick={() => onSelect(session.sessionId)}
             >
-              <strong>{session.title}</strong>
-              {session.updatedAt ? <span>{new Date(session.updatedAt).toLocaleDateString("zh-CN")}</span> : null}
+              <span className="qa-session-title">{session.title}</span>
+              {session.updatedAt ? <span className="qa-session-date">{new Date(session.updatedAt).toLocaleDateString("zh-CN")}</span> : null}
             </button>
             {confirmingDelete === session.sessionId ? (
               <div className="qa-session-delete-confirm">
-                <button
-                  className="button button-danger button-tiny"
-                  type="button"
-                  disabled={busy}
-                  onClick={() => onDelete(session.sessionId)}
-                >
-                  确认
-                </button>
-                <button
-                  className="button button-secondary button-tiny"
-                  type="button"
-                  disabled={busy}
-                  onClick={onCancelDelete}
-                >
-                  取消
-                </button>
+                <button className="button button-danger button-tiny" type="button" disabled={busy} onClick={() => onDelete(session.sessionId)}>确认</button>
+                <button className="button button-secondary button-tiny" type="button" disabled={busy} onClick={onCancelDelete}>取消</button>
               </div>
             ) : (
-              <button
-                className="button button-secondary button-tiny qa-session-delete-btn"
-                type="button"
-                disabled={busy}
-                onClick={() => onRequestDelete(session.sessionId)}
-                aria-label="删除会话"
-              >
-                删除
-              </button>
+              <button className="qa-session-delete-btn" type="button" disabled={busy}
+                onClick={(e) => { e.stopPropagation(); onRequestDelete(session.sessionId); }}
+                aria-label="删除会话">×</button>
             )}
           </div>
         ))}

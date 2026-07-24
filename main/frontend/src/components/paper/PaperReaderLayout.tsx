@@ -22,7 +22,7 @@ export function PaperReaderLayout({ detail, targetPageNo, targetParagraphId }: P
             <div>
               <h2>{paper.originalFilename}</h2>
               <p className="meta">
-                {paper.pageCount ?? 0} 页 · {paper.fileSize ?? 0} B
+                {paper.pageCount ?? 0} 页 · {(paper.fileSize ? (paper.fileSize / 1048576).toFixed(2) : 0)} MB
               </p>
             </div>
             <PaperStatusBadge status={paper.status} />

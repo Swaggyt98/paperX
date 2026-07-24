@@ -43,19 +43,34 @@ function AiChatPageInner() {
   return (
     <AppShell title="AI 对话区" eyebrow="Grounded chat">
       <div className="ai-chat-page">
-        {loading ? <p>正在加载知识库…</p> : null}
-        {errorCode ? <p className="error-text" role="alert">{errorCode === "KB_NOT_FOUND" ? "无法访问该知识库，请重新选择" : errorCode}</p> : null}
-        {!loading && !errorCode ? (
+        {loading ? (
+          <div className="ai-chat-welcome">
+            <p className="ai-chat-welcome-icon">...</p>
+            <h2>正在加载…</h2>
+          </div>
+        ) : errorCode ? (
+          <div className="ai-chat-welcome">
+            <p className="error-text">{errorCode === "KB_NOT_FOUND" ? "无法访问该知识库" : errorCode}</p>
+          </div>
+        ) : selectedKb ? (
           <>
             <KnowledgeBaseSelector knowledgeBases={knowledgeBases} selectedId={selectedKbId} onSelect={setSelectedKbId} />
-            {selectedKb ? <QaWorkspace kbId={selectedKb.id} /> : knowledgeBases.length > 0 ? (
-              <section className="ai-chat-empty">
-                <h2>选择知识库后开始提问</h2>
-                <p>AI 对话区只基于你选中的个人知识库回答。</p>
-              </section>
-            ) : null}
+            <QaWorkspace kbId={selectedKb.id} />
           </>
-        ) : null}
+        ) : knowledgeBases.length > 0 ? (
+          <div className="ai-chat-welcome">
+            <p className="ai-chat-welcome-icon">💬</p>
+            <h2>你想了解什么？</h2>
+            <p className="ai-chat-welcome-hint">在上方选择一个知识库，然后基于论文原文提问</p>
+            <KnowledgeBaseSelector knowledgeBases={knowledgeBases} selectedId={selectedKbId} onSelect={setSelectedKbId} />
+          </div>
+        ) : (
+          <div className="ai-chat-welcome">
+            <p className="ai-chat-welcome-icon">📖</p>
+            <h2>还没有知识库</h2>
+            <p className="ai-chat-welcome-hint">创建知识库并上传论文后，就可以在这里提问了</p>
+          </div>
+        )}
       </div>
     </AppShell>
   );
@@ -63,7 +78,7 @@ function AiChatPageInner() {
 
 export default function AiChatPage() {
   return (
-    <Suspense fallback={<p>正在加载 AI 对话区…</p>}>
+    <Suspense fallback={<div className="ai-chat-welcome"><h2>正在加载 AI 对话区…</h2></div>}>
       <AiChatPageInner />
     </Suspense>
   );

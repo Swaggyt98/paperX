@@ -278,7 +278,7 @@ export function QaWorkspace({ kbId }: { kbId: Id }) {
               {busyAction === "sending" ? "正在分析证据…" : "发送问题"}
             </button>
           </div>
-          <p className="meta">只基于当前个人知识库；证据不足时会明确拒答。</p>
+          
         </form>
       </section>
     </div>

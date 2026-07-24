@@ -61,8 +61,8 @@ export function PaperList({ papers, manageMode, selected, onSelectionChange }: P
               {paper.status === "FAILED" && paper.errorCode ? <p className="error-text">{paper.errorCode}</p> : null}
             </td>
             <td className="col-status"><PaperStatusBadge status={paper.status} /></td>
-            <td className="col-size">{formatSize(paper.fileSize)}</td>
-            <td className="col-time">{formatTime(paper.createdAt)}</td>
+            <td className="col-size">{formatSize(paper.fileSize ?? null)}</td>
+            <td className="col-time">{formatTime(paper.createdAt ?? null)}</td>
           </tr>
         ))}
       </tbody>
