@@ -1,122 +1,122 @@
-# PaperX Frontend Reading and AI Workspace Redesign
+# PaperX 前端阅读与 AI 工作区改造设计
 
-Date: 2026-07-24
+日期：2026-07-24
 
-## Background
+## 背景
 
-PaperX has completed the core MVP flow for login, knowledge base creation, PDF upload, parsing, paragraph storage, RAG indexing, QA/Agent answers, citations, deletion, and multi-file upload. The current frontend still reads like an engineering workbench: the paper detail page exposes parsed paragraphs as the main reading surface, and the QA entry lives inside a knowledge base detail page without enough global navigation or orientation.
+PaperX 已经完成登录、知识库创建、PDF 上传、解析、段落入库、RAG 索引、QA/Agent 问答、引用、删除和多文件上传等核心 MVP 链路。当前前端仍然偏“工程调试工作台”：论文详情页把解析段落作为主要阅读区域，知识库问答入口也藏在知识库详情页里，用户点击进入后缺少明确的页面指引。
 
-Before starting the next backend-heavy MVP module, this phase improves the product surface so the existing capabilities feel coherent to real researchers. The design follows the PRD goal of a personal paper knowledge base with readable PDF, traceable citations, and an AI assistant centered on each user's selected knowledge base.
+在继续开发下一个后端或 AI 重模块之前，本阶段先优化产品表层体验，让已有能力更像一个真实可用的科研助手产品。设计依据 PRD 中“个人论文知识库、PDF 阅读、可溯源问答、AI 助手”的定位。
 
-## Goals
+## 目标
 
-1. Turn the paper detail page into a reading-first page with online PDF preview as the primary surface.
-2. Remove the right-side parsed paragraph list from the paper detail page and replace it with an AI tool panel.
-3. Add a global AI conversation entry in the main navigation.
-4. Route knowledge-base QA entry into a unified AI conversation area.
-5. Let the AI conversation area choose a knowledge base, defaulting to the source knowledge base when entered from a knowledge base page.
-6. Improve visual polish while preserving the existing MVP functionality and data contracts.
+1. 将论文详情页改造成以阅读为中心的页面，在线 PDF 预览成为主区域。
+2. 移除论文详情页右侧的解析段落文字列表，改成 AI 工具按钮区。
+3. 在全局导航中新增 `AI 对话区`。
+4. 将知识库页面中的问答入口统一跳转到 AI 对话区。
+5. AI 对话区支持选择知识库；如果从某个知识库进入，则默认选中该知识库。
+6. 提升页面视觉质感，同时保留现有 MVP 功能和 API 契约。
 
-## Non-Goals
+## 非目标
 
-This phase does not implement the backend or AI behavior for paper translation, intensive reading, review generation, experiment table extraction, or other new tools. It only creates clear, stable entry points and disabled or placeholder states.
+本阶段不实现 `论文翻译`、`论文精读`、`生成综述`、`提取实验表格` 等工具背后的 AI 或后端逻辑，只保留清晰、稳定的入口和占位状态。
 
-This phase does not rebuild the PDF parser, MinerU integration, citation bbox persistence, knowledge graphs, admin system, or QA/Agent logic.
+本阶段不重构 PDF 解析器、不接入 MinerU 版面定位、不实现 citation bbox 持久化、不开发知识图谱、不开发后台管理系统，也不修改 QA/Agent 核心逻辑。
 
-This phase does not introduce a marketing landing page. The first authenticated screen remains a working product surface.
+本阶段不做营销首页。登录后的首屏仍然是工作产品界面。
 
-## Selected Approach
+## 方案选择
 
-Use a focused frontend redesign over the existing Next.js App Router app:
+采用“现有前端之上的聚焦式改造”：
 
-- Keep the current backend APIs unchanged.
-- Reuse `apiClient.getPaperDetail`, `listKnowledgeBases`, QA session APIs, and existing auth guard behavior.
-- Add a unified `/ai-chat` page for global AI conversation.
-- Keep `/knowledge-bases/{kbId}/qa` as a compatibility route, but redirect or render through the unified AI chat experience with `kbId` preselected.
-- Replace the paper detail paragraph panel with a PDF preview plus AI tool buttons.
+- 后端 API 尽量保持不变。
+- 复用 `apiClient.getPaperDetail`、知识库列表、QA session API 和现有登录鉴权逻辑。
+- 新增统一的 `/ai-chat` 页面，作为全局 AI 对话区。
+- 保留 `/knowledge-bases/{kbId}/qa` 的兼容性，但它应跳转或复用统一 AI 对话区，并预选当前 `kbId`。
+- 论文详情页从“元信息 + 段落列表”改为“PDF 预览 + AI 工具按钮”。
 
-This is the recommended path because it improves the user's perceived product quality without delaying the next MVP modules behind backend migrations or model prompts.
+这个方案能最快提升用户感知质量，不会把下一步 MVP 节奏拖入后端迁移、模型提示词或新数据结构。
 
-## Information Architecture
+## 信息架构
 
-### Global Navigation
+### 全局导航
 
-The authenticated side navigation becomes:
+登录后的侧边导航调整为：
 
 - `研究库`
 - `AI 对话区`
 - `论文`
 - `后台`
 
-`AI 对话区` links to `/ai-chat`. If the user enters directly, the page prompts them to select a knowledge base before sending a question.
+`AI 对话区` 指向 `/ai-chat`。用户直接进入时，页面提示先选择知识库，再开始提问。
 
-### Knowledge Base Workbench
+### 知识库工作台
 
-The knowledge base detail page keeps upload, paper list, management, polling, and delete behavior. The QA entry becomes a clearer command:
+知识库详情页保留上传、论文列表、管理、轮询刷新和删除能力。问答入口改为更明确的操作：
 
-- Primary action: `用这个知识库提问`
-- Target route: `/ai-chat?kbId={kbId}`
+- 主按钮文案：`用这个知识库提问`
+- 跳转地址：`/ai-chat?kbId={kbId}`
 
-The page should also show lightweight stats already available from local paper state:
+页面可以基于当前已有 `papers` 状态展示轻量统计：
 
-- Total papers
-- Processing papers
-- Parsed or indexed papers where the current data supports it
+- 论文总数
+- 解析中的论文数
+- 已解析或已入库论文数，具体取决于当前数据字段支持程度
 
-### AI Conversation Area
+### AI 对话区
 
-The unified AI chat page has one job: ask questions against a selected knowledge base.
+统一 AI 对话区只做一件事：基于选中的知识库提问。
 
-Entry behavior:
+进入规则：
 
-- From `/ai-chat?kbId={kbId}`: preselect that knowledge base.
-- From `/ai-chat`: load the user's knowledge bases and require selection before chat input is enabled.
-- From the old `/knowledge-bases/{kbId}/qa`: route into the same experience with that `kbId`.
+- 从 `/ai-chat?kbId={kbId}` 进入：默认选中该知识库。
+- 从 `/ai-chat` 直接进入：加载用户知识库列表，要求先选择知识库。
+- 从旧地址 `/knowledge-bases/{kbId}/qa` 进入：跳转到同一体验，并带上该 `kbId`。
 
-Layout:
+布局：
 
 ```text
 AI 对话区
-Knowledge base select
+知识库选择器
 
-Session list | Current conversation
-             | Messages, citations, answer mode, input
+会话历史 | 当前对话
+         | 消息、引用、回答模式、输入框
 ```
 
-The existing `QaWorkspace` can be reused after wrapping it with a selector and empty states. The selector must not create a session by itself; it only determines which knowledge base subsequent QA actions use.
+现有 `QaWorkspace` 可以继续复用，只需要在外层增加知识库选择器和空状态。选择器本身不创建会话，只决定后续 QA 操作使用哪个知识库。
 
-### Paper Detail Page
+### 论文详情页
 
-The paper detail page becomes a reading page:
+论文详情页改造成阅读页面：
 
 ```text
-Paper title, status, metadata, actions
+论文标题、状态、元信息、操作入口
 
-PDF preview                         AI tools
-                                    Paper translation
-                                    Intensive reading
-                                    AI Q&A
-                                    Generate review
-                                    Extract experiment tables
-                                    Locate citations
+PDF 预览                         AI 工具
+                                论文翻译
+                                论文精读
+                                AI问答
+                                生成综述
+                                提取实验表格
+                                查看引用位置
 ```
 
-The parsed paragraph list is removed from the visible right panel. Paragraph data can remain in the API response because citations and later highlighting may still rely on it, but the UI should not present it as the main reading experience.
+解析段落列表不再作为右侧可见主内容展示。段落数据仍然可以保留在 API 响应里，因为引用定位和后续高亮可能还会依赖它，但 UI 不再把段落文字当成论文详情页的主要阅读方式。
 
-## Paper Detail UX
+## 论文详情页体验
 
-### PDF Preview
+### PDF 预览
 
-The PDF preview should be the dominant area. Use a browser-native PDF embed first:
+PDF 预览区域应成为页面主视觉。优先使用浏览器原生 PDF 预览能力：
 
-- Render an `<iframe>` or `<object>` pointing at a backend PDF viewing URL if one exists.
-- If no PDF viewing URL exists yet, render a polished preview placeholder with filename, parse status, and a clear disabled state: `PDF 预览接口待接入`.
+- 如果已有安全的后端 PDF 查看地址，则用 `<iframe>` 或 `<object>` 渲染。
+- 如果当前还没有 PDF 查看接口，则展示精致的预览占位区，包含文件名、解析状态和明确的禁用提示：`PDF 预览接口待接入`。
 
-The current backend has object storage for PDFs but no confirmed user-facing PDF stream endpoint in the reviewed context. Therefore implementation should first check for an existing endpoint before adding one. If adding a PDF stream endpoint is needed, it must stay inside `main/backend/src/main/java/com/paperx/paper/` and validate paper ownership.
+目前已确认后端有 MinIO 原文存储能力，但在已阅读代码范围内没有确认存在面向用户的 PDF 流式查看接口。因此实施时必须先检查是否已有可用端点。如果需要新增 PDF 流接口，该接口必须放在 `main/backend/src/main/java/com/paperx/paper/` 内，并校验论文归属。
 
-### AI Tool Panel
+### AI 工具区
 
-The right-side panel contains tool buttons:
+右侧工具区包含以下按钮：
 
 - `论文翻译`
 - `论文精读`
@@ -125,120 +125,120 @@ The right-side panel contains tool buttons:
 - `提取实验表格`
 - `查看引用位置`
 
-Behavior:
+交互规则：
 
-- `AI问答` links to `/ai-chat?kbId={paper.knowledgeBaseId}` when the paper detail response includes the knowledge base ID.
-- Unimplemented tools render as disabled or open a lightweight placeholder state saying `即将开放`.
-- Buttons should use icons where the existing frontend dependencies support them; if no icon library is installed, use clean text buttons for this phase rather than adding a dependency only for icons.
+- `AI问答` 在能拿到论文所属知识库 ID 时，跳转到 `/ai-chat?kbId={paper.knowledgeBaseId}`。
+- 未实现的工具显示禁用状态，或打开轻量提示：`即将开放`。
+- 如果现有前端依赖里已经有图标库，按钮优先使用图标；如果没有，不为了图标单独增加依赖，本阶段使用干净的文字按钮即可。
 
-### Citation Compatibility
+### 引用兼容
 
-Existing citation links currently navigate to `/papers/{paperId}?page={pageNo}&paragraphId={paragraphId}`. This must keep working.
+现有引用链接会跳到 `/papers/{paperId}?page={pageNo}&paragraphId={paragraphId}`，该行为必须继续可用。
 
-When `paragraphId` is present:
+当 URL 中存在 `paragraphId`：
 
-- The page may show a compact citation-location banner near the PDF preview.
-- If visible paragraph rendering is removed, the page should still preserve the target page number and provide a stable message such as `已定位到第 {pageNo} 页引用位置`.
-- Full bbox overlay is not required in this frontend beautification phase.
+- 页面可以在 PDF 预览附近显示紧凑的引用定位提示。
+- 即使可见段落列表被移除，页面也要保留页码信息，并展示稳定提示，例如：`已定位到第 {pageNo} 页引用位置`。
+- 本阶段不要求实现完整 bbox 叠加高亮。
 
-## Visual Direction
+## 视觉方向
 
-Subject: an AI researcher's personal paper desk.
+产品主题：AI 科研人员的个人论文桌面。
 
-Audience: graduate students, researchers, and lab members doing repeated reading and evidence-grounded QA.
+目标用户：研究生、博士、教师、实验室成员等需要反复阅读论文并进行证据型问答的人。
 
-Single job: make PDF reading and knowledge-base QA feel like the center of the product.
+页面核心任务：让 PDF 阅读和知识库问答成为产品中心。
 
-### Palette
+### 色彩
 
-- `Ink`: `#17202A` for primary text and navigational chrome.
-- `Paper`: `#F7F8F5` for the app background.
-- `Surface`: `#FFFFFF` for panels and PDF surfaces.
-- `Signal`: `#2F6F73` for selected states, primary actions, and AI affordances.
-- `Amber`: `#C8832B` for warning, pending, and citation-location accents.
+- `Ink`：`#17202A`，用于主文字和导航区域。
+- `Paper`：`#F7F8F5`，用于应用背景。
+- `Surface`：`#FFFFFF`，用于面板和 PDF 阅读区域。
+- `Signal`：`#2F6F73`，用于选中态、主操作和 AI 能力入口。
+- `Amber`：`#C8832B`，用于警告、处理中和引用定位提示。
 
-The palette should avoid a one-note blue, purple, beige, or dark-slate theme. The strongest color should be used sparingly for actions and selection.
+整体避免单一蓝色、紫色、米色或深蓝灰主题。最强色只用于关键操作和选中状态。
 
-### Typography
+### 字体
 
-Use the existing app font stack unless the project already has a font-loading pattern. The redesign should improve hierarchy through size, weight, spacing, and layout before adding font dependencies.
+优先沿用当前应用字体栈，除非项目已经存在明确的字体加载模式。先通过字号、字重、间距和布局改善层级，不为了视觉改造单独增加字体依赖。
 
-### Layout Signature
+### 页面识别点
 
-The signature element is a "research instrument rail": the PDF is treated as the document under inspection, and the AI tools sit in a narrow right rail like instruments next to the paper. This makes the page feel specific to research reading rather than a generic dashboard.
+本次设计的识别点是“科研仪器栏”：PDF 像被放在阅读台上的论文，右侧 AI 工具像围绕论文的研究仪器。这能让页面更像科研阅读工具，而不是通用后台面板。
 
-## Component Boundaries
+## 组件边界
 
-Create or reshape frontend components under existing directories:
+新增或调整组件时，放在现有前端目录中：
 
-- `main/frontend/src/components/paper/PaperReaderLayout.tsx`: paper detail layout and reading shell.
-- `main/frontend/src/components/paper/PdfPreviewPanel.tsx`: PDF preview or preview placeholder.
-- `main/frontend/src/components/paper/PaperAiToolRail.tsx`: AI tool buttons and placeholder states.
-- `main/frontend/src/app/ai-chat/page.tsx`: unified AI conversation page.
-- `main/frontend/src/components/qa/KnowledgeBaseSelector.tsx`: knowledge base selector for AI chat.
-- Reuse `main/frontend/src/components/qa/QaWorkspace.tsx` for the actual chat once a knowledge base is selected.
-- Update `main/frontend/src/components/app/AppShell.tsx` navigation.
-- Update `main/frontend/src/components/qa/AskEntryPanel.tsx` to link to `/ai-chat?kbId={kbId}`.
+- `main/frontend/src/components/paper/PaperReaderLayout.tsx`：论文详情页阅读布局。
+- `main/frontend/src/components/paper/PdfPreviewPanel.tsx`：PDF 预览或预览占位。
+- `main/frontend/src/components/paper/PaperAiToolRail.tsx`：AI 工具按钮和占位状态。
+- `main/frontend/src/app/ai-chat/page.tsx`：统一 AI 对话区页面。
+- `main/frontend/src/components/qa/KnowledgeBaseSelector.tsx`：AI 对话区知识库选择器。
+- 复用 `main/frontend/src/components/qa/QaWorkspace.tsx`：选中知识库后的真实问答区。
+- 更新 `main/frontend/src/components/app/AppShell.tsx`：新增导航项。
+- 更新 `main/frontend/src/components/qa/AskEntryPanel.tsx`：跳转到 `/ai-chat?kbId={kbId}`。
 
-Keep backend changes out of this phase unless an existing PDF stream endpoint is absent and the team decides true iframe preview is required immediately.
+除非确认没有任何可用 PDF 预览接口且本轮必须实现真实 iframe 预览，否则本阶段不改后端。
 
-## Data Flow
+## 数据流
 
-### Paper Detail
+### 论文详情
 
-1. User opens `/papers/{paperId}`.
-2. Page loads `apiClient.getPaperDetail(paperId)`.
-3. `PaperReaderLayout` receives paper metadata and optional query params.
-4. `PdfPreviewPanel` renders a real preview only if a safe PDF URL is available; otherwise it renders the planned placeholder.
-5. `PaperAiToolRail` renders tool buttons. `AI问答` navigates to `/ai-chat?kbId={knowledgeBaseId}`.
+1. 用户打开 `/papers/{paperId}`。
+2. 页面调用 `apiClient.getPaperDetail(paperId)`。
+3. `PaperReaderLayout` 接收论文元信息和 URL 参数。
+4. `PdfPreviewPanel` 在有安全 PDF URL 时渲染真实预览；否则渲染明确的预览占位。
+5. `PaperAiToolRail` 渲染工具按钮；其中 `AI问答` 跳转到 `/ai-chat?kbId={knowledgeBaseId}`。
 
-### AI Chat
+### AI 对话区
 
-1. User opens `/ai-chat` or `/ai-chat?kbId={kbId}`.
-2. Page loads available knowledge bases.
-3. If `kbId` exists and belongs to the user, it is selected.
-4. If no knowledge base is selected, the page shows a selection empty state.
-5. Once selected, `QaWorkspace` renders using that knowledge base ID.
+1. 用户打开 `/ai-chat` 或 `/ai-chat?kbId={kbId}`。
+2. 页面加载当前用户的知识库列表。
+3. 如果 `kbId` 存在且属于当前用户，则设为选中知识库。
+4. 如果没有选中知识库，页面显示选择知识库的空状态。
+5. 选中知识库后，使用该知识库 ID 渲染 `QaWorkspace`。
 
-## Error Handling
+## 错误处理
 
-- If paper detail loading fails, preserve the existing stable error code display.
-- If no PDF preview endpoint is available, do not show a broken iframe. Show a deliberate placeholder.
-- If `/ai-chat?kbId={kbId}` references an inaccessible or missing knowledge base, show `无法访问该知识库，请重新选择`.
-- If the user has no knowledge bases, show an empty state linking to `/knowledge-bases`.
-- Disabled tool buttons must explain that the tool is reserved for a later module, not appear broken.
+- 论文详情加载失败时，沿用现有稳定错误码展示。
+- 如果没有 PDF 预览接口，不展示损坏的 iframe，而是展示明确设计过的占位区域。
+- 如果 `/ai-chat?kbId={kbId}` 指向不存在或无权访问的知识库，展示：`无法访问该知识库，请重新选择`。
+- 如果用户没有任何知识库，展示空状态并引导前往 `/knowledge-bases` 创建知识库。
+- 禁用工具按钮要解释该工具属于后续模块，不要表现得像页面故障。
 
-## Testing
+## 测试设计
 
-Frontend unit/component tests should cover:
+前端单元或组件测试覆盖：
 
-- `AppShell` includes `AI 对话区` navigation.
-- Knowledge base QA entry links to `/ai-chat?kbId={kbId}`.
-- Paper detail renders PDF preview placeholder when no preview URL is available.
-- Paper detail renders AI tool rail and no longer renders the parsed paragraph list by default.
-- `AI问答` tool links to the selected paper's knowledge base chat route.
-- `/ai-chat?kbId={kbId}` preselects that knowledge base and renders `QaWorkspace`.
-- `/ai-chat` without selection shows the knowledge base selection prompt.
+- `AppShell` 包含 `AI 对话区` 导航。
+- 知识库问答入口链接到 `/ai-chat?kbId={kbId}`。
+- 无 PDF 预览 URL 时，论文详情页展示 PDF 预览占位。
+- 论文详情页展示 AI 工具区，且默认不再展示解析段落列表。
+- `AI问答` 工具能跳转到该论文所属知识库的 AI 对话区。
+- `/ai-chat?kbId={kbId}` 默认选中该知识库并渲染 `QaWorkspace`。
+- `/ai-chat` 未选择知识库时展示知识库选择提示。
 
-Manual verification should cover:
+人工验收覆盖：
 
-- Login and open a knowledge base.
-- Click `用这个知识库提问`; confirm AI chat opens with that knowledge base selected.
-- Open the nav `AI 对话区`; confirm knowledge base selection is available.
-- Open a paper detail page; confirm PDF preview area and AI tool rail are visible, and the old right-side paragraph list is gone.
+1. 登录并打开一个知识库。
+2. 点击 `用这个知识库提问`，确认进入 AI 对话区并默认选中该知识库。
+3. 从导航栏点击 `AI 对话区`，确认可以选择知识库。
+4. 打开论文详情页，确认主区域是 PDF 预览，右侧是 AI 工具区，旧的右侧段落列表已移除。
 
-## Acceptance Criteria
+## 验收标准
 
-This phase is complete when:
+本阶段完成条件：
 
-- Authenticated navigation includes `AI 对话区`.
-- Knowledge base QA entry routes to unified AI chat with source knowledge base preselected.
-- Direct AI chat entry supports selecting a knowledge base before chatting.
-- Paper detail page is visually centered on PDF preview and AI tools.
-- Parsed paragraphs are not displayed as the right-side primary content.
-- Existing QA conversation behavior still works after selecting a knowledge base.
-- Frontend unit tests and production build pass.
+- 登录后的全局导航包含 `AI 对话区`。
+- 知识库问答入口进入统一 AI 对话区，并预选来源知识库。
+- 直接进入 AI 对话区时，可以先选择知识库再提问。
+- 论文详情页视觉中心变成 PDF 预览和 AI 工具区。
+- 解析段落不再作为右侧主内容展示。
+- 选择知识库后，现有 QA 对话能力仍然可用。
+- 前端单元测试和生产构建通过。
 
-## Progress Update Rule
+## 进度维护规则
 
-After implementation and verification, update the `AGENTS.md` development progress table with date, scope, status, design path, plan path, and commit IDs. Mark the feature as completed only after the corresponding tests or manual acceptance pass.
+实现和验证完成后，更新 `AGENTS.md` 的开发进度表，写明日期、功能范围、状态、设计文档路径、实施计划路径和关键 commit。只有通过对应测试或人工验收后，才能标记为已完成。
