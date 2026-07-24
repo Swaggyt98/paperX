@@ -249,9 +249,9 @@ textarea.input { min-height: 88px; resize: vertical; }
 
 .upload-file-table 
 .upload-panel .upload-check-label {
-  align-items: center;
+  align-items: center !important;
   cursor: pointer;
-  display: flex;
+  display: flex !important;
   font-size: 14px;
   font-weight: 500;
   gap: 8px;
