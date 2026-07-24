@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** 将 PaperX 前端改造成以 PDF 在线阅读和统一 AI 对话区为中心的科研工作台。
+**Goal:** 将 PaperX 前端全盘美化为以 PDF 在线阅读和统一 AI 对话区为中心的科研工作台。
 
-**Architecture:** 本计划在现有 Next.js 前端上新增统一 `/ai-chat` 页面，复用 `QaWorkspace` 完成知识库问答；论文详情页拆成 PDF 预览主区域和右侧 AI 工具栏。为了实现真实在线 PDF 预览，后端补一个受权限保护的 PDF 文件流接口，前端通过带 JWT 的 `fetch` 拉取 Blob，再用 `URL.createObjectURL` 提供给 iframe。
+**Architecture:** 本计划先建立全站视觉系统，再在现有 Next.js 前端上新增统一 `/ai-chat` 页面，复用 `QaWorkspace` 完成知识库问答；论文详情页拆成 PDF 预览主区域和右侧 AI 工具栏。为了实现真实在线 PDF 预览，后端补一个受权限保护的 PDF 文件流接口，前端通过带 JWT 的 `fetch` 拉取 Blob，再用 `URL.createObjectURL` 提供给 iframe。
 
 **Tech Stack:** Next.js 15、React 19、TypeScript、Vitest、Testing Library、Java 21、Spring Boot、Spring Security、MinIO、JUnit 5、MockMvc。
 
@@ -18,7 +18,11 @@
 - 本阶段不重构 PDF 解析器、不接入 MinerU 版面定位、不实现 citation bbox 持久化、不开发知识图谱、不开发后台管理系统，也不修改 QA/Agent 核心逻辑。
 - 登录后的首屏仍然是工作产品界面，不做营销首页。
 - 不新增图标依赖；若需要图标，本阶段使用文字按钮和 CSS 结构表达。
+- 前端视觉改造必须是全盘改造，覆盖颜色、方框、面板、按钮、输入区、表格、卡片、导航、文字排版、QA 消息、引用卡片、空状态和响应式布局。
 - 前端视觉避免单一蓝色、紫色、米色或深蓝灰主题；色彩以 `Ink #17202A`、`Paper #F7F8F5`、`Surface #FFFFFF`、`Signal #2F6F73`、`Amber #C8832B` 为准。
+- 卡片和面板圆角控制在 8px 以内；不做营销式大 hero，不做装饰性大渐变，不做页面大区块层层套卡。
+- 实施前必须做一次轻量设计调研，参考 Elicit、Semantic Scholar、Zotero 和 React PDF 开源 viewer 的信息架构、阅读器体验和工具区组织；只借鉴设计模式，不复制闭源产品界面或样式。
+- 开源代码或组件只能在 license 明确允许且确有必要时引入；本阶段优先使用原生 iframe PDF 预览和自有 CSS，不默认新增 PDF viewer 依赖。
 
 ---
 
@@ -66,7 +70,7 @@
 - Modify: `main/frontend/src/app/knowledge-bases/[id]/page.tsx`
   - 增加轻量统计区并使用新的问答入口文案。
 - Modify: `main/frontend/src/app/globals.css`
-  - 增加阅读页、PDF 预览、工具栏、AI 对话区选择器样式。
+  - 建立全站视觉 token 和组件样式，覆盖导航、页面容器、上下文栏、面板、按钮、表格、表单、上传区、论文阅读页、AI 对话区选择器、QA 消息和引用卡片。
 - Create: `main/frontend/src/tests/frontend-redesign.test.tsx`
   - 覆盖导航、问答入口、论文阅读组件、AI 对话区选择行为。
 - Modify: `AGENTS.md`
@@ -1008,7 +1012,7 @@ git commit -m "feat: add unified ai chat workspace"
 
 ---
 
-### Task 5: 导航、知识库入口和视觉样式
+### Task 5: 全站视觉系统、导航和知识库入口
 
 **Files:**
 - Modify: `main/frontend/src/components/app/AppShell.tsx`
@@ -1020,9 +1024,34 @@ git commit -m "feat: add unified ai chat workspace"
 **Interfaces:**
 - Produces: global nav link `AI 对话区 -> /ai-chat`
 - Produces: knowledge base CTA `用这个知识库提问 -> /ai-chat?kbId={kbId}`
+- Produces: global CSS variables for `--paper`, `--ink`, `--muted`, `--annotation`, `--processing`, `--success`, `--failure`, `--line`, `--surface`, `--surface-raised`, `--focus`
+- Produces: refreshed styles for `.app-shell`, `.side-nav`, `.brand`, `.nav-links`, `.context-bar`, `.workspace`, `.panel`, `.button`, `.input`, `.table`, `.kb-card`, `.upload-panel`, `.qa-*`, `.citation-*`
 - Produces: `.paper-reader-*`, `.pdf-preview-*`, `.paper-tool-*`, `.ai-chat-*`, `.knowledge-selector` styles
 
-- [ ] **Step 1: Add failing tests for nav and QA entry**
+- [ ] **Step 1: Do lightweight design research before coding**
+
+Review these references and write 5-8 short notes in the implementation log or commit message body:
+
+```text
+Elicit Library / Search: AI-first research library, paper collection workflows, extraction table density.
+Semantic Scholar Product / paper surfaces: paper metadata hierarchy, citation and TLDR affordances.
+Zotero PDF Reader docs: reader toolbar, annotations, highlight workflow, note backlinks.
+wojtekmaj/react-pdf: MIT React PDF rendering option if native iframe is not enough.
+react-pdf-viewer/react-pdf-viewer: feature reference only; do not adopt without license review because commercial license applies.
+EmbedPDF React PDF Viewer: reference only; evaluate license and bundle impact before using.
+```
+
+Expected design decisions after research:
+
+```text
+Keep PaperX as a dense research workbench, not a marketing page.
+Make the document preview the largest object on paper detail.
+Use a right-side instrument rail for AI tools.
+Use tables and cards for scan-heavy content, not decorative cards.
+Keep native iframe PDF preview for this implementation unless tests prove it is insufficient.
+```
+
+- [ ] **Step 2: Add failing tests for nav and QA entry**
 
 Append tests:
 
@@ -1046,6 +1075,23 @@ describe("navigation and knowledge base QA entry", () => {
     expect(screen.getByRole("link", { name: "用这个知识库提问" }).getAttribute("href")).toBe("/ai-chat?kbId=3001");
   });
 });
+
+describe("global visual system", () => {
+  it("defines the global research-workbench visual tokens and component styles", async () => {
+    const css = await import("@/app/globals.css?raw");
+    const source = css.default as string;
+    expect(source).toContain("--paper: #f7f8f5");
+    expect(source).toContain("--ink: #17202a");
+    expect(source).toContain("--annotation: #2f6f73");
+    expect(source).toContain(".context-bar");
+    expect(source).toContain(".panel");
+    expect(source).toContain(".button-secondary");
+    expect(source).toContain(".table th");
+    expect(source).toContain(".qa-message-answer");
+    expect(source).toContain(".citation-card");
+    expect(source).toContain(".paper-reader-grid");
+  });
+});
 ```
 
 If `AppShell` test needs Next router mocking, add the local mock at the top of `frontend-redesign.test.tsx`:
@@ -1058,7 +1104,7 @@ vi.mock("next/navigation", () => ({
 }));
 ```
 
-- [ ] **Step 2: Run tests and verify RED**
+- [ ] **Step 3: Run tests and verify RED**
 
 Run:
 
@@ -1068,7 +1114,7 @@ npm run test -- --run src/tests/frontend-redesign.test.tsx
 
 Expected: nav link and AskEntry href assertions fail.
 
-- [ ] **Step 3: Update AppShell navigation**
+- [ ] **Step 4: Update AppShell navigation**
 
 Modify the nav block in `AppShell.tsx`:
 
@@ -1081,7 +1127,7 @@ Modify the nav block in `AppShell.tsx`:
 </nav>
 ```
 
-- [ ] **Step 4: Update AskEntryPanel**
+- [ ] **Step 5: Update AskEntryPanel**
 
 Replace `AskEntryPanel.tsx` with:
 
@@ -1103,7 +1149,7 @@ export function AskEntryPanel({ kbId }: { kbId: Id }) {
 }
 ```
 
-- [ ] **Step 5: Add knowledge base stats and preserve management behavior**
+- [ ] **Step 6: Add knowledge base stats and preserve management behavior**
 
 In `main/frontend/src/app/knowledge-bases/[id]/page.tsx`, add:
 
@@ -1130,17 +1176,185 @@ Render before the existing `.grid-two`:
 </section>
 ```
 
-- [ ] **Step 6: Add visual CSS**
+- [ ] **Step 7: Replace the global visual system CSS**
 
-Append to `globals.css`:
+Update `globals.css` as a full visual-system pass. Keep existing behavioral selectors, but revise the visual treatment for all major surfaces. The final file must include these token and component groups:
 
 ```css
 :root {
   --paper: #f7f8f5;
   --ink: #17202a;
+  --muted: #61717d;
   --annotation: #2f6f73;
   --processing: #c8832b;
+  --success: #2f855a;
+  --failure: #c53030;
+  --line: #d8ded8;
   --surface: #ffffff;
+  --surface-raised: #fbfcfa;
+  --focus: #79a99c;
+  --shadow-soft: 0 14px 34px rgba(23, 32, 42, 0.08);
+}
+
+body {
+  background:
+    linear-gradient(180deg, rgba(47, 111, 115, 0.08), transparent 260px),
+    var(--paper);
+  color: var(--ink);
+}
+
+.app-shell {
+  display: grid;
+  grid-template-columns: 248px 1fr;
+  min-height: 100vh;
+}
+
+.side-nav {
+  background: #17202a;
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+  padding: 26px 18px;
+}
+
+.brand {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+  display: block;
+  font-size: 22px;
+  font-weight: 800;
+  margin-bottom: 20px;
+  padding-bottom: 18px;
+}
+
+.nav-links {
+  display: grid;
+  gap: 6px;
+}
+
+.nav-links a {
+  border-radius: 8px;
+  color: rgba(255, 255, 255, 0.72);
+  padding: 10px 11px;
+}
+
+.nav-links a:hover,
+.nav-links a:focus-visible {
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+  outline: none;
+}
+
+.context-bar {
+  background: rgba(255, 255, 255, 0.78);
+  border-bottom: 1px solid var(--line);
+  padding: 22px 34px 18px;
+}
+
+.context-bar h1 {
+  font-size: 30px;
+  line-height: 1.18;
+  margin: 5px 0 0;
+}
+
+.workspace {
+  padding: 28px 34px;
+}
+
+.panel,
+.kb-card,
+.qa-composer,
+.table {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.panel,
+.kb-card,
+.qa-composer {
+  padding: 18px;
+}
+
+.button {
+  align-items: center;
+  background: var(--annotation);
+  border: 1px solid var(--annotation);
+  border-radius: 8px;
+  color: #ffffff;
+  cursor: pointer;
+  display: inline-flex;
+  font-weight: 800;
+  justify-content: center;
+  min-height: 40px;
+  padding: 8px 14px;
+}
+
+.button-secondary {
+  background: #ffffff;
+  color: var(--annotation);
+}
+
+.button-danger {
+  background: var(--failure);
+  border-color: var(--failure);
+}
+
+.input {
+  background: #ffffff;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--ink);
+  min-height: 40px;
+  padding: 8px 10px;
+}
+
+.table th {
+  background: #edf4f0;
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.table td,
+.table th {
+  border-bottom: 1px solid var(--line);
+  padding: 12px;
+  text-align: left;
+}
+
+.kb-card {
+  box-shadow: var(--shadow-soft);
+}
+
+.qa-message {
+  border-radius: 8px;
+  padding: 16px 18px;
+}
+
+.qa-message-answer {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--annotation);
+}
+
+.qa-message-user {
+  background: #eef3f1;
+  margin-left: clamp(20px, 12%, 110px);
+}
+
+.citation-card {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr);
+}
+
+.citation-marker {
+  align-items: center;
+  background: var(--annotation);
+  color: #ffffff;
+  display: flex;
+  font-family: "Courier New", monospace;
+  font-size: 12px;
+  font-weight: 800;
+  height: 28px;
+  justify-content: center;
 }
 
 .paper-reader {
@@ -1161,6 +1375,7 @@ Append to `globals.css`:
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 8px;
+  box-shadow: var(--shadow-soft);
   padding: 18px;
 }
 
@@ -1296,9 +1511,15 @@ Append to `globals.css`:
 }
 
 @media (max-width: 920px) {
+  .app-shell,
   .paper-reader-grid,
   .kb-stats-grid {
     grid-template-columns: 1fr;
+  }
+
+  .side-nav {
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    border-right: 0;
   }
 
   .paper-tool-rail {
@@ -1307,7 +1528,7 @@ Append to `globals.css`:
 }
 ```
 
-- [ ] **Step 7: Run Task 5 tests and verify GREEN**
+- [ ] **Step 8: Run Task 5 tests and verify GREEN**
 
 Run:
 
@@ -1315,9 +1536,9 @@ Run:
 npm run test -- --run src/tests/frontend-redesign.test.tsx
 ```
 
-Expected: selected tests pass.
+Expected: selected tests pass, and CSS coverage proves the work is a full visual-system pass rather than a paper-page-only patch.
 
-- [ ] **Step 8: Commit Task 5**
+- [ ] **Step 9: Commit Task 5**
 
 ```powershell
 git add main/frontend/src/components/app/AppShell.tsx main/frontend/src/components/qa/AskEntryPanel.tsx main/frontend/src/app/knowledge-bases/[id]/page.tsx main/frontend/src/app/globals.css main/frontend/src/tests/frontend-redesign.test.tsx
@@ -1367,25 +1588,27 @@ npm run build
 
 Expected: Next.js production build passes.
 
-- [ ] **Step 4: Manual acceptance**
+- [ ] **Step 4: Manual visual acceptance**
 
 Start the app stack using the project's current local startup method. Verify:
 
 1. Login succeeds.
 2. Side navigation contains `AI 对话区`.
-3. Opening a knowledge base shows the stats strip.
-4. Clicking `用这个知识库提问` opens `/ai-chat?kbId={kbId}` and selects that knowledge base.
-5. Opening `/ai-chat` directly shows knowledge base selection.
-6. Opening a paper detail page shows PDF preview and the AI tool rail.
-7. The old right-side parsed paragraph list is not visible on the paper detail page.
-8. Clicking `AI问答` on the paper detail page opens `/ai-chat?kbId={paper.knowledgeBaseId}`.
+3. Side navigation, context bar, page background, panels, cards, buttons, inputs, tables, status badges, QA messages and citation cards share one visual language.
+4. Opening a knowledge base shows the stats strip and the page no longer feels like raw scaffolding.
+5. Clicking `用这个知识库提问` opens `/ai-chat?kbId={kbId}` and selects that knowledge base.
+6. Opening `/ai-chat` directly shows knowledge base selection with polished empty state.
+7. Opening a paper detail page shows PDF preview and the AI tool rail.
+8. The old right-side parsed paragraph list is not visible on the paper detail page.
+9. Clicking `AI问答` on the paper detail page opens `/ai-chat?kbId={paper.knowledgeBaseId}`.
+10. At desktop and mobile widths, long filenames, buttons, QA messages and table content do not overlap or overflow their containers.
 
 - [ ] **Step 5: Update AGENTS.md development progress**
 
 Add a row to the `开发进度` table:
 
 ```markdown
-| 已完成 | 前端阅读与 AI 工作区改造 | 已将论文详情页改为 PDF 在线预览 + AI 工具栏；新增全局 AI 对话区导航，知识库问答入口统一进入 `/ai-chat` 并默认选中来源知识库；保留翻译、精读、综述、实验表格等工具按钮占位。Backend PDF 文件流、前端单测与生产构建已通过。 | `docs/superpowers/specs/2026-07-24-frontend-reading-ai-workspace-design.md`，`docs/superpowers/plans/2026-07-24-frontend-reading-ai-workspace.md`，commit `<implementation-commits>` |
+| 已完成 | 前端阅读与 AI 工作区全盘美化 | 已统一全站颜色、方框、面板、按钮、输入区、表格、卡片、导航、文字排版、QA 消息、引用卡片和响应式布局；论文详情页改为 PDF 在线预览 + AI 工具栏；新增全局 AI 对话区导航，知识库问答入口统一进入 `/ai-chat` 并默认选中来源知识库；保留翻译、精读、综述、实验表格等工具按钮占位。Backend PDF 文件流、前端单测与生产构建已通过。 | `docs/superpowers/specs/2026-07-24-frontend-reading-ai-workspace-design.md`，`docs/superpowers/plans/2026-07-24-frontend-reading-ai-workspace.md`，commit `<implementation-commits>` |
 ```
 
 If any automated test, build, or manual acceptance step fails, use `实现完成，验收待完成` and record the failing layer precisely.
@@ -1410,7 +1633,7 @@ git commit -m "docs: record frontend workspace progress"
 - AI 对话区支持选择知识库并默认选中来源知识库：Task 4.
 - 工具按钮只保留入口，不实现翻译、精读、综述等内容：Task 3.
 - 不重构 QA/Agent、图谱、解析器和后台管理：所有任务均未触碰这些模块。
-- 视觉改造和响应式约束：Task 5.
+- 全站颜色、方框、文字排版、按钮、表格、表单、QA 消息、引用卡片和响应式约束：Task 5.
 - 测试、构建、进度维护：Task 6.
 
 ### Placeholder Scan
