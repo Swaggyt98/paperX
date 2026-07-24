@@ -136,6 +136,48 @@ button, input, textarea, select { font: inherit; }
 
 .kb-row-actions { display: flex; gap: 8px; }
 
+
+/* ---- KB Grid ---- */
+.kb-grid {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+}
+
+.kb-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  display: grid;
+  grid-template-rows: 1fr auto;
+  transition: box-shadow 150ms;
+}
+
+.kb-card:hover { box-shadow: var(--shadow-soft); }
+
+.kb-card-body {
+  display: block;
+  padding: 16px 18px 10px;
+}
+
+.kb-card-body h3 { font-size: 18px; margin: 0 0 4px; }
+
+.kb-card-desc {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.45;
+  margin: 6px 0 0;
+}
+
+.kb-card-foot {
+  align-items: center;
+  border-top: 1px solid var(--line);
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  padding: 8px 14px;
+}
+
 .kb-stats-line {
   align-items: center;
   display: flex;

@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { useState } from "react";
 import Link from "next/link";
@@ -18,45 +18,34 @@ export function KnowledgeBaseList({ items, deleting, onDelete }: KnowledgeBaseLi
   }
 
   return (
-    <div className="kb-list">
+    <div className="kb-grid">
       {items.map((item) => (
-        <div className="kb-row" key={item.id}>
-          <Link className="kb-row-link" href={`/knowledge-bases/${item.id}`}>
-            <strong>{item.name}</strong>
-            <span className="kb-row-meta">
-              {item.researchArea} · {item.domain} · {item.visibility}
-            </span>
+        <div className="kb-card" key={item.id}>
+          <Link className="kb-card-body" href={"/knowledge-bases/" + item.id}>
+            <h3>{item.name}</h3>
+            <p className="meta">{item.researchArea} {String.fromCharCode(183)} {item.domain} {String.fromCharCode(183)} {item.visibility}</p>
+            <p className="kb-card-desc">{item.description}</p>
+            <div className="tag-row">
+              {item.tags.map((tag) => (
+                <span className="tag" key={tag}>{tag}</span>
+              ))}
+            </div>
           </Link>
-          <div className="kb-row-actions">
+          <div className="kb-card-foot">
             {confirming === item.id ? (
               <>
-                <button
-                  className="button button-danger button-small"
-                  type="button"
-                  disabled={deleting}
-                  onClick={() => {
-                    setConfirming(null);
-                    onDelete(item.id);
-                  }}
-                >
+                <button className="button button-danger button-small" type="button" disabled={deleting}
+                  onClick={() => { setConfirming(null); onDelete(item.id); }}>
                   确认删除
                 </button>
-                <button
-                  className="button button-secondary button-small"
-                  type="button"
-                  disabled={deleting}
-                  onClick={() => setConfirming(null)}
-                >
+                <button className="button button-secondary button-small" type="button" disabled={deleting}
+                  onClick={() => setConfirming(null)}>
                   取消
                 </button>
               </>
             ) : (
-              <button
-                className="button button-danger button-small"
-                type="button"
-                disabled={deleting}
-                onClick={() => setConfirming(item.id)}
-              >
+              <button className="button button-secondary button-small" type="button" disabled={deleting}
+                onClick={() => setConfirming(item.id)}>
                 删除
               </button>
             )}
