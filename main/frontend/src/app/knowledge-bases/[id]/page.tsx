@@ -94,14 +94,12 @@ export default function KnowledgeBaseWorkbenchPage() {
           <button className="button button-secondary" type="button" disabled={papers.length === 0} onClick={handleToggleManage}>管理</button>
         )}
       </section>
-      <div className="grid-two">
-        <section>
+      <section>
           <PaperUploadPanel onUpload={handleUpload} onUploadComplete={handleUploadComplete} />
           {loading ? <p>正在加载论文</p> : (
             <PaperList papers={papers} manageMode={manageMode} selected={selected} onSelectionChange={handleSelectionChange} />
           )}
         </section>
-      </div>
     </AppShell>
   );
 }
