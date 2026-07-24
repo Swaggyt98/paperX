@@ -640,18 +640,18 @@ textarea.input { min-height: 88px; resize: vertical; }
 }
 
 .paper-table .col-status {
-  text-align: center;
-  width: 100px;
+  text-align: right;
+  width: 90px;
 }
 
 .paper-table .col-size {
   text-align: right;
-  width: 100px;
+  width: 90px;
 }
 
 .paper-table .col-time {
   text-align: right;
-  width: 150px;
+  width: 155px;
 }
 
 
