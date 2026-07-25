@@ -1,5 +1,7 @@
 package com.paperx.qa;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.dao.DataAccessException;
 
@@ -16,6 +18,7 @@ import java.util.regex.Pattern;
 
 @Service
 public class QaAnswerService {
+    private static final Logger logger = LoggerFactory.getLogger(QaAnswerService.class);
     private final QaSessionService sessionService;
     private final QaRepository repository;
     private final AiAgentClient agentClient;
@@ -31,29 +34,44 @@ public class QaAnswerService {
     public QaAnswerResponse answer(String username, Long sessionId, SubmitQuestionRequest request) {
         QaSessionAccess session = sessionService.requireOwned(username, sessionId);
         Long userMessageId = repository.insertUserMessage(sessionId, request.question());
+        String stage = "agent_call";
         try {
             AiAgentResponse ai = agentClient.answer(new AiAgentRequest(
                     sessionId, session.knowledgeBaseId(), request.question(), request.answerMode()));
+            stage = "response_validation";
             responseValidator.validate(ai);
+            stage = "session_revalidation";
             session = sessionService.requireOwned(username, sessionId);
+            stage = "retrieval_source_validation";
             repository.validateRetrievalSources(session, ai.retrieval().hits());
             if (ai.isRefused()) {
+                stage = "persistence";
                 return repository.saveRefusal(session, userMessageId, request, ai);
             }
+            stage = "citation_source_validation";
             repository.validateCitationSources(session, ai);
+            stage = "persistence";
             return repository.saveAnswered(session, userMessageId, request, ai);
         } catch (QaModelFailedException exception) {
+            logFailure(session, stage, "QA_MODEL_FAILED", exception);
             repository.saveFailure(session, request, "QA_MODEL_FAILED");
             throw exception;
         } catch (QaResponseInvalidException exception) {
+            logFailure(session, stage, "QA_RESPONSE_INVALID", exception);
             repository.saveFailure(session, request, "QA_RESPONSE_INVALID");
             throw exception;
         } catch (DataAccessException exception) {
+            logFailure(session, stage, "QA_RESPONSE_INVALID", exception);
             repository.saveFailure(session, request, "QA_RESPONSE_INVALID");
             throw new QaResponseInvalidException();
         }
     }
 
+    private void logFailure(QaSessionAccess session, String stage, String code, Exception exception) {
+        logger.warn(
+                "qa_backend_failed session_id={} knowledge_base_id={} stage={} code={} error_type={}",
+                session.sessionId(), session.knowledgeBaseId(), stage, code, exception.getClass().getSimpleName());
+    }
     public static final class ResponseValidator {
         private static final List<String> HEADINGS = List.of(
                 "## 结论", "## 依据", "## 引用来源", "## 建议补充阅读", "## 未找到证据的部分");

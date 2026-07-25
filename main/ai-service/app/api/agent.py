@@ -1,5 +1,6 @@
 from functools import lru_cache
 import logging
+import re
 from time import monotonic
 from typing import Annotated, Literal
 
@@ -121,10 +122,11 @@ def answer(
         return _response(result)
     except InvalidAgentOutput as exc:
         logger.warning(
-            "qa_agent_failed stage=workflow session_id=%s knowledge_base_id=%s code=QA_RESPONSE_INVALID error_type=%s elapsed_ms=%s",
+            "qa_agent_failed stage=workflow session_id=%s knowledge_base_id=%s code=QA_RESPONSE_INVALID error_type=%s validation_reason=%s elapsed_ms=%s",
             request.sessionId,
             request.knowledgeBaseId,
             type(exc).__name__,
+            _validation_reason(exc),
             round((monotonic() - started) * 1000),
         )
         raise HTTPException(
@@ -144,6 +146,11 @@ def answer(
             status_code=502,
             detail={"code": "QA_MODEL_FAILED", "message": "Agent provider failed."},
         ) from exc
+
+
+def _validation_reason(exc: InvalidAgentOutput) -> str:
+    reason = re.sub(r"[^a-z0-9]+", "_", str(exc).casefold()).strip("_")
+    return reason[:80] or "unspecified"
 
 
 def _exception_status(exc: Exception) -> int | None:

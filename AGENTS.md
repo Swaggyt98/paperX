@@ -1,61 +1,61 @@
-# ��Ŀ����ʹ�ù���
+# 项目资料使用规则
 
-�����κ�����ǰ���Ķ� `docs/` �е��ĵ��������ǣ�
+处理任何任务前，阅读 `docs/` 中的文档，尤其是：
 
-- `docs/PRD/�������� AI Agent ��Ʒ�����ĵ� PRD v0.1.pdf`
-- `docs/TDD/��������AI-Agent-TDD���������ĵ�-v1.0.md`
-- `docs/superpowers/specs/` ���뵱ǰ������ص�����ĵ�
-- `docs/superpowers/plans/` ���뵱ǰ������ص�ʵʩ�ƻ�
+- `docs/PRD/科研助手 AI Agent 产品需求文档 PRD v0.1.pdf`
+- `docs/TDD/科研助手AI-Agent-TDD测试驱动文档-v1.0.md`
+- `docs/superpowers/specs/` 中与当前功能相关的设计文档
+- `docs/superpowers/plans/` 中与当前功能相关的实施计划
 
-����ʵ�ֱ����� TDD �ĵ��еļ���ջ��ģ��ְ������ģ�͡�API ��Լ�Ͳ����������Ϊ׼��
+开发实现必须以 TDD 文档中的技术栈、模块职责、数据模型、API 契约和测试用例编号为准。
 
-��ʼ�¹���ǰ�����Ķ� `docs/superpowers/` �����е������ƺͼƻ���ȷ����ʷ���ߡ���ǰ��ɷ�Χ��������������ظ���ƻ����н��ȡ�
+开始新功能前，先阅读 `docs/superpowers/` 中已有的相关设计和计划，确认历史决策、当前完成范围和遗留事项，避免重复设计或误判进度。
 
-ÿ�λظ�����Ҫ����һ�䡰�ָ硱��
+每次回复任务都要喊我一句“讨哥”。
 
-# ��Ŀ�ļ��淶
+# 项目文件规范
 
-- ��վ��Ӧ�ô���ͳһ������ `main/` Ŀ¼�С�
-- ����ĵ�ͳһ������ `docs/` Ŀ¼�С�
-- ��Ҫ����Ŀ��Ŀ¼����ҵ�����Ŀ¼��
-- ��Ҫ��ǰ�ˡ���ˡ�AI �������ֱ�ӷŵ� `docs/` ����Ŀ��Ŀ¼��
+- 网站和应用代码统一放置于 `main/` 目录中。
+- 相关文档统一放置于 `docs/` 目录中。
+- 不要在项目根目录新增业务代码目录。
+- 不要把前端、后端、AI 服务代码直接放到 `docs/` 或项目根目录。
 
-# �̶���Ŀ�Ǽ�
+# 固定项目骨架
 
-��Ŀ�����ϸ������½ṹ������
+项目必须严格按照以下结构开发：
 
 ```text
 main/
-������ README.md
-������ docker-compose.yml
-������ .env.example
-������ frontend/
-������ backend/
-������ ai-service/
-������ infra/
-������ scripts/
+├── README.md
+├── docker-compose.yml
+├── .env.example
+├── frontend/
+├── backend/
+├── ai-service/
+├── infra/
+└── scripts/
 ```
 
 ## frontend
 
-`main/frontend` ��ǰ��Ӧ��Ŀ¼������ջ�̶�Ϊ��
+`main/frontend` 是前端应用目录，技术栈固定为：
 
 - Next.js
 - React
 - TypeScript
 
-ǰ�˴�����밴����Լ�����ã�
+前端代码必须按以下约定放置：
 
 ```text
 main/frontend/src/
-������ app/              # Next.js App Router ҳ��
-������ components/       # UI ��ҵ�����
-������ lib/              # API client��auth��utils
-������ types/            # ǰ�˹�������
-������ tests/            # unit/e2e ����
+├── app/              # Next.js App Router 页面
+├── components/       # UI 与业务组件
+├── lib/              # API client、auth、utils
+├── types/            # 前端共享类型
+└── tests/            # unit/e2e 测试
 ```
 
-ҳ��͹���ģ��������ȸ�������Ŀ¼��
+页面和功能模块必须优先复用以下目录：
 
 - `src/app/login`
 - `src/app/dashboard`
@@ -72,7 +72,7 @@ main/frontend/src/
 
 ## backend
 
-`main/backend` �� Java ���Ŀ¼������ջ�̶�Ϊ��
+`main/backend` 是 Java 后端目录，技术栈固定为：
 
 - Java 21
 - Spring Boot
@@ -81,15 +81,15 @@ main/frontend/src/
 - RabbitMQ
 - Flyway
 
-��˲���ģ�黯���壬��Ҫ��ǰ��ɶ�� Java ΢����
+后端采用模块化单体，不要提前拆成多个 Java 微服务。
 
-Java ��·��������ڣ�
+Java 包路径必须放在：
 
 ```text
 main/backend/src/main/java/com/paperx/
 ```
 
-ҵ��ģ��������ȷ������°���
+业务模块必须优先放入以下包：
 
 - `common`
 - `config`
@@ -103,13 +103,13 @@ main/backend/src/main/java/com/paperx/
 - `admin`
 - `deletion`
 
-���ݿ�Ǩ���ļ����ڣ�
+数据库迁移文件放在：
 
 ```text
 main/backend/src/main/resources/db/migration/
 ```
 
-��˲��Է��ڣ�
+后端测试放在：
 
 ```text
 main/backend/src/test/java/com/paperx/
@@ -117,32 +117,32 @@ main/backend/src/test/java/com/paperx/
 
 ## ai-service
 
-`main/ai-service` �� Python AI ����Ŀ¼������ջ�̶�Ϊ��
+`main/ai-service` 是 Python AI 服务目录，技术栈固定为：
 
 - Python
 - FastAPI
 - LangChain
 - LangGraph
-- MinerU ���ȵ� PDF ��������
-- Milvus ��������
+- MinerU 优先的 PDF 解析方案
+- Milvus 向量检索
 
-AI ���������밴����ģ����ã�
+AI 服务代码必须按以下模块放置：
 
 ```text
 main/ai-service/app/
-������ main.py
-������ core/
-������ api/
-������ parser/
-������ embedding/
-������ retrieval/
-������ agent/
-������ graph_builder/
-������ eval/
-������ schemas/
+├── main.py
+├── core/
+├── api/
+├── parser/
+├── embedding/
+├── retrieval/
+├── agent/
+├── graph_builder/
+├── eval/
+└── schemas/
 ```
 
-AI ������ԺͲ������ݷ��ڣ�
+AI 服务测试和测试数据放在：
 
 ```text
 main/ai-service/tests/
@@ -151,16 +151,16 @@ main/ai-service/fixtures/
 
 ## infra
 
-`main/infra` ֻ�ű��ؿ���������ʩ˵�������ã�����ҵ����롣
+`main/infra` 只放本地开发基础设施说明或配置，不放业务代码。
 
-��ǰ������ʩ�̶�Ϊ��
+当前基础设施固定为：
 
 - MySQL
 - RabbitMQ
 - MinIO
 - Milvus
 
-���ر�������ǣ�
+本地编排入口是：
 
 ```text
 main/docker-compose.yml
@@ -168,74 +168,74 @@ main/docker-compose.yml
 
 ## scripts
 
-`main/scripts` ֻ�ű��ؿ��������ű�������������ֹͣ���������ػ�����
+`main/scripts` 只放本地开发辅助脚本，例如启动、停止、清理本地环境。
 
-��Ҫ��ҵ���߼�д�� `scripts/`��
+不要把业务逻辑写进 `scripts/`。
 
-# ����Լ��
+# 开发约束
 
-1. �¹��ܱ����ȶ��� `docs/TDD/��������AI-Agent-TDD���������ĵ�-v1.0.md` �ҵ���Ӧģ�顢API ��Լ�Ͳ��Ա�š�
-2. ��� TDD �ĵ�������ģ��߽磬��Ҫ������Ŀ¼���·���
-3. ���ȷʵ��Ҫ��������Ŀ¼��ģ�����񣬱�����˵��ԭ�򲢵ȴ�ȷ�ϡ�
-4. ��˱���ģ�黯���壻��ҪΪ MVP ��ǰ����΢�������ء�����ע�����Ļ���˷���
-5. AI ����߼����� `ai-service`��Java ���ֻ����ҵ����š�Ȩ�ޡ�����״̬������һ���ԡ�
-6. PDF ԭ�ļ��ͽ�������ͨ�� MinIO ��������Ҫɢ���ڴ���Ŀ¼��
-7. ��������ͨ�� Milvus ��������Ҫд�� MySQL blob �ֶΡ�
-8. �첽������������⡢ͼ�׹���ͨ�� RabbitMQ ���š�
-9. ɾ�����Ļ�֪ʶ��ʱ���뿼�� MySQL��MinIO��Milvus��ͼ�׺��ʴ�������ݵ�������
+1. 新功能必须先对照 `docs/TDD/科研助手AI-Agent-TDD测试驱动文档-v1.0.md` 找到对应模块、API 契约和测试编号。
+2. 如果 TDD 文档中已有模块边界，不要另起新目录或新服务。
+3. 如果确实需要新增顶层目录、模块或服务，必须先说明原因并等待确认。
+4. 后端保持模块化单体；不要为 MVP 提前创建微服务网关、服务注册中心或多后端服务。
+5. AI 相关逻辑放在 `ai-service`，Java 后端只负责业务编排、权限、任务状态和数据一致性。
+6. PDF 原文件和解析产物通过 MinIO 管理，不要散落在代码目录。
+7. 向量数据通过 Milvus 管理，不要写入 MySQL blob 字段。
+8. 异步解析、向量入库、图谱构建通过 RabbitMQ 编排。
+9. 删除论文或知识库时必须考虑 MySQL、MinIO、Milvus、图谱和问答关联数据的清理。
 
-# �����������ĵ�����
+# 环境与依赖文档规则
 
-- ��Ŀ¼ `SETUP.md` �ǻ�����װ������ͬ�������������ͱ������ղ����Ψһ�����ĵ�����Ҫ�ڸ�ģ�� README ���ظ�ά��ͬһ�ײ������衣
-- ������ɾ���������������Լ��޸ı��ز��������򻷾����ò���ʱ��������ͬһ�α���и��¸�Ŀ¼ `SETUP.md`��
-- `SETUP.md` �������д�����������뼤�������װ��ͬ����������������֤���裬ȷ���¿����߿��ԴӸɾ�����������Ŀ��
-- AI ��������ͳһά���� `main/ai-service/requirements.txt`��`pyproject.toml` ֻ���ø��ļ�����ֹ�������ظ�ά�������б���
-- ��Ҫר������Դ������������ GPU �� PyTorch�������� `SETUP.md` �е���ע����װ���ԭ��
+- 根目录 `SETUP.md` 是环境安装、依赖同步、服务启动和本地验收步骤的唯一操作文档；不要在各模块 README 中重复维护同一套操作步骤。
+- 新增、删除或升级依赖，以及修改本地部署、启动或环境配置步骤时，必须在同一次变更中更新根目录 `SETUP.md`。
+- `SETUP.md` 必须清楚写明环境创建与激活、依赖安装与同步、服务启动和验证步骤，确保新开发者可以从干净环境运行项目。
+- AI 服务依赖统一维护在 `main/ai-service/requirements.txt`，`pyproject.toml` 只引用该文件，禁止在两处重复维护依赖列表。
+- 需要专用软件源的依赖（例如 GPU 版 PyTorch）必须在 `SETUP.md` 中单独注明安装命令及原因。
 
-# ��������ά������
+# 开发进度维护规则
 
-ÿ���һ�����ܣ����ڸ��ļ��С��������ȡ�һ����û�����½���������ǰ�������ȡ�
+每完成一个功能，都在该文件中“开发进度”一栏（没有则新建）标明当前开发进度。
 
-- ֻ�о�����Ӧ���Ի����յĹ��ܲ��ܱ��Ϊ������ɡ���
-- �������ƻ�ʵʩ�ƻ�ʱ��������ȷ���Ϊ�������ɡ��򡰼ƻ���ɡ������ܱ��Ϊ��������ɡ�
-- ���½���ʱд�����ڡ����ܷ�Χ����ǰ״̬���Լ��������ĵ���ؼ� commit��
-- ��ʼ����ǰ�Ⱥ˶Ա�������ɿ��������ύ����ǰ���±�����
+- 只有经过对应测试或验收的功能才能标记为“已完成”。
+- 仅完成设计或实施计划时，必须明确标记为“设计完成”或“计划完成”，不能标记为功能已完成。
+- 更新进度时写明日期、功能范围、当前状态，以及相关设计文档或关键 commit。
+- 开始开发前先核对本栏，完成开发后在提交代码前更新本栏。
 
-# ��������
+# 开发进度
 
-����ʱ�䣺2026-07-23
+更新时间：2026-07-23
 
-| ״̬ | ���� | ��ǰ���� | ��ؼ�¼ |
+| 状态 | 功能 | 当前进度 | 相关记录 |
 |---|---|---|---|
-| ����� | ǰ�� MVP �о�����̨ | ��ʵ�ֵ�¼��֪ʶ���б��봴����֪ʶ�����顢PDF �ϴ�������״̬չʾ�������������鿴�� | `docs/superpowers/specs/2026-07-18-frontend-mvp-workbench-design.md`��commit `4956e87` |
-| ����� | PDF ���� MVP ��· | ��ʵ�� RabbitMQ ���ѡ�MinIO ��ȡ��PDF fallback �ı�������Backend �ص���������־�ͽ���״̬���¡� | commit `59f5557` |
-| ����� | ���������� | ��ʵ�� `paper_paragraphs` ��⡢���������ѯ��ǰ����������չʾ��Backend��AI �����ǰ����ز�����ͨ���� | commit `efdae76` |
-| ����� | RAG ���ݲ� | ��ʵ�ֽ����ύ�� Embedding ��Ϣ������ RabbitMQ worker��ҳ�ڻ���п顢512 άУ�顢Milvus �ݵ��滻��֪ʶ���ڼ���������/Embedding ��Ͷ�ݵȱ�����������ʽ���� `local` �������ֹ������ڲ����ơ�������˹� PDF �ϴ�������������������Ӣ�ļ������գ�Backend 30 �AI 42 �Frontend 15 ���ʵ Milvus `EMB-INT-001/002` ��ͨ���� | `docs/superpowers/specs/2026-07-20-rag-data-layer-design.md`��`docs/superpowers/plans/2026-07-20-rag-data-layer.md`��commit `14e87bd` |
-| ʵ����ɣ���ʵ�������մ���� | OpenAI-compatible ģ������Э�� | 2026-07-21 �Զ����ع� `253 passed, 1 skipped`��Provider ר�� `38 passed`��API ����ӳ��ר�� `15 passed`��Provider ����ʽ�ر� LangChain/OpenAI ���ͻ������ԣ����Ե�����������Э�̺ͻ���ʧЧ�������Э�̣���ͨ�������в�����ȫ������Prompt JSON fenced ����ֻ����ĩ�������պϵĴ���Χ������ʹ�� `https://api.deepseek.com` / `deepseek-v4-flash` �����������ʵ Provider ð�̣��ϳ� `SearchHit` �� `judge` �� `answer` �ֱ𷵻� `EvidenceJudgment`��`AnswerDraft`��Э�̷�ʽΪ `json_mode`��δ���и���֪ʶ��˵������գ�Milvus �ͻ�����ʩ�˿��ڼ������� Backend `8080`��AI HTTP `8000`��Frontend `3000` δ��������δѡ����������֪ʶ�⣻���������񡢲��鹹֪ʶ�� ID����Ч��Կ���δ��д Git ���Ե� `main/.env`������ר���֤�� `401/403/429/5xx` �볬ʱ����������ģʽ���ԣ����� Agent API ר�����֤��ӳ��Ϊ `QA_MODEL_FAILED`�� | `docs/superpowers/specs/2026-07-21-openai-compatible-model-negotiation-design.md`��`docs/superpowers/plans/2026-07-21-openai-compatible-model-negotiation.md`��commits `93adb31`��`0e077fb`��`fae6173`��`b7cd0dd`��`b17513c`��`.superpowers/sdd/model-negotiation-final-fixes-report.md` |
-| ����ɣ��߼����գ� | QA/Agent �ʴ� MVP | ��ʵ�ָ���֪ʶ��ͬ���ʴ����ֻش�ģʽ���������á��Ự�־û������û�Ȩ�޸��롢�ȶ�����ӳ�䡢�������ȴ����ڡ���������ʵ Eval �������˹����ˡ�֪ʶ�� `3019` ����ʵ 8 ��ҳ����·ͨ�������������ʡ�ͬ�⡢���⡢��ģʽ����ʷ�ָ��͵ڶ��û�ԽȨ����������Լ��ҳ��δ�ٳ��� `HTTP_500`��2026-07-22 �����ʵ DeepSeek 50 �ʻ��ߣ����ձ��� 40 `ANSWERED`��10 `REFUSED`��0 `FAILED`��ר������Ϊ�ɽ����� 78%������������ 75%����ȷ�ܴ� 100%���ƶ����� 83.33%����ͻ���� 83.33%��֤�ݵȼ�һ�� 100%���ͷְ�������Ϊ���Ĺ�ģ/��Ȼ�������Ǻ�ģ�ͻش�������������ȷ���Գ����߼������û���ȷ������ר�������Ż����ڣ�������Ϊ��ǰ QA/Agent MVP �����������»ع� AI `299 passed, 1 skipped`��Backend `84/84`��Frontend `35/35`����������ͨ�����˴�����ʾ QA/Agent ��ģ�� MVP ��ɣ�����ʾ PRD/TDD �������������Ʒ MVP ����ɡ� | `docs/superpowers/specs/2026-07-20-qa-agent-mvp-design.md`��`docs/superpowers/plans/2026-07-20-qa-agent-mvp.md`��`docs/superpowers/specs/2026-07-22-qa-50-question-quality-gate-design.md`��`docs/superpowers/plans/2026-07-22-qa-50-question-quality-gate.md`��`.superpowers/sdd/qa-50-quality-gate-run-report.md`��commits `de2569d`��`0e6df96`��`8a164a4..1d300e0`��`e35b6d1`��`ea4c15e`��`109eec4`��`c2b9ccd`��`fd59203`��`7439e00`��`6d31dbb`��`49d53a3`��`93adb31`��`d6079c3`��`0e077fb`��`fae6173`��`b7cd0dd`��`b17513c`��`1e5699f`��`1d986c3..98adb60` |
-| �����޸�����ɣ���Ƶ��ܴ������ | QA/Agent ��������ṹ������ȶ����޸� | ���޸�������˲̬ʧ�ܡ���̬ chunk ©��ش������ö�̬��Լʧ�ܡ��� `uncertainty` �������Լ��һ�¡�Backend ���糬ʱ�� Frontend rewrite 30 �������ʱ��ʵ�ְ��� `temperature=0`����̬ ID/���� Prompt��©��/�ش�/���õ������������ɡ��� DIRECT ����ȷ�ϡ�����/��ʱ/408/5xx �� 1.5 �뵥�λָ���401/403/429 ��ֹ���ԡ���ȫ�׶���־��AI �ǿ� uncertainty Schema��Backend `190s` �ȴ����ڣ��Լ� Frontend `200s` �������ڣ��Զ�����֪ʶ�� `3019` ��ʵ 8 �����պͳ��� 30 ��� Frontend ���������ʾ���ͨ���������˹��������۲쵽 1 ����������״η�����֤�ݡ�ͬ�����������ش����ͨ���ظ����ʡ���������/Backend���½��Ự�ȿ��Ʊ������Ծ�δ���֣��ݲ��ƶϸ�������Ӳ²����޸�������Ϊ��Ƶ�۲�����ٴθ��ֺ��ϻỰ����Ϣ���ش�ģʽ�ͼ�����¼��ϡ����˹۲����⣬���ֹ�ע��ҳ��ش����`HTTP_500`��`QA_MODEL_FAILED` �� `QA_RESPONSE_INVALID` δ�ٳ��֡� | `docs/superpowers/specs/2026-07-20-qa-agent-mvp-design.md`��`docs/superpowers/plans/2026-07-20-qa-agent-mvp.md`��`docs/superpowers/specs/2026-07-21-openai-compatible-model-negotiation-design.md`��`docs/superpowers/plans/2026-07-21-openai-compatible-model-negotiation.md` |
-| ����� | ǰ��ɾ����������� | ��ʵ��֪ʶ��ɾ������������QA �Ự�������������������ġ�֪ʶ�⣩��QA �Ựɾ����������Ϣ�����ã���������Ϣɾ����֪ʶ�⹤��̨������������ģʽ��֧�ֹ�ѡ/ȫѡ��������ɾ����`POST /api/v1/papers/batch-delete`����ǰ������ʽȷ�Ϸ����������� DELETE �˵㷵�� JSON body �������Ӧ����ʧ�ܡ� | ��֧ `codex/frontend-delete` |
-| ����� | ���ļ��ϴ�����ļ������Ż� | ����д `PaperUploadPanel` ֧�ֶ��ļ�ͬʱ�ϴ���`multiple`����ǰ���ܴ�С 200MB У�� + �����ϴ� + ÿ�ļ�ʵʱ״̬׷�١����ļ��ϴ��ƹ� Next.js dev server rewrite ������������ `XMLHttpRequest` ֱ����� `127.0.0.1:8080`��120s ��ʱ������� `SecurityConfig` ���� CORS ���� `localhost:3000` �����ļ�����ǰ���ͳһ������ 200MB���� `application.yml` �� multipart ���ú� `server.tomcat.max-swallow-size: -1`�������� `main/start-all.ps1` һ�������ű��� | ��֧ `codex/frontend-delete` |
-| ����� | ǰ���Ķ��� AI ������ȫ������ | ��ͳһȫվ��ɫ��������塢��ť�������������񡢿�Ƭ�������������Ű桢QA ��Ϣ�����ÿ�Ƭ����Ӧʽ���֣���������ҳ��Ϊ PDF ����Ԥ�� + AI ������������ȫ�� AI �Ի���������֪ʶ���ʴ����ͳһ���� `/ai-chat` ��Ĭ��ѡ����Դ֪ʶ�⣻�������롢������������ʵ�����ȹ��߰�ťռλ��Backend PDF �ļ����ӿ� + ǰ�˵�����ع���֤��ͨ���� | `docs/superpowers/specs/2026-07-24-frontend-reading-ai-workspace-design.md`��`docs/superpowers/plans/2026-07-24-frontend-reading-ai-workspace.md`��commits `a8e5c5458`��`e5bddb54d` |
+| 已完成 | 前端 MVP 研究工作台 | 已实现登录、知识库列表与创建、知识库详情、PDF 上传、论文状态展示和论文详情段落查看。 | `docs/superpowers/specs/2026-07-18-frontend-mvp-workbench-design.md`，commit `4956e87` |
+| 已完成 | PDF 解析 MVP 链路 | 已实现 RabbitMQ 消费、MinIO 读取、PDF fallback 文本解析、Backend 回调、任务日志和解析状态更新。 | commit `59f5557` |
+| 已完成 | 解析结果入库 | 已实现 `paper_paragraphs` 入库、解析结果查询和前端论文详情展示；Backend、AI 服务和前端相关测试已通过。 | commit `efdae76` |
+| 已完成 | RAG 数据层 | 已实现解析提交后 Embedding 消息、单活 RabbitMQ worker、页内混合切块、512 维校验、Milvus 幂等替换、知识库内检索及解析/Embedding 重投幂等保护；本地显式启用 `local` 后无需手工配置内部令牌。已完成人工 PDF 上传、解析、向量化与中英文检索验收；Backend 30 项、AI 42 项、Frontend 15 项及真实 Milvus `EMB-INT-001/002` 均通过。 | `docs/superpowers/specs/2026-07-20-rag-data-layer-design.md`，`docs/superpowers/plans/2026-07-20-rag-data-layer.md`，commit `14e87bd` |
+| 实现完成，真实兼容验收待完成 | OpenAI-compatible 模型能力协商 | 2026-07-21 自动化回归 `253 passed, 1 skipped`；Provider 专项 `38 passed`，API 错误映射专项 `15 passed`。Provider 已显式关闭 LangChain/OpenAI 根客户端重试，并以单飞锁保护冷协商和缓存失效后的重新协商；普通缓存命中不经过全局锁。Prompt JSON fenced 解析只接受末行完整闭合的代码围栏。已使用 `https://api.deepseek.com` / `deepseek-v4-flash` 完成脱敏的真实 Provider 冒烟：合成 `SearchHit` 的 `judge` 与 `answer` 分别返回 `EvidenceJudgment`、`AnswerDraft`，协商方式为 `json_mode`。未运行个人知识库端到端验收：Milvus 和基础设施端口在监听，但 Backend `8080`、AI HTTP `8000`、Frontend `3000` 未启动，且未选择已有索引知识库；不启动服务、不虚构知识库 ID。无效密钥检查未改写 Git 忽略的 `main/.env`，改由专项单测证明 `401/403/429/5xx` 与超时不触发四种模式重试，并由 Agent API 专项测试证明映射为 `QA_MODEL_FAILED`。 | `docs/superpowers/specs/2026-07-21-openai-compatible-model-negotiation-design.md`，`docs/superpowers/plans/2026-07-21-openai-compatible-model-negotiation.md`，commits `93adb31`、`0e077fb`、`fae6173`、`b7cd0dd`、`b17513c`，`.superpowers/sdd/model-negotiation-final-fixes-report.md` |
+| 已完成（逻辑验收） | QA/Agent 问答 MVP | 已实现个人知识库同步问答、七种回答模式、段落引用、会话持久化、跨用户权限隔离、稳定错误映射、冷启动等待窗口、可续跑真实 Eval 与完整人工复核。知识库 `3019` 的真实 8 步页面链路通过：冷启动首问、同题、换题、换模式、历史恢复和第二用户越权检查均符合契约，页面未再出现 `HTTP_500`。2026-07-22 完成真实 DeepSeek 50 问基线：最终报告 40 `ANSWERED`、10 `REFUSED`、0 `FAILED`；专家质量为可接受率 78%、引用命中率 75%、正确拒答 100%、推断声明 83.33%、冲突处理 83.33%、证据等级一致 100%。低分案例归因为论文规模/自然检索覆盖和模型回答质量，不属于确定性程序逻辑错误；用户明确决定将专家质量优化延期，不再作为当前 QA/Agent MVP 完成阻塞项。最新回归 AI `299 passed, 1 skipped`、Backend `84/84`、Frontend `35/35`、生产构建通过。此处仅表示 QA/Agent 子模块 MVP 完成，不表示 PRD/TDD 所定义的整个产品 MVP 已完成。 | `docs/superpowers/specs/2026-07-20-qa-agent-mvp-design.md`，`docs/superpowers/plans/2026-07-20-qa-agent-mvp.md`，`docs/superpowers/specs/2026-07-22-qa-50-question-quality-gate-design.md`，`docs/superpowers/plans/2026-07-22-qa-50-question-quality-gate.md`，`.superpowers/sdd/qa-50-quality-gate-run-report.md`，commits `de2569d`、`0e6df96`、`8a164a4..1d300e0`、`e35b6d1`、`ea4c15e`、`109eec4`、`c2b9ccd`、`fd59203`、`7439e00`、`6d31dbb`、`49d53a3`、`93adb31`、`d6079c3`、`0e077fb`、`fae6173`、`b7cd0dd`、`b17513c`、`1e5699f`、`1d986c3..98adb60` |
+| 核心修复已完成，低频误拒答待复现 | QA/Agent 冷启动与结构化输出稳定性修复 | 已修复冷启动瞬态失败、动态 chunk 漏项、回答与引用动态契约失败、空 `uncertainty` 跨服务契约不一致、Backend 过早超时及 Frontend rewrite 30 秒代理超时。实现包括 `temperature=0`、动态 ID/数量 Prompt、漏项/回答/引用单次语义重生成、无 DIRECT 二次确认、连接/超时/408/5xx 的 1.5 秒单次恢复、401/403/429 禁止重试、安全阶段日志、AI 非空 uncertainty Schema、Backend `190s` 等待窗口，以及 Frontend `200s` 代理窗口；自动化、知识库 `3019` 真实 8 步验收和超过 30 秒的 Frontend 冷启动首问均已通过。后续人工验收曾观察到 1 次相关问题首次返回无证据、同题重问正常回答；随后通过重复提问、重启服务/Backend、新建会话等控制变量测试均未复现，暂不推断根因或增加猜测性修复，保留为低频观察项，待再次复现后结合会话、消息、回答模式和检索记录诊断。除此观察项外，本轮关注的页面回答错误、`HTTP_500`、`QA_MODEL_FAILED` 与 `QA_RESPONSE_INVALID` 未再出现。 | `docs/superpowers/specs/2026-07-20-qa-agent-mvp-design.md`，`docs/superpowers/plans/2026-07-20-qa-agent-mvp.md`，`docs/superpowers/specs/2026-07-21-openai-compatible-model-negotiation-design.md`，`docs/superpowers/plans/2026-07-21-openai-compatible-model-negotiation.md` |
+| 已完成 | 前端删除与管理功能 | 已实现知识库删除（事务级联：QA 会话→解析任务→段落→论文→知识库）、QA 会话删除（级联消息与引用）、单条消息删除；知识库工作台新增「管理」模式，支持勾选/全选论文批量删除（`POST /api/v1/papers/batch-delete`）。前端两段式确认防误操作，后端 DELETE 端点返回 JSON body 避免空响应解析失败。 | 分支 `codex/frontend-delete` |
+| 已完成 | 多文件上传与大文件传输优化 | 已重写 `PaperUploadPanel` 支持多文件同时上传（`multiple`），前端总大小 200MB 校验 + 串行上传 + 每文件实时状态追踪。大文件上传绕过 Next.js dev server rewrite 代理——改用 `XMLHttpRequest` 直连后端 `127.0.0.1:8080`（120s 超时），后端 `SecurityConfig` 新增 CORS 允许 `localhost:3000` 跨域。文件限制前后端统一提升至 200MB（含 `application.yml` 的 multipart 配置和 `server.tomcat.max-swallow-size: -1`）。新增 `main/start-all.ps1` 一键启动脚本。 | 分支 `codex/frontend-delete` |
+| 已完成 | 前端阅读与 AI 工作区全盘美化 | 已统一全站颜色、方框、面板、按钮、输入区、表格、卡片、导航、文字排版、QA 消息、引用卡片和响应式布局；论文详情页改为 PDF 在线预览 + AI 工具栏；新增全局 AI 对话区导航，知识库问答入口统一进入 `/ai-chat` 并默认选中来源知识库；保留翻译、精读、综述、实验表格等工具按钮占位。Backend PDF 文件流接口 + 前端单测与回归验证已通过。 | `docs/superpowers/specs/2026-07-24-frontend-reading-ai-workspace-design.md`，`docs/superpowers/plans/2026-07-24-frontend-reading-ai-workspace.md`，commits `a8e5c5458`、`e5bddb54d` |
 
-# ����ʹ�ò���
+# 技能使用策略
 
-skill ������ `.agents/skills` Ŀ¼�С�
+skill 放置于 `.agents/skills` 目录中。
 
-��������ʱ���ȿ������� skills��
+处理任务时优先考虑以下 skills：
 
 1. `superpowers/brainstorming`
-   - �����������
-   - ����ϵͳ�������
-   - ���ڷ����Ƚ�
+   - 用于需求分析
+   - 用于系统设计讨论
+   - 用于方案比较
 2. `superpowers/using-superpowers`
-   - ��������
+   - 先用再想
 3. `init`
-   - ��ʼ����Ŀ
-   - ������Ŀ�ṹԼ��
+   - 初始化项目
+   - 更新项目结构约束
 4. `frontend-design`
-   - UI ���
+   - UI 设计
 5. `review`
-   - ������
+   - 审查代码
 6. `simplify`
-   - �򻯴���
+   - 简化代码

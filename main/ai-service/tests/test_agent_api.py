@@ -232,7 +232,7 @@ def test_agent_api_maps_workflow_construction_failure_without_provider_message(m
     }
 
 
-def test_agent_api_maps_invalid_agent_output() -> None:
+def test_agent_api_maps_invalid_agent_output(caplog) -> None:
     workflow = RecordingWorkflow(InvalidAgentOutput("unknown citation chunk ID"))
 
     response = make_client(workflow).post(
@@ -246,6 +246,8 @@ def test_agent_api_maps_invalid_agent_output() -> None:
         "code": "QA_RESPONSE_INVALID",
         "message": "unknown citation chunk ID",
     }
+    assert "validation_reason=unknown_citation_chunk_id" in caplog.text
+    assert "What dataset?" not in caplog.text
 
 
 def test_agent_api_maps_provider_structured_output_validation_failure() -> None:
