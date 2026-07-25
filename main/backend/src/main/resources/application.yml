@@ -19,4 +19,4 @@ paperx:
     base-url: ${AI_SERVICE_BASE_URL:http://localhost:8000}
     timeout: ${AI_SERVICE_TIMEOUT:190s}
   jwt:
-    secret: change-me-to-a-long-local-development-secret
+    secret: ${JWT_SECRET:change-me-to-a-long-local-development-secret}

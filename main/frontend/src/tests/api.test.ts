@@ -30,6 +30,31 @@ afterEach(() => {
 });
 
 describe("apiClient.uploadPaper", () => {
+  it("refreshes the token and retries when upload receives 401", async () => {
+    const storage = createMemoryStorage();
+    const dispatchEvent = vi.fn();
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: "AUTH_UNAUTHORIZED" }), { status: 401 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        accessToken: "new-access-token",
+        refreshToken: "new-refresh-token",
+        userProfile: { id: 1001, username: "demo", roles: ["USER"], paidEnabled: true },
+      }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ paperId: 4001, parseTaskId: 5001, status: "PROCESSING" }), { status: 200 }));
+
+    vi.stubGlobal("window", { localStorage: storage, dispatchEvent });
+    vi.stubGlobal("fetch", fetch);
+    setAccessToken("stale-access-token", storage);
+    setRefreshToken("refresh-token", storage);
+
+    await expect(apiClient.uploadPaper("kb-1", pdfFile, true)).resolves.toMatchObject({ status: "PROCESSING" });
+    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(fetch.mock.calls[0][0]).toBe("http://127.0.0.1:8080/api/v1/knowledge-bases/kb-1/papers");
+    expect(fetch.mock.calls[0][1]?.headers.get("Authorization")).toBe("Bearer stale-access-token");
+    expect(fetch.mock.calls[2][1]?.headers.get("Authorization")).toBe("Bearer new-access-token");
+    expect(getAccessToken(storage)).toBe("new-access-token");
+    expect(dispatchEvent).not.toHaveBeenCalled();
+  });
   it("rejects a non-PDF before sending the upload", async () => {
     await expect(
       apiClient.uploadPaper("kb-1", { name: "paper.docx", type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" } as File, true),
@@ -153,7 +178,7 @@ describe("apiClient authentication", () => {
 
     await expect(apiClient.uploadPaper("3015", pdfFile, true)).resolves.toMatchObject({ status: "PROCESSING" });
     expect(fetch.mock.calls[0][0]).toBe("/api/v1/auth/refresh");
-    expect(fetch.mock.calls[1][0]).toBe("/api/v1/knowledge-bases/3015/papers");
+    expect(fetch.mock.calls[1][0]).toBe("http://127.0.0.1:8080/api/v1/knowledge-bases/3015/papers");
     expect(fetch.mock.calls[1][1]?.headers.get("Authorization")).toBe("Bearer new-access-token");
   });
 

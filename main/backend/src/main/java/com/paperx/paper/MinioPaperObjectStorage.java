@@ -16,7 +16,7 @@ public class MinioPaperObjectStorage implements PaperObjectStorage {
     private final MinioClient minioClient;
     private final String bucket;
 
-    public MinioPaperObjectStorage(MinioClient minioClient, @Value("") String bucket) {
+    public MinioPaperObjectStorage(MinioClient minioClient, @Value("${paperx.minio.bucket}") String bucket) {
         this.minioClient = minioClient;
         this.bucket = bucket;
     }

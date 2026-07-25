@@ -35,30 +35,59 @@ export class ApiClientError extends Error {
 }
 
 
-async function fetchUploadFile<T>(path: string, form: FormData): Promise<T> {
+async function fetchUploadFile<T>(path: string, form: FormData, retryOnUnauthorized = true): Promise<T> {
   const token = getAccessToken();
-  const url = BACKEND_URL + path;
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open("POST", url, true);
-    if (token) xhr.setRequestHeader("Authorization", "Bearer " + token);
-    xhr.timeout = 120_000;
-    xhr.ontimeout = () => reject(new ApiClientError(0, "UPLOAD_TIMEOUT", "Upload timed out"));
-    xhr.onerror = () => reject(new ApiClientError(0, "UPLOAD_NETWORK", "Network error"));
-    xhr.onload = () => {
-      if (xhr.status >= 200 && xhr.status < 300) {
-        try { resolve(JSON.parse(xhr.responseText) as T); }
-        catch { reject(new ApiClientError(xhr.status, "UPLOAD_RESPONSE_INVALID", "Non-JSON response")); }
-      } else {
-        try {
-          const body = JSON.parse(xhr.responseText);
-          reject(new ApiClientError(xhr.status, body.code ?? "HTTP_" + xhr.status, body.message ?? "Upload failed"));
-        } catch { reject(new ApiClientError(xhr.status, "HTTP_" + xhr.status, "Upload failed")); }
+  if (token && retryOnUnauthorized && shouldRefreshBeforeRequest(token) && (await refreshAccessToken())) {
+    return fetchUploadFile<T>(path, form, false);
+  }
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 120_000);
+  const headers = new Headers();
+  if (token) headers.set("Authorization", "Bearer " + token);
+
+  try {
+    const response = await fetch(BACKEND_URL + path, {
+      method: "POST",
+      headers,
+      body: form,
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      const error = await parseError(response);
+      if (token && error.status === 401 && retryOnUnauthorized) {
+        const currentToken = getAccessToken();
+        if (currentToken && currentToken !== token) {
+          return fetchUploadFile<T>(path, form, false);
+        }
+        if (currentToken === token && (await refreshAccessToken())) {
+          return fetchUploadFile<T>(path, form, false);
+        }
+        if (getAccessToken() === token) {
+          clearAccessToken();
+          if (typeof window !== "undefined") {
+            window.dispatchEvent(new Event(AUTH_UNAUTHORIZED_EVENT));
+          }
+        }
       }
-    };
-    xhr.send(form);
-  });
+      throw error;
+    }
+
+    try {
+      return (await response.json()) as T;
+    } catch {
+      throw new ApiClientError(response.status, "UPLOAD_RESPONSE_INVALID", "Non-JSON response");
+    }
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw new ApiClientError(0, "UPLOAD_TIMEOUT", "Upload timed out");
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
 }
+
 async function parseError(response: Response): Promise<ApiClientError> {
   try {
     const body = (await response.json()) as { code?: string; message?: string };
