@@ -2,6 +2,7 @@ package com.paperx.paper;
 
 import io.minio.BucketExistsArgs;
 import io.minio.GetObjectArgs;
+import io.minio.RemoveObjectArgs;
 import io.minio.MakeBucketArgs;
 import io.minio.MinioClient;
 import io.minio.PutObjectArgs;
@@ -48,6 +49,18 @@ public class MinioPaperObjectStorage implements PaperObjectStorage {
                     .build());
         } catch (Exception exception) {
             throw new IllegalStateException("Failed to open paper PDF.", exception);
+        }
+    }
+
+    @Override
+    public void remove(String objectKey) {
+        try {
+            minioClient.removeObject(RemoveObjectArgs.builder()
+                    .bucket(bucket)
+                    .object(objectKey)
+                    .build());
+        } catch (Exception exception) {
+            throw new IllegalStateException("Failed to remove paper PDF.", exception);
         }
     }
 }
