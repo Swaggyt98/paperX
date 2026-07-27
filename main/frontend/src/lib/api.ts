@@ -221,6 +221,10 @@ export const apiClient = {
     return requestBlob("/papers/" + paperId + "/file");
   },
 
+  getPaperPageRender(paperId: Id, pageNumber: number, width: number): Promise<Blob> {
+    return requestBlob(`/papers/${paperId}/pages/${pageNumber}/render?width=${width}`);
+  },
+
   getPaperDetail(paperId: Id): Promise<PaperDetailResponse> {
     return requestJson<PaperDetailResponse>(`/papers/${paperId}`);
   },
