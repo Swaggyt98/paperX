@@ -658,6 +658,11 @@ textarea.input { min-height: 88px; resize: vertical; }
 
 .pdf-preview-empty h2 { font-size: 18px; margin: 0; }
 
+.highlighted-pdf-page { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+.highlighted-pdf-canvas { position: relative; display: inline-block; max-width: 100%; }
+.highlighted-pdf-image { display: block; height: auto; max-width: 100%; width: 100%; }
+.highlighted-pdf-rect { background: rgba(255, 220, 60, 0.35); border: 1px solid rgba(255, 165, 0, 0.7); box-sizing: border-box; pointer-events: none; position: absolute; }
+
 
 .paragraph-item { border-top: 1px solid var(--line); padding-top: 12px; }
 .paragraph-target { background: rgba(47, 111, 115, 0.08); border-left: 3px solid var(--annotation); padding: 12px 14px; }
