@@ -42,13 +42,11 @@ def test_success_callback_payload_includes_paragraphs(monkeypatch) -> None:
 
     body = json.loads(requests[0][0].data.decode("utf-8"))
     assert requests[0][0].headers["X-paperx-internal-token"] == "test-internal-token"
-    assert body["paragraphs"] == [
-        {
-            "pageNo": 1,
-            "paragraphIndex": 0,
-            "text": "sample paragraph",
-        }
-    ]
+    assert body["paragraphs"][0]["pageNo"] == 1
+    assert body["paragraphs"][0]["paragraphIndex"] == 0
+    assert body["paragraphs"][0]["text"] == "sample paragraph"
+    assert body["paragraphs"][0]["bbox"] is None
+    assert len(body["paragraphs"]) == 1
 
 
 def test_embedding_source_and_status_contract(monkeypatch) -> None:

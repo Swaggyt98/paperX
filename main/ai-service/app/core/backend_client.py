@@ -23,6 +23,7 @@ class BackendCallbackClient:
                         "pageNo": paragraph.page_no,
                         "paragraphIndex": paragraph.paragraph_index,
                         "text": paragraph.text,
+                        "bbox": paragraph.bbox,
                     }
                     for paragraph in result.paragraphs
                 ],
