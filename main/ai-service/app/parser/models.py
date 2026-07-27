@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 class ParsedPage:
     page_no: int
     text: str
-    words: tuple[tuple[str, float, float, float, float], ...] = ()
+    runs: tuple[tuple[str, float, float, float], ...] = ()
 
 
 @dataclass(frozen=True)
