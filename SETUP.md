@@ -113,6 +113,13 @@ QA 工作区新增以下前端依赖：
 - `remark-gfm`：支持回答中的 GFM 表格。
 - `jsdom@^26.1.0`：Vitest 组件测试环境。项目当前支持的工作区 Node.js 是 `22.11`；jsdom 29 要求 Node.js `^22.13.0` 且在当前环境无法运行，因此固定使用兼容的 jsdom 26，不要单独升级到 29。
 - 论文 PDF 内联渲染和高亮依赖未启用。Next.js 15 dev 下 `react-pdf@10.4.1` + `pdfjs-dist@5.4.296` 与 PDF.js legacy 构建都会触发 `Object.defineProperty called on non-object`，按计划回退路径实现：`PdfPreviewPanel` 通过 `getPaperFileBlob` + `<iframe src="#page=N">` 渲染，引用段落高亮改用 `PaperReaderLayout` 显示「已定位到第 N 页引用位置」并附 `citationBbox` 坐标提示。`next.config.ts` 不需要 `transpilePackages` 与 `webpack.alias`，不引入 `react-pdf` 与 `pdfjs-dist`。
+- 后端 PDFBox 依赖：`org.apache.pdfbox:pdfbox:3.0.3`（阶段 2 引入；若 3.x 与 Java 21 不兼容，回退 `2.0.x`）：论文按页渲染为 PNG，供前端叠加高亮。Mac/Linux/Windows 三端通过 Maven Central 自动下载，无需额外源。首次拉取或升级依赖时执行：
+
+```powershell
+cd main/backend
+mvn -DskipTests dependency:resolve
+cd ../..
+```
 
 首次安装或 `package-lock.json` 更新后执行：
 
