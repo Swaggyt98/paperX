@@ -1,5 +1,6 @@
 "use client";
 
+import { HighlightedPdfPage } from "@/components/paper/HighlightedPdfPage";
 import { PaperStatusBadge } from "@/components/paper/PaperStatusBadge";
 import { PdfPreviewPanel } from "@/components/paper/PdfPreviewPanel";
 import { PaperAiToolRail } from "@/components/paper/PaperAiToolRail";
@@ -14,6 +15,8 @@ type PaperReaderLayoutProps = {
 
 export function PaperReaderLayout({ detail, targetPageNo, targetParagraphId, citationBbox }: PaperReaderLayoutProps) {
   const { paper } = detail;
+  const shouldOverlayHighlight =
+    citationBbox !== null && citationBbox !== undefined && targetPageNo === citationBbox.pageNo;
   return (
     <div className="paper-reader-grid">
       <div className="paper-reader-main">
@@ -36,7 +39,15 @@ export function PaperReaderLayout({ detail, targetPageNo, targetParagraphId, cit
             </p>
           ) : null}
         </section>
-        <PdfPreviewPanel paperId={paper.id} filename={paper.originalFilename} targetPageNo={targetPageNo} />
+        {shouldOverlayHighlight && targetPageNo !== null && targetPageNo !== undefined ? (
+          <HighlightedPdfPage
+            paperId={paper.id}
+            pageNumber={targetPageNo}
+            bboxes={[citationBbox]}
+          />
+        ) : (
+          <PdfPreviewPanel paperId={paper.id} filename={paper.originalFilename} targetPageNo={targetPageNo} />
+        )}
       </div>
       <PaperAiToolRail knowledgeBaseId={paper.knowledgeBaseId} />
     </div>
