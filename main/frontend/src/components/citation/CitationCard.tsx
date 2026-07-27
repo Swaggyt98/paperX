@@ -42,7 +42,7 @@ export function CitationCard({ citation }: { citation: QaCitation }) {
         {expanded ? (
           <blockquote className="citation-quote">
             {citation.quoteText}
-            <Link href={`/papers/${citation.paperId}?page=${citation.pageNo}&paragraphId=${citation.paragraphId}`}>
+            <Link href={`/papers/${citation.paperId}?page=${citation.pageNo}&paragraphId=${citation.paragraphId}&citationId=${citation.citationId}`}>
               查看论文位置
             </Link>
           </blockquote>

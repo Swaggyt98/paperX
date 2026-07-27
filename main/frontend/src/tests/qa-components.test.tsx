@@ -52,7 +52,7 @@ describe("CitationCard", () => {
     fireEvent.click(screen.getByRole("button", { name: /展开原文/ }));
     expect(screen.getByText(citation.quoteText)).toBeTruthy();
     expect(screen.getByRole("link", { name: "查看论文位置" }).getAttribute("href")).toBe(
-      "/papers/4001?page=3&paragraphId=7001",
+      "/papers/4001?page=3&paragraphId=7001&citationId=6301",
     );
   });
 
