@@ -38,7 +38,7 @@ public class PaperController {
     }
 
     @PostMapping("/papers/batch-delete")
-    Map<String, Integer> batchDelete(@RequestBody Map<String, List<Long>> request, Authentication authentication) {
+    Map<String, Object> batchDelete(@RequestBody Map<String, List<Long>> request, Authentication authentication) {
         return paperService.batchDelete(request.get("paperIds"), authentication.getName());
     }
 }

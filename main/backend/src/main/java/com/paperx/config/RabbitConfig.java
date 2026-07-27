@@ -51,6 +51,25 @@ public class RabbitConfig {
                 .with("paper.embedding.requested");
     }
 
+
+
+    @Bean
+    TopicExchange paperDeleteExchange() {
+        return new TopicExchange("paperx.paper.delete", true, false);
+    }
+
+    @Bean
+    Queue paperDeleteQueue() {
+        return new Queue("paperx.ai.delete", true);
+    }
+
+    @Bean
+    Binding paperDeleteBinding(Queue paperDeleteQueue, TopicExchange paperDeleteExchange) {
+        return BindingBuilder.bind(paperDeleteQueue)
+                .to(paperDeleteExchange)
+                .with("paper.delete.requested");
+    }
+
     @Bean
     MessageConverter jsonMessageConverter(ObjectMapper objectMapper) {
         return new Jackson2JsonMessageConverter(objectMapper);

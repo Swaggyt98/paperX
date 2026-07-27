@@ -36,6 +36,11 @@ class AuthApiTest {
 
     @BeforeEach
     void setUp() {
+        jdbcTemplate.update("delete from qa_citations");
+        jdbcTemplate.update("delete from retrieval_records");
+        jdbcTemplate.update("delete from qa_messages");
+        jdbcTemplate.update("delete from qa_sessions");
+        jdbcTemplate.update("delete from paper_structured_cards");
         jdbcTemplate.update("delete from paper_paragraphs");
         jdbcTemplate.update("delete from paper_parse_tasks");
         jdbcTemplate.update("delete from papers");

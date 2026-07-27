@@ -62,6 +62,22 @@ public class DeletionRepository {
         return jobs.stream().findFirst();
     }
 
+    public Optional<DeletionJob> findLatestJobByTarget(String targetType, Long targetId) {
+        List<DeletionJob> jobs = jdbcTemplate.query(
+                "select id, target_type, target_id, status, requested_by, started_at, finished_at from deletion_jobs where target_type = ? and target_id = ? order by id desc limit 1",
+                (rs, rowNum) -> new DeletionJob(
+                        rs.getLong("id"),
+                        rs.getString("target_type"),
+                        rs.getLong("target_id"),
+                        rs.getString("status"),
+                        rs.getLong("requested_by"),
+                        rs.getTimestamp("started_at").toInstant(),
+                        rs.getTimestamp("finished_at") == null ? null : rs.getTimestamp("finished_at").toInstant()
+                ),
+                targetType, targetId);
+        return jobs.stream().findFirst();
+    }
+
     public Optional<DeletionJob> findActiveJobByTarget(String targetType, Long targetId) {
         List<DeletionJob> jobs = jdbcTemplate.query(
                 "select id, target_type, target_id, status, requested_by, started_at, finished_at from deletion_jobs where target_type = ? and target_id = ? and status in (?, ?) order by id desc",

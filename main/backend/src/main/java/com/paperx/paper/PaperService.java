@@ -1,5 +1,7 @@
 package com.paperx.paper;
 
+import com.paperx.deletion.DeletionJob;
+import com.paperx.deletion.DeletionService;
 import com.paperx.user.UserAccount;
 import com.paperx.user.UserAccountRepository;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
@@ -24,17 +26,20 @@ public class PaperService {
     private final PaperRepository paperRepository;
     private final PaperObjectStorage paperObjectStorage;
     private final RabbitTemplate rabbitTemplate;
+    private final DeletionService deletionService;
 
     public PaperService(
             UserAccountRepository userAccountRepository,
             PaperRepository paperRepository,
             PaperObjectStorage paperObjectStorage,
-            RabbitTemplate rabbitTemplate
+            RabbitTemplate rabbitTemplate,
+            DeletionService deletionService
     ) {
         this.userAccountRepository = userAccountRepository;
         this.paperRepository = paperRepository;
         this.paperObjectStorage = paperObjectStorage;
         this.rabbitTemplate = rabbitTemplate;
+        this.deletionService = deletionService;
     }
 
     public PaperUploadResponse upload(Long knowledgeBaseId, boolean copyrightConfirmed, MultipartFile file, String username) {
@@ -124,11 +129,15 @@ public class PaperService {
     }
 
 
-    public Map<String, Integer> batchDelete(List<Long> paperIds, String username) {
+    public Map<String, Object> batchDelete(List<Long> paperIds, String username) {
         UserAccount user = userAccountRepository.findByUsername(username)
                 .orElseThrow(() -> new UsernameNotFoundException(username));
-        int deleted = paperRepository.batchDelete(paperIds, user.id());
-        return Map.of("deleted", deleted);
+        List<Long> jobIds = new java.util.ArrayList<>();
+        for (Long paperId : paperIds) {
+            DeletionJob job = deletionService.deletePaper(username, paperId);
+            jobIds.add(job.id());
+        }
+        return Map.of("deletionJobIds", jobIds, "deleted", jobIds.size());
     }
 
     private boolean isPdf(MultipartFile file) {

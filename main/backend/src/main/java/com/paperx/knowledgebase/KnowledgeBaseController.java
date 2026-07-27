@@ -2,6 +2,8 @@ package com.paperx.knowledgebase;
 
 import java.util.Map;
 
+import com.paperx.deletion.DeletionJob;
+
 import jakarta.validation.Valid;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -35,8 +37,8 @@ public class KnowledgeBaseController {
     }
 
     @DeleteMapping("/{id}")
-    Map<String, Boolean> delete(@PathVariable Long id, Authentication authentication) {
-        knowledgeBaseService.delete(authentication.getName(), id);
-        return Map.of("deleted", true);
+    Map<String, Object> delete(@PathVariable Long id, Authentication authentication) {
+        DeletionJob job = knowledgeBaseService.delete(authentication.getName(), id);
+        return Map.of("deletionJobId", job.id(), "deleted", true);
     }
 }
