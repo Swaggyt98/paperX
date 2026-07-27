@@ -98,6 +98,17 @@ class BackendCallbackClient:
         with request.urlopen(http_request, timeout=10):
             pass
 
+
+
+    def report_paper_milvus_deleted(self, paper_id: int) -> None:
+        request_obj = request.Request(
+            f"{self._backend_base_url}/api/v1/internal/papers/{paper_id}/milvus-delete",
+            headers={"X-PaperX-Internal-Token": self._internal_token},
+            method="DELETE",
+        )
+        with request.urlopen(request_obj, timeout=10):
+            pass
+
     def _post(self, parse_task_id: int, payload: dict[str, object]) -> None:
         body = json.dumps(payload).encode("utf-8")
         http_request = request.Request(
