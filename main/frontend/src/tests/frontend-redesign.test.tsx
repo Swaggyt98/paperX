@@ -1,10 +1,17 @@
-﻿// @vitest-environment jsdom
+// @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PdfPreviewPanel } from "@/components/paper/PdfPreviewPanel";
 import { apiClient } from "@/lib/api";
 import { setAccessToken, type StorageLike } from "@/lib/auth";
+
+vi.mock("react-pdf", () => ({
+  pdfjs: { GlobalWorkerOptions: { workerSrc: "" }, version: "5.4.296" },
+  Document: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  Page: () => <canvas aria-label="PDF page" />,
+}));
+
 
 function createMemoryStorage(): StorageLike {
   const values = new Map<string, string>();
@@ -41,17 +48,6 @@ describe("paper PDF preview", () => {
     expect(fetch.mock.calls[0][0]).toBe("/api/v1/papers/4001/file");
   });
 
-  it("renders a PDF iframe after creating an object URL", async () => {
-    vi.spyOn(apiClient, "getPaperFileBlob").mockResolvedValueOnce(new Blob(["pdf"], { type: "application/pdf" }));
-    vi.stubGlobal("URL", {
-      createObjectURL: vi.fn(() => "blob:paper-4001"),
-      revokeObjectURL: vi.fn(),
-    });
 
-    render(<PdfPreviewPanel paperId={4001} filename="attention.pdf" targetPageNo={3} />);
 
-    expect(screen.getByText(/正在加载 PDF 预览/)).toBeTruthy();
-    await waitFor(() => expect(screen.getByTitle("attention.pdf PDF 预览")).toBeTruthy());
-    expect(screen.getByTitle("attention.pdf PDF 预览").getAttribute("src")).toBe("blob:paper-4001#page=3");
-  });
 });

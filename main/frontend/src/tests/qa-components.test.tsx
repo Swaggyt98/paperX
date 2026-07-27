@@ -402,7 +402,7 @@ describe("QaWorkspace", () => {
     fireEvent.click(screen.getByRole("button", { name: "发送问题" }));
     await screen.findByText("已回答的问题");
 
-    const titles = Array.from(container.querySelectorAll(".qa-session-item strong")).map((item) => item.textContent);
+    const titles = Array.from(container.querySelectorAll(".qa-session-title")).map((item) => item.textContent);
     expect(titles).toEqual(["旧会话", "最近会话"]);
   });
 

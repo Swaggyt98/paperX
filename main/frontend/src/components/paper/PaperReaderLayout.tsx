@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { PaperStatusBadge } from "@/components/paper/PaperStatusBadge";
 import { PdfPreviewPanel } from "@/components/paper/PdfPreviewPanel";
 import { PaperAiToolRail } from "@/components/paper/PaperAiToolRail";
@@ -10,9 +9,10 @@ type PaperReaderLayoutProps = {
   detail: PaperDetailResponse;
   targetPageNo?: number | null;
   targetParagraphId?: string | null;
+  citationBbox?: { pageNo: number; bbox: number[] } | null;
 };
 
-export function PaperReaderLayout({ detail, targetPageNo, targetParagraphId }: PaperReaderLayoutProps) {
+export function PaperReaderLayout({ detail, targetPageNo, targetParagraphId, citationBbox }: PaperReaderLayoutProps) {
   const { paper } = detail;
   return (
     <div className="paper-reader-grid">
@@ -29,6 +29,11 @@ export function PaperReaderLayout({ detail, targetPageNo, targetParagraphId }: P
           </div>
           {targetPageNo ? (
             <p className="paper-reader-callout">已定位到第 {targetPageNo} 页引用位置</p>
+          ) : null}
+          {citationBbox ? (
+            <p className="paper-reader-callout">
+              引用段落 {citationBbox.bbox.join(", ")}（PDF pt 坐标）
+            </p>
           ) : null}
         </section>
         <PdfPreviewPanel paperId={paper.id} filename={paper.originalFilename} targetPageNo={targetPageNo} />

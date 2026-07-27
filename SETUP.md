@@ -1,4 +1,4 @@
-# PaperX 本地开发环境配置
+﻿# PaperX 本地开发环境配置
 
 本文档是 PaperX 环境安装、依赖同步、服务启动和本地验收的唯一操作说明。以下命令以 Windows PowerShell 为例，并默认当前目录是项目根目录。
 
@@ -112,6 +112,7 @@ QA 工作区新增以下前端依赖：
 - `react-markdown`：安全渲染回答 Markdown（不启用原始 HTML）。
 - `remark-gfm`：支持回答中的 GFM 表格。
 - `jsdom@^26.1.0`：Vitest 组件测试环境。项目当前支持的工作区 Node.js 是 `22.11`；jsdom 29 要求 Node.js `^22.13.0` 且在当前环境无法运行，因此固定使用兼容的 jsdom 26，不要单独升级到 29。
+- 论文 PDF 内联渲染和高亮依赖未启用。Next.js 15 dev 下 `react-pdf@10.4.1` + `pdfjs-dist@5.4.296` 与 PDF.js legacy 构建都会触发 `Object.defineProperty called on non-object`，按计划回退路径实现：`PdfPreviewPanel` 通过 `getPaperFileBlob` + `<iframe src="#page=N">` 渲染，引用段落高亮改用 `PaperReaderLayout` 显示「已定位到第 N 页引用位置」并附 `citationBbox` 坐标提示。`next.config.ts` 不需要 `transpilePackages` 与 `webpack.alias`，不引入 `react-pdf` 与 `pdfjs-dist`。
 
 首次安装或 `package-lock.json` 更新后执行：
 
