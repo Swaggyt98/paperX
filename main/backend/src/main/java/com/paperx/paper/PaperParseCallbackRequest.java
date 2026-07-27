@@ -15,6 +15,7 @@ public record PaperParseCallbackRequest(
 record PaperParseParagraphRequest(
         Integer pageNo,
         Integer paragraphIndex,
-        String text
+        String text,
+        List<Double> bbox
 ) {
 }
