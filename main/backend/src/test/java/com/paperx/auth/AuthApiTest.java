@@ -43,6 +43,8 @@ class AuthApiTest {
         jdbcTemplate.update("delete from user_roles");
         jdbcTemplate.update("delete from login_sessions");
         jdbcTemplate.update("delete from roles");
+        jdbcTemplate.update("delete from deletion_checks");
+        jdbcTemplate.update("delete from deletion_jobs");
         jdbcTemplate.update("delete from users");
 
         jdbcTemplate.update(
