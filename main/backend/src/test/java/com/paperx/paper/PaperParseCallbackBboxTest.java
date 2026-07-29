@@ -39,6 +39,8 @@ class PaperParseCallbackBboxTest {
         jdbcTemplate.update("delete from paper_paragraphs");
         jdbcTemplate.update("delete from paper_parse_tasks");
         jdbcTemplate.update("delete from papers");
+        jdbcTemplate.update("delete from graph_nodes");
+        jdbcTemplate.update("delete from graph_edges");
         jdbcTemplate.update("delete from knowledge_bases");
         jdbcTemplate.update("delete from user_roles");
         jdbcTemplate.update("delete from login_sessions");

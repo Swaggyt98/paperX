@@ -87,7 +87,7 @@ class CitationApiTest {
         jdbcTemplate.update("delete from retrieval_records"); jdbcTemplate.update("delete from qa_citations");
         jdbcTemplate.update("delete from qa_messages"); jdbcTemplate.update("delete from qa_sessions");
         jdbcTemplate.update("delete from paper_paragraphs"); jdbcTemplate.update("delete from paper_parse_tasks");
-        jdbcTemplate.update("delete from papers"); jdbcTemplate.update("delete from knowledge_bases");
+        jdbcTemplate.update("delete from papers"); jdbcTemplate.update("delete from graph_nodes"); jdbcTemplate.update("delete from graph_edges"); jdbcTemplate.update("delete from knowledge_bases");
         jdbcTemplate.update("delete from user_roles"); jdbcTemplate.update("delete from login_sessions");
         jdbcTemplate.update("delete from roles"); jdbcTemplate.update("delete from deletion_checks");
         jdbcTemplate.update("delete from deletion_jobs");
