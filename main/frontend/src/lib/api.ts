@@ -232,7 +232,7 @@ export const apiClient = {
   
 
   getPaperRelationGraph(kbId: Id): Promise<{ nodes: any[]; edges: any[]; generated: boolean }> {
-    return requestJson(/knowledge-bases/{kbId}/graphs/paper-relations);
+    return requestJson(`/knowledge-bases/${kbId}/graphs/paper-relations`);
   },
 
   createQaSession(kbId: Id, title: string): Promise<CreateQaSessionResponse> {
