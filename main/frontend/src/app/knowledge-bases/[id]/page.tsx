@@ -83,6 +83,7 @@ export default function KnowledgeBaseWorkbenchPage() {
       </section>
       <section className="toolbar">
         <AskEntryPanel kbId={kbId} />
+        <button className="button button-secondary" type="button" onClick={() => router.push(`/knowledge-bases/${kbId}/graph`)}>查看关系图</button>
         {manageMode ? (
           <div className="manage-actions">
             <button className="button button-danger" type="button" disabled={deleting || selected.size === 0} onClick={handleBatchDelete}>
