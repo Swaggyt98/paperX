@@ -14,6 +14,29 @@ import java.util.List;
 @Repository
 public class GraphRepository {
 
+    public List<PaperCardRecord> findPaperCardsByKbId(Long kbId) {
+        return jdbcTemplate.query(
+                "select p.id, p.original_filename, c.method, c.datasets, c.research_problem " +
+                        "from papers p left join paper_structured_cards c on c.paper_id = p.id " +
+                        "where p.knowledge_base_id = ? and p.status = 'PARSED'",
+                (rs, rowNum) -> new PaperCardRecord(
+                        rs.getLong("id"),
+                        rs.getString("original_filename"),
+                        rs.getString("method"),
+                        rs.getString("datasets"),
+                        rs.getString("research_problem")
+                ),
+                kbId);
+    }
+
+    public record PaperCardRecord(
+            Long paperId,
+            String label,
+            String method,
+            String datasets,
+            String researchProblem
+    ) {}
+
     private final JdbcTemplate jdbcTemplate;
 
     public GraphRepository(JdbcTemplate jdbcTemplate) {
