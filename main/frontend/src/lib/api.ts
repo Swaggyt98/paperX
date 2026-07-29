@@ -229,6 +229,12 @@ export const apiClient = {
     return requestJson<PaperDetailResponse>(`/papers/${paperId}`);
   },
 
+  
+
+  getPaperRelationGraph(kbId: Id): Promise<{ nodes: any[]; edges: any[]; generated: boolean }> {
+    return requestJson(/knowledge-bases/{kbId}/graphs/paper-relations);
+  },
+
   createQaSession(kbId: Id, title: string): Promise<CreateQaSessionResponse> {
     return requestJson<CreateQaSessionResponse>(`/knowledge-bases/${kbId}/qa/sessions`, {
       method: "POST",
