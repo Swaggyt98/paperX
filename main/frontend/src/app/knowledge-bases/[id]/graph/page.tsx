@@ -45,6 +45,8 @@ export default function KnowledgeBaseGraphPage() {
       <p>
         {data.nodes.length === 0
           ? "该知识库暂无可用关系图（论文结构化卡片为空）。"
+          : data.edges.length === 0
+          ? `共 ${data.nodes.length} 个论文节点 / 0 条关系边（论文结构化卡片为空，无法派生关系）`
           : `共 ${data.nodes.length} 个论文节点 / ${data.edges.length} 条关系边${data.generated ? "（首次生成）" : "（缓存）"}`}
       </p>
       <PaperGraphView
