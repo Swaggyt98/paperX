@@ -34,7 +34,7 @@ class PaperRenderApiTest {
     @MockBean UserAccountRepository userAccountRepository;
 
     private static final UserAccount DEMO_USER = new UserAccount(
-            1001L, "demo", "hash", "ENABLED", true, List.of("USER"));
+            1001L, "demo", "hash", "ENABLED", true, true, List.of("USER"));
 
     @Test
     @WithMockUser(username = "demo")

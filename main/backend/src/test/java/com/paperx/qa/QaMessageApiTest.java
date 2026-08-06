@@ -432,8 +432,8 @@ class QaMessageApiTest {
     }
 
     private void insertUser(long id, String username) {
-        jdbcTemplate.update("insert into users (id,username,password_hash,status,paid_enabled,created_at) values (?,?,?,?,?,current_timestamp)",
-                id, username, new BCryptPasswordEncoder().encode("password123"), "ENABLED", true);
+        jdbcTemplate.update("insert into users (id,username,password_hash,status,paid_enabled,whitelist_enabled,created_at) values (?,?,?,?,?,?,current_timestamp)",
+                id, username, new BCryptPasswordEncoder().encode("password123"), "ENABLED", true, true);
     }
     private void insertKnowledgeBase(long id, long owner) {
         jdbcTemplate.update("insert into knowledge_bases (id,owner_id,name,research_area,description,tags_json,visibility,domain,created_at,updated_at) values (?,?,?,'NLP','QA','[]','PRIVATE','cs',current_timestamp,current_timestamp)", id, owner, "KB" + id);

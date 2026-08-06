@@ -255,11 +255,12 @@ class QaSessionApiTest {
 
     private void insertUser(Long id, String username) {
         jdbcTemplate.update(
-                "insert into users (id, username, password_hash, status, paid_enabled, created_at) values (?, ?, ?, ?, ?, current_timestamp)",
+                "insert into users (id, username, password_hash, status, paid_enabled, whitelist_enabled, created_at) values (?, ?, ?, ?, ?, ?, current_timestamp)",
                 id,
                 username,
                 passwordEncoder.encode("password123"),
                 "ENABLED",
+                true,
                 true
         );
     }

@@ -1,4 +1,4 @@
-const ACCESS_TOKEN_KEY = "paperx.accessToken";
+﻿const ACCESS_TOKEN_KEY = "paperx.accessToken";
 const REFRESH_TOKEN_KEY = "paperx.refreshToken";
 export const AUTH_UNAUTHORIZED_EVENT = "paperx:unauthorized";
 
@@ -36,6 +36,37 @@ export function clearAccessToken(storage?: StorageLike): void {
   const resolvedStorage = resolveStorage(storage);
   resolvedStorage?.removeItem(ACCESS_TOKEN_KEY);
   resolvedStorage?.removeItem(REFRESH_TOKEN_KEY);
+}
+
+type JwtPayload = {
+  exp?: number;
+  roles?: string[];
+};
+
+export function decodeAccessToken(storage?: StorageLike): JwtPayload | null {
+  const token = getAccessToken(storage);
+  if (!token) {
+    return null;
+  }
+  try {
+    const payload = token.split(".")[1];
+    if (!payload) {
+      return null;
+    }
+    const normalized = payload.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = normalized.padEnd(normalized.length + ((4 - (normalized.length % 4)) % 4), "=");
+    return JSON.parse(atob(padded)) as JwtPayload;
+  } catch {
+    return null;
+  }
+}
+
+export function hasRole(role: string, storage?: StorageLike): boolean {
+  const payload = decodeAccessToken(storage);
+  if (!payload || !Array.isArray(payload.roles)) {
+    return false;
+  }
+  return payload.roles.includes(role);
 }
 
 function getAccessTokenExpiryMs(token: string): number | null {

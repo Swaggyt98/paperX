@@ -77,6 +77,23 @@ public class GlobalExceptionHandler {
                 .body(new ApiError("PAPER_RENDER_INVALID_WIDTH", ex.getMessage()));
     }
 
+    @ExceptionHandler(IllegalArgumentException.class)
+    ResponseEntity<ApiError> handleIllegalArgument(IllegalArgumentException ex) {
+        return ResponseEntity.badRequest()
+                .body(new ApiError("REQUEST_INVALID", ex.getMessage() != null ? ex.getMessage() : "Invalid argument."));
+    }
+    @ExceptionHandler(AdminForbiddenException.class)
+    ResponseEntity<ApiError> handleAdminForbidden() {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                .body(new ApiError("ADMIN_FORBIDDEN", "Admin operation forbidden."));
+    }
+
+    @ExceptionHandler(AdminRoleInvalidException.class)
+    ResponseEntity<ApiError> handleAdminRoleInvalid() {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(new ApiError("ADMIN_ROLE_INVALID", "Unknown role code supplied."));
+    }
+
     @ExceptionHandler(com.paperx.paper.PaperPermissionDeniedException.class)
     ResponseEntity<ApiError> handlePaperPermissionDenied() {
         return ResponseEntity.status(HttpStatus.FORBIDDEN)
@@ -160,17 +177,7 @@ public class GlobalExceptionHandler {
         return ResponseEntity.badRequest()
                 .body(new ApiError("CARD_INVALID_REQUEST", ex.getMessage()));
     }
-    @ExceptionHandler(AdminForbiddenException.class)
-    ResponseEntity<ApiError> handleAdminForbidden() {
-        return ResponseEntity.status(HttpStatus.FORBIDDEN)
-                .body(new ApiError("ADMIN_FORBIDDEN", "Admin operation forbidden."));
-    }
 
-    @ExceptionHandler(AdminRoleInvalidException.class)
-    ResponseEntity<ApiError> handleAdminRoleInvalid() {
-        return ResponseEntity.badRequest()
-                .body(new ApiError("ADMIN_ROLE_INVALID", "Unknown role code supplied."));
-    }
     @ExceptionHandler(CitationForbiddenException.class)
     ResponseEntity<ApiError> handleCitationForbidden() {
         return ResponseEntity.status(HttpStatus.FORBIDDEN)

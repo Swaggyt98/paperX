@@ -62,7 +62,7 @@ public class KnowledgeBaseRepository {
                 """
                         select id, owner_id, name, research_area, description, tags_json, visibility, domain
                         from knowledge_bases
-                        where owner_id = ?
+                        where owner_id = ? and is_builtin = false
                         order by id desc
                         """,
                 (rs, rowNum) -> new KnowledgeBaseResponse(

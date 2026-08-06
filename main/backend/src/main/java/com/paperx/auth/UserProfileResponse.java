@@ -6,6 +6,7 @@ public record UserProfileResponse(
         Long id,
         String username,
         List<String> roles,
-        boolean paidEnabled
+        boolean paidEnabled,
+        boolean whitelistEnabled
 ) {
 }

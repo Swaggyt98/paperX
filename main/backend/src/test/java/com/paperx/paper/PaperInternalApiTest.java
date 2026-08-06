@@ -50,10 +50,10 @@ class PaperInternalApiTest {
         jdbcTemplate.update("delete from users");
 
         jdbcTemplate.update(
-                "insert into users (id, username, password_hash, status, paid_enabled, created_at) values (1001, 'demo', 'hash', 'ENABLED', true, current_timestamp)"
+                "insert into users (id, username, password_hash, status, paid_enabled, whitelist_enabled, created_at) values (1001, 'demo', 'hash', 'ENABLED', true, true, current_timestamp)"
         );
         jdbcTemplate.update(
-                "insert into knowledge_bases (id, owner_id, name, research_area, description, tags_json, visibility, domain, created_at, updated_at) values (3001, 1001, 'LLM Papers', 'NLP', '', '[]', 'PRIVATE', 'computer-science', current_timestamp, current_timestamp)"
+                "insert into knowledge_bases (id, owner_id, name, research_area, description, tags_json, visibility, domain, is_builtin, created_at, updated_at) values (3001, 1001, 'LLM Papers', 'NLP', '', '[]', 'PRIVATE', 'computer-science', false, current_timestamp, current_timestamp)"
         );
         jdbcTemplate.update(
                 "insert into papers (id, knowledge_base_id, owner_id, original_filename, object_key, content_type, file_size, status, created_at) values (4001, 3001, 1001, 'sample.pdf', 'sample.pdf', 'application/pdf', 100, 'PARSED', current_timestamp)"

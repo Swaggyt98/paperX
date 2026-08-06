@@ -17,7 +17,7 @@ public class UserAccountRepository {
     public Optional<UserAccount> findByUsername(String username) {
         List<UserAccount> users = jdbcTemplate.query(
                 """
-                        select id, username, password_hash, status, paid_enabled
+                        select id, username, password_hash, status, paid_enabled, whitelist_enabled
                         from users
                         where username = ?
                         """,
@@ -29,6 +29,7 @@ public class UserAccountRepository {
                             rs.getString("password_hash"),
                             rs.getString("status"),
                             rs.getBoolean("paid_enabled"),
+                            rs.getBoolean("whitelist_enabled"),
                             findRoleCodes(userId)
                     );
                 },

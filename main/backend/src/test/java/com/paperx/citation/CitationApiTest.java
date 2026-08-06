@@ -75,7 +75,7 @@ class CitationApiTest {
     }
 
     private void insertUser(long id, String username) {
-        jdbcTemplate.update("insert into users (id,username,password_hash,status,paid_enabled,created_at) values (?,?,?,?,?,current_timestamp)", id, username, new BCryptPasswordEncoder().encode("password123"), "ENABLED", true);
+        jdbcTemplate.update("insert into users (id,username,password_hash,status,paid_enabled,whitelist_enabled,created_at) values (?,?,?,?,?,?,current_timestamp)", id, username, new BCryptPasswordEncoder().encode("password123"), "ENABLED", true, true);
     }
     private String login(String username) throws Exception {
         String body = mockMvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)

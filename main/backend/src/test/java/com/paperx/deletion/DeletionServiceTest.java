@@ -53,8 +53,8 @@ class DeletionServiceTest {
         jdbcTemplate.update("delete from users");
 
         jdbcTemplate.update(
-                "insert into users (id, username, password_hash, status, paid_enabled, created_at) values (?, ?, ?, ?, ?, current_timestamp)",
-                1001L, "demo", "hash", "ENABLED", true);
+                "insert into users (id, username, password_hash, status, paid_enabled, whitelist_enabled, created_at) values (?, ?, ?, ?, ?, ?, current_timestamp)",
+                1001L, "demo", "hash", "ENABLED", true, true);
         jdbcTemplate.update(
                 """
                         insert into knowledge_bases
@@ -72,7 +72,7 @@ class DeletionServiceTest {
                 "knowledge-bases/3001/papers/test/sample.pdf",
                 "application/pdf", 100L, "PARSED", 1);
         jdbcTemplate.update(
-                "insert into paper_paragraphs (id, paper_id, page_no, paragraph_index, text, created_at) values (?, ?, ?, ?, ?, current_timestamp)",
+                "insert into paper_paragraphs (id, paper_id, page_no, paragraph_index, text, created_at) values (?, ?, ?, ?, ?, ?, current_timestamp)",
                 8001L, 4001L, 1, 0, "Sample paragraph.");
         jdbcTemplate.update(
                 "insert into paper_structured_cards (paper_id, research_problem, method, results, created_at) values (?, ?, ?, ?, current_timestamp)",
@@ -81,7 +81,7 @@ class DeletionServiceTest {
                 "insert into qa_sessions (id, knowledge_base_id, user_id, title, created_at) values (?, ?, ?, ?, current_timestamp)",
                 5001L, 3001L, 1001L, "Test session");
         jdbcTemplate.update(
-                "insert into qa_messages (id, session_id, role, content, status, created_at) values (?, ?, ?, ?, ?, current_timestamp)",
+                "insert into qa_messages (id, session_id, role, content, status, created_at) values (?, ?, ?, ?, ?, ?, current_timestamp)",
                 6001L, 5001L, "USER", "Test question", "SUCCEEDED");
         jdbcTemplate.update(
                 "insert into qa_citations (id, message_id, paper_id, paragraph_id, page_no, quote_text, support_claim, citation_label) values (?, ?, ?, ?, ?, ?, ?, ?)",

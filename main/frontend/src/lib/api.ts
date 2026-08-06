@@ -1,6 +1,12 @@
 import { AUTH_UNAUTHORIZED_EVENT, clearAccessToken, getAccessToken, getRefreshToken, setAccessToken, setRefreshToken } from "@/lib/auth";
 import { validatePdfFile } from "@/lib/upload-validation";
 import type {
+  AdminBuiltinKnowledgeBaseRequest,
+  AdminBuiltinKnowledgeBaseResponse,
+  AdminParseFailureListResponse,
+  AdminUsageResponse,
+  AdminUserListResponse,
+  AdminUserSummary,
   CreateKnowledgeBaseRequest,
   CreateQaSessionResponse,
   CitationDetail,
@@ -291,6 +297,46 @@ export const apiClient = {
 
   deleteQaMessage(messageId: Id): Promise<void> {
     return requestJson<void>(`/qa/messages/${messageId}`, { method: "DELETE" });
+  },
+
+  listAdminUsers(params: { username?: string; status?: string; page?: number; size?: number } = {}): Promise<AdminUserListResponse> {
+    const search = new URLSearchParams();
+    if (params.username) search.set("username", params.username);
+    if (params.status) search.set("status", params.status);
+    if (params.page !== undefined) search.set("page", String(params.page));
+    if (params.size !== undefined) search.set("size", String(params.size));
+    const suffix = search.toString() ? `?${search.toString()}` : "";
+    return requestJson<AdminUserListResponse>(`/admin/users${suffix}`);
+  },
+
+  updateAdminUserRoles(userId: Id, roles: string[]): Promise<AdminUserSummary> {
+    return requestJson<AdminUserSummary>(`/admin/users/${userId}/roles`, {
+      method: "PATCH",
+      body: JSON.stringify({ roles }),
+    });
+  },
+
+  updateAdminUserWhitelist(userId: Id, enabled: boolean, reason?: string): Promise<AdminUserSummary> {
+    return requestJson<AdminUserSummary>(`/admin/users/${userId}/whitelist`, {
+      method: "PATCH",
+      body: JSON.stringify({ enabled, reason: reason ?? null }),
+    });
+  },
+
+  getAdminUsage(from: string, to: string): Promise<AdminUsageResponse> {
+    const search = new URLSearchParams({ from, to });
+    return requestJson<AdminUsageResponse>(`/admin/usage?${search.toString()}`);
+  },
+
+  listAdminParseFailures(limit = 50): Promise<AdminParseFailureListResponse> {
+    return requestJson<AdminParseFailureListResponse>(`/admin/parse-failures?limit=${limit}`);
+  },
+
+  createAdminBuiltinKnowledgeBase(request: AdminBuiltinKnowledgeBaseRequest): Promise<AdminBuiltinKnowledgeBaseResponse> {
+    return requestJson<AdminBuiltinKnowledgeBaseResponse>(`/admin/builtin-knowledge-bases`, {
+      method: "POST",
+      body: JSON.stringify(request),
+    });
   },
   batchDeletePapers(paperIds: Id[]): Promise<{ deleted: number }> {
     return requestJson<{ deleted: number }>("/papers/batch-delete", {

@@ -59,11 +59,12 @@ class PaperParseCallbackApiTest {
         jdbcTemplate.update("delete from users");
 
         jdbcTemplate.update(
-                "insert into users (id, username, password_hash, status, paid_enabled, created_at) values (?, ?, ?, ?, ?, current_timestamp)",
+                "insert into users (id, username, password_hash, status, paid_enabled, whitelist_enabled, created_at) values (?, ?, ?, ?, ?, ?, current_timestamp)",
                 1001L,
                 "demo",
                 passwordEncoder.encode("password123"),
                 "ENABLED",
+                true,
                 true
         );
         jdbcTemplate.update("insert into roles (id, code, name) values (?, ?, ?)", 2001L, "USER", "User");

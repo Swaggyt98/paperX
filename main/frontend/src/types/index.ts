@@ -171,3 +171,62 @@ export type CitationDetail = {
   bbox: number[] | null;
 };
 
+
+export type AdminUserSummary = {
+  id: Id;
+  username: string;
+  status: string;
+  paidEnabled: boolean;
+  whitelistEnabled: boolean;
+  whitelistReason: string | null;
+  whitelistedAt: string | null;
+  roles: string[];
+  createdAt: string;
+};
+
+export type AdminUserListResponse = {
+  list: AdminUserSummary[];
+  total: number;
+};
+
+export type AdminUsageResponse = {
+  from: string;
+  to: string;
+  uploadCount: number;
+  parseCount: number;
+  qaCount: number;
+};
+
+export type AdminParseFailure = {
+  paperId: Id;
+  originalFilename: string;
+  knowledgeBaseId: Id;
+  ownerUsername: string;
+  errorCode: string;
+  errorMessage: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+};
+
+export type AdminParseFailureListResponse = {
+  list: AdminParseFailure[];
+  total: number;
+};
+
+export type AdminBuiltinKnowledgeBaseRequest = {
+  name: string;
+  researchArea: string;
+  description: string;
+  tags: string[];
+  domain: string;
+};
+
+export type AdminBuiltinKnowledgeBaseResponse = {
+  id: Id;
+  name: string;
+  researchArea: string;
+  description: string;
+  tags: string[];
+  domain: string;
+  isBuiltin: boolean;
+};

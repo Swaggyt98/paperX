@@ -75,11 +75,12 @@ class PaperApiTest {
         jdbcTemplate.update("delete from users");
 
         jdbcTemplate.update(
-                "insert into users (id, username, password_hash, status, paid_enabled, created_at) values (?, ?, ?, ?, ?, current_timestamp)",
+                "insert into users (id, username, password_hash, status, paid_enabled, whitelist_enabled, created_at) values (?, ?, ?, ?, ?, ?, current_timestamp)",
                 1001L,
                 "demo",
                 passwordEncoder.encode("password123"),
                 "ENABLED",
+                true,
                 true
         );
         jdbcTemplate.update("insert into roles (id, code, name) values (?, ?, ?)", 2001L, "USER", "User");
@@ -222,11 +223,12 @@ class PaperApiTest {
     @Test
     void listPapersRejectsOtherUserKnowledgeBase() throws Exception {
         jdbcTemplate.update(
-                "insert into users (id, username, password_hash, status, paid_enabled, created_at) values (?, ?, ?, ?, ?, current_timestamp)",
+                "insert into users (id, username, password_hash, status, paid_enabled, whitelist_enabled, created_at) values (?, ?, ?, ?, ?, ?, current_timestamp)",
                 1002L,
                 "other",
                 passwordEncoder.encode("password123"),
                 "ENABLED",
+                true,
                 true
         );
         jdbcTemplate.update(
@@ -304,6 +306,38 @@ class PaperApiTest {
                 .andExpect(jsonPath("$.paragraphs[0].text").value("First parsed paragraph."));
     }
 
+
+    /**
+     * PAPER-INT-001: re-uploading the same PDF to the same knowledge base
+     * must be rejected with PAPER_DUPLICATE, must NOT create a second paper
+     * row, and must NOT create a new parse task or RabbitMQ message.
+     */
+    @Test
+    void uploadDuplicatePdfReturnsPaperDuplicateConflict() throws Exception {
+        byte[] pdfBytes = "%PDF-1.7\nduplicate-paper-payload".getBytes(StandardCharsets.UTF_8);
+        MockMultipartFile first = new MockMultipartFile("file", "dup.pdf", "application/pdf", pdfBytes);
+        MockMultipartFile second = new MockMultipartFile("file", "dup.pdf", "application/pdf", pdfBytes);
+        mockMvc.perform(multipart("/api/v1/knowledge-bases/{kbId}/papers", 3001L)
+                        .file(first)
+                        .param("copyrightConfirmed", "true")
+                        .header("Authorization", "Bearer " + login("demo")))
+                .andExpect(status().isOk());
+        Integer papersBefore = jdbcTemplate.queryForObject("select count(*) from papers", Integer.class);
+        Integer tasksBefore = jdbcTemplate.queryForObject("select count(*) from paper_parse_tasks", Integer.class);
+        mockMvc.perform(multipart("/api/v1/knowledge-bases/{kbId}/papers", 3001L)
+                        .file(second)
+                        .param("copyrightConfirmed", "true")
+                        .header("Authorization", "Bearer " + login("demo")))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PAPER_DUPLICATE"))
+                .andExpect(jsonPath("$.paperId").isNumber())
+                .andExpect(jsonPath("$.parseTaskId").isNumber())
+                .andExpect(jsonPath("$.paperStatus").value("PROCESSING"));
+        Integer papersAfter = jdbcTemplate.queryForObject("select count(*) from papers", Integer.class);
+        Integer tasksAfter = jdbcTemplate.queryForObject("select count(*) from paper_parse_tasks", Integer.class);
+        assertThat(papersAfter).isEqualTo(papersBefore);
+        assertThat(tasksAfter).isEqualTo(tasksBefore);
+    }
     @Test
     void streamPaperFileReturnsOwnedPdf() throws Exception {
         jdbcTemplate.update(
@@ -335,11 +369,12 @@ class PaperApiTest {
     @Test
     void streamPaperFileRejectsOtherUser() throws Exception {
         jdbcTemplate.update(
-                "insert into users (id, username, password_hash, status, paid_enabled, created_at) values (?, ?, ?, ?, ?, current_timestamp)",
+                "insert into users (id, username, password_hash, status, paid_enabled, whitelist_enabled, created_at) values (?, ?, ?, ?, ?, ?, current_timestamp)",
                 1002L,
                 "other",
                 passwordEncoder.encode("password123"),
                 "ENABLED",
+                true,
                 true
         );
         jdbcTemplate.update(

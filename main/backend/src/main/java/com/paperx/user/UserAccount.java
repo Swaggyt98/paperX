@@ -8,6 +8,7 @@ public record UserAccount(
         String passwordHash,
         String status,
         boolean paidEnabled,
+        boolean whitelistEnabled,
         List<String> roles
 ) {
     public boolean enabled() {

@@ -47,8 +47,8 @@ class GraphApiTest {
         jdbcTemplate.update("delete from users");
 
         jdbcTemplate.update(
-                "insert into users (id, username, password_hash, status, paid_enabled, created_at) values (?, ?, ?, ?, ?, current_timestamp)",
-                1001L, "demo", "hash", "ENABLED", true);
+                "insert into users (id, username, password_hash, status, paid_enabled, whitelist_enabled, created_at) values (?, ?, ?, ?, ?, ?, current_timestamp)",
+                1001L, "demo", "hash", "ENABLED", true, true);
         jdbcTemplate.update(
                 """
                         insert into knowledge_bases
@@ -95,8 +95,8 @@ class GraphApiTest {
     void getReturnsForbiddenForKbNotOwnedByUser() throws Exception {
         // Create KB owned by a different user
         jdbcTemplate.update(
-                "insert into users (id, username, password_hash, status, paid_enabled, created_at) values (?, ?, ?, ?, ?, current_timestamp)",
-                9999L, "other", "hash", "ENABLED", true);
+                "insert into users (id, username, password_hash, status, paid_enabled, whitelist_enabled, created_at) values (?, ?, ?, ?, ?, ?, current_timestamp)",
+                9999L, "other", "hash", "ENABLED", true, true);
         jdbcTemplate.update(
                 "insert into knowledge_bases (id, owner_id, name, research_area, description, tags_json, visibility, domain, created_at, updated_at) values (?, ?, ?, ?, ?, ?, ?, ?, current_timestamp, current_timestamp)",
                 3002L, 9999L, "Other", "X", "Other KB", "[]", "PRIVATE", "x");

@@ -47,7 +47,7 @@ public class AuthService {
         return new LoginResponse(
                 jwtService.createAccessToken(user),
                 jwtService.createRefreshToken(user, refreshTokenId),
-                new UserProfileResponse(user.id(), user.username(), user.roles(), user.paidEnabled())
+                new UserProfileResponse(user.id(), user.username(), user.roles(), user.paidEnabled(), user.whitelistEnabled())
         );
     }
 
@@ -77,7 +77,7 @@ public class AuthService {
         return new LoginResponse(
                 jwtService.createAccessToken(user),
                 request.refreshToken(),
-                new UserProfileResponse(user.id(), user.username(), user.roles(), user.paidEnabled())
+                new UserProfileResponse(user.id(), user.username(), user.roles(), user.paidEnabled(), user.whitelistEnabled())
         );
     }
 }
