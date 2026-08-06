@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { AppShell } from "@/components/app/AppShell";
 import { PaperList } from "@/components/paper/PaperList";
+import { PaperTagFilter } from "@/components/paper/PaperTagFilter";
 import { PaperUploadPanel } from "@/components/paper/PaperUploadPanel";
 import { AskEntryPanel } from "@/components/qa/AskEntryPanel";
 import { apiClient, ApiClientError } from "@/lib/api";
@@ -22,28 +23,33 @@ export default function KnowledgeBaseWorkbenchPage() {
   const [selected, setSelected] = useState<Set<Id>>(new Set());
   const [deleting, setDeleting] = useState(false);
   const [deleteErrorCode, setDeleteErrorCode] = useState<string | null>(null);
+  const [tagFilter, setTagFilter] = useState<string[]>([]);
   const refreshId = useRef(0);
   const processingCount = useMemo(() => papers.filter((p) => p.status === "PROCESSING").length, [papers]);
 
   const loadPapers = useCallback(async () => {
     const requestId = ++refreshId.current;
     try {
-      const response = await apiClient.listPapers(kbId);
-      if (requestId === refreshId.current) { setPapers(response.list); setLoadErrorCode(null); }
+      const response = await apiClient.listPapers(kbId, tagFilter);
+      if (requestId === refreshId.current) {
+        setPapers(response.list);
+        setLoadErrorCode(null);
+      }
     } catch (error) {
       if (requestId === refreshId.current) setLoadErrorCode(error instanceof ApiClientError ? error.code : "PAPER_LOAD_FAILED");
       throw error;
     }
-  }, [kbId]);
+  }, [kbId, tagFilter]);
 
   useEffect(() => {
     if (!hasAccessToken()) { router.replace("/login"); return; }
+    setLoading(true);
     loadPapers().catch(() => undefined).finally(() => setLoading(false));
   }, [loadPapers, router]);
 
   useEffect(() => {
     if (processingCount === 0) return;
-    let cancelled = false; let timer;
+    let cancelled = false; let timer: number | undefined;
     const poll = async () => { try { await loadPapers(); } catch {} finally { if (!cancelled) timer = window.setTimeout(poll, 5000); } };
     timer = window.setTimeout(poll, 5000);
     return () => { cancelled = true; if (timer !== undefined) window.clearTimeout(timer); };
@@ -81,13 +87,14 @@ export default function KnowledgeBaseWorkbenchPage() {
         <span className="meta">共 {papers.length} 篇论文</span>
         {processingCount > 0 && <span className="status-badge status-processing">{processingCount} 篇解析中</span>}
       </section>
+      <PaperTagFilter knowledgeBaseId={kbId} selected={tagFilter} onChange={setTagFilter} />
       <section className="toolbar">
         <AskEntryPanel kbId={kbId} />
         <button className="button button-secondary" type="button" onClick={() => router.push(`/knowledge-bases/${kbId}/graph`)}>查看关系图</button>
         {manageMode ? (
           <div className="manage-actions">
             <button className="button button-danger" type="button" disabled={deleting || selected.size === 0} onClick={handleBatchDelete}>
-              {deleting ? "正在删除\u2026" : `删除所选 (${selected.size})`}
+              {deleting ? "正在删除…" : `删除所选 (${selected.size})`}
             </button>
             <button className="button button-secondary" type="button" disabled={deleting} onClick={handleToggleManage}>完成</button>
           </div>

@@ -64,6 +64,7 @@ export type Paper = {
   createdAt?: string;
   errorCode?: string;
   errorMessage?: string;
+  tags?: string[];
 };
 
 export type PaperParagraph = {
@@ -229,4 +230,10 @@ export type AdminBuiltinKnowledgeBaseResponse = {
   tags: string[];
   domain: string;
   isBuiltin: boolean;
+};export type PaperTagCandidatesResponse = {
+  tags: string[];
+};
+export type PaperTagsResponse = {
+  paper: Paper;
+  candidates: string[];
 };

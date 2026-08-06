@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.lenient;
 
 import java.io.ByteArrayInputStream;
+import java.util.List;
 import java.time.Instant;
 import java.util.Optional;
 
@@ -34,9 +35,7 @@ class PaperPageRendererTest {
     }
 
     private PaperResponse parsedPaper(int pageCount) {
-        return new PaperResponse(
-                1L, 1L, 1L, "sample.pdf", "application/pdf", 1024L,
-                "PARSED", pageCount, Instant.now());
+        return new PaperResponse(1L, 1L, 1L, "sample.pdf", "application/pdf", 1024L, "PARSED", pageCount, Instant.now(), List.of());
     }
 
     @Test
@@ -94,9 +93,7 @@ class PaperPageRendererTest {
     @Test
     void rejectsUnparsedPaper() {
         lenient().when(repository.findFileAccessById(1L)).thenReturn(Optional.of(ownedAccess()));
-        PaperResponse pending = new PaperResponse(
-                1L, 1L, 1L, "sample.pdf", "application/pdf", 1024L,
-                "PROCESSING", null, Instant.now());
+        PaperResponse pending = new PaperResponse(1L, 1L, 1L, "sample.pdf", "application/pdf", 1024L, "PROCESSING", null, Instant.now(), List.of());
         lenient().when(repository.findById(1L)).thenReturn(Optional.of(pending));
 
         PaperPageRenderer renderer = new PaperPageRenderer(objectStorage, repository);

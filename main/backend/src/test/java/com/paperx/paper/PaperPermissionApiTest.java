@@ -80,7 +80,7 @@ class PaperPermissionApiTest {
         jdbcTemplate.update("insert into roles (id, code, name) values (2001, 'USER', 'User')");
         jdbcTemplate.update("insert into roles (id, code, name) values (2002, 'ROOT', 'Root')");
 
-        // Paid, whitelisted user ¡ª control case for USER-API-003.
+        // Paid, whitelisted user - æ–¤æ‹· control case for USER-API-003.
         jdbcTemplate.update(
                 "insert into users (id, username, password_hash, status, paid_enabled, whitelist_enabled, created_at) values (?, ?, ?, ?, ?, ?, current_timestamp)",
                 PAID_USER_ID,
@@ -92,7 +92,7 @@ class PaperPermissionApiTest {
         );
         jdbcTemplate.update("insert into user_roles (user_id, role_id) values (?, ?)", PAID_USER_ID, 2001L);
 
-        // Free, non-whitelisted user ¡ª target case for USER-API-003.
+        // Free, non-whitelisted user - æ–¤æ‹· target case for USER-API-003.
         jdbcTemplate.update(
                 "insert into users (id, username, password_hash, status, paid_enabled, whitelist_enabled, created_at) values (?, ?, ?, ?, ?, ?, current_timestamp)",
                 FREE_USER_ID,
@@ -104,7 +104,7 @@ class PaperPermissionApiTest {
         );
         jdbcTemplate.update("insert into user_roles (user_id, role_id) values (?, ?)", FREE_USER_ID, 2001L);
 
-        // ROOT user ¡ª proves the role bypass still works.
+        // ROOT user - æ–¤æ‹· proves the role bypass still works.
         jdbcTemplate.update(
                 "insert into users (id, username, password_hash, status, paid_enabled, whitelist_enabled, created_at) values (?, ?, ?, ?, ?, ?, current_timestamp)",
                 ROOT_USER_ID,
@@ -237,7 +237,7 @@ class PaperPermissionApiTest {
     void whitelistRevocationTakesEffectWithoutReLogin() throws Exception {
         // USER-INT-001: alice is whitelisted at login time, gets a JWT, then
         // an admin flips whitelist_enabled to false. The next upload with the
-        // SAME access token must be rejected ¡ª proving JwtService does not
+        // SAME access token must be rejected - æ–¤æ‹· proving JwtService does not
         // cache permissions and PaperService re-reads the user row on every
         // request.
         String aliceToken = login("alice");

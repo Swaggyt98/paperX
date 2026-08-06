@@ -53,12 +53,12 @@ class GraphRepositoryTest {
             jdbcTemplate.update(
                     """
                             insert into papers
-                            (id, knowledge_base_id, owner_id, original_filename, object_key, content_type, file_size, status, page_count, created_at)
-                            values (?, ?, ?, ?, ?, ?, ?, ?, ?, current_timestamp)
+                            (id, knowledge_base_id, owner_id, original_filename, object_key, content_type, file_size, status, page_count, created_at, tags_json)
+                            values (?, ?, ?, ?, ?, ?, ?, ?, ?, current_timestamp, ?)
                             """,
                     pid, 3001L, 1001L, "p.pdf",
                     "knowledge-bases/3001/papers/test/p" + pid + ".pdf",
-                    "application/pdf", 100L, "PARSED", 1);
+                    "application/pdf", 100L, "PARSED", 1, "[]");
         }
     }
 

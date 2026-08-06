@@ -8,6 +8,7 @@ import com.paperx.citation.CitationForbiddenException;
 import com.paperx.citation.CitationNotFoundException;
 import com.paperx.knowledgebase.KnowledgeBaseForbiddenException;
 import com.paperx.paper.PaperCopyrightRequiredException;
+import com.paperx.paper.PaperTagsUpdateException;
 import com.paperx.paper.PaperStructuredCardInvalidStatusException;
 import com.paperx.paper.PaperDuplicateException;
 import com.paperx.paper.PaperPageRenderer;
@@ -94,6 +95,11 @@ public class GlobalExceptionHandler {
                 .body(new ApiError("ADMIN_ROLE_INVALID", "Unknown role code supplied."));
     }
 
+    @ExceptionHandler(PaperTagsUpdateException.class)
+    ResponseEntity<ApiError> handlePaperTagsUpdate(PaperTagsUpdateException ex) {
+        return ResponseEntity.badRequest()
+                .body(new ApiError("PAPER_TAGS_INVALID", ex.getMessage()));
+    }
     @ExceptionHandler(com.paperx.paper.PaperPermissionDeniedException.class)
     ResponseEntity<ApiError> handlePaperPermissionDenied() {
         return ResponseEntity.status(HttpStatus.FORBIDDEN)

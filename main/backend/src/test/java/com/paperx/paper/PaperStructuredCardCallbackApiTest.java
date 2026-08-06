@@ -61,14 +61,14 @@ class PaperStructuredCardCallbackApiTest {
                         (id, owner_id, name, research_area, description, tags_json, visibility, domain, created_at, updated_at)
                         values (?, ?, ?, ?, ?, ?, ?, ?, current_timestamp, current_timestamp)
                         """,
-                3001L, 1001L, "kb", "ml", null, null, "PRIVATE", null);
+                3001L, 1001L, "kb", "ml", "", "[]", "PRIVATE", "cs");
         jdbcTemplate.update(
                 """
                         insert into papers
-                        (id, knowledge_base_id, owner_id, original_filename, object_key, content_type, file_size, status, page_count, created_at)
-                        values (?, ?, ?, ?, ?, ?, ?, ?, ?, current_timestamp)
+                        (id, knowledge_base_id, owner_id, original_filename, object_key, content_type, file_size, status, page_count, created_at, tags_json)
+                        values (?, ?, ?, ?, ?, ?, ?, ?, ?, current_timestamp, ?)
                         """,
-                PAPER_ID, 3001L, 1001L, "p.pdf", "k/p.pdf", "application/pdf", 100L, "PARSED", 1);
+                PAPER_ID, 3001L, 1001L, "p.pdf", "k/p.pdf", "application/pdf", 100L, "PARSED", 1, "[]");
         cardService.initPending(PAPER_ID);
     }
 
@@ -132,7 +132,7 @@ class PaperStructuredCardCallbackApiTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(body)))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.errorCode").value("CARD_INVALID_REQUEST"));
+                .andExpect(jsonPath("$.code").value("CARD_INVALID_REQUEST"));
     }
 
     @Test
@@ -145,7 +145,7 @@ class PaperStructuredCardCallbackApiTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(body)))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.errorCode").value("CARD_INVALID_REQUEST"));
+                .andExpect(jsonPath("$.code").value("CARD_INVALID_REQUEST"));
     }
 
     @Test
@@ -158,6 +158,6 @@ class PaperStructuredCardCallbackApiTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(body)))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.errorCode").value("CARD_INVALID_REQUEST"));
+                .andExpect(jsonPath("$.code").value("CARD_INVALID_REQUEST"));
     }
 }

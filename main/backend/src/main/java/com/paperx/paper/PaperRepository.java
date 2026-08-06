@@ -1,16 +1,16 @@
 package com.paperx.paper;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.stereotype.Repository;
-import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.PreparedStatement;
 import java.sql.Statement;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import java.sql.Types;
 import java.sql.Types;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -65,7 +65,7 @@ public class PaperRepository {
                 statement.setString(7, fileHash);
                 return statement;
             }, keyHolder);
-        } catch (org.springframework.dao.DuplicateKeyException duplicate) {
+        } catch (DuplicateKeyException duplicate) {
             throw duplicate;
         }
         Number key = keyHolder.getKey();
@@ -92,47 +92,27 @@ public class PaperRepository {
         return key.longValue();
     }
 
-    public List<PaperResponse> findByKnowledgeBaseId(Long knowledgeBaseId) {
-        return jdbcTemplate.query(
-                """
-                        select id, knowledge_base_id, owner_id, original_filename, content_type, file_size, status, page_count, created_at
-                        from papers
-                        where knowledge_base_id = ?
-                        order by id desc
-                        """,
-                (rs, rowNum) -> new PaperResponse(
-                        rs.getLong("id"),
-                        rs.getLong("knowledge_base_id"),
-                        rs.getLong("owner_id"),
-                        rs.getString("original_filename"),
-                        rs.getString("content_type"),
-                        rs.getLong("file_size"),
-                        rs.getString("status"),
-                        (Integer) rs.getObject("page_count"),
-                        rs.getTimestamp("created_at").toInstant()
-                ),
-                knowledgeBaseId
-        );
+    public List<PaperResponse> findByKnowledgeBaseId(Long knowledgeBaseId, List<String> tagFilters) {
+        StringBuilder sql = new StringBuilder("""
+                select id, knowledge_base_id, owner_id, original_filename, content_type, file_size, status, page_count, created_at, tags_json
+                from papers
+                where knowledge_base_id = ?
+                """);
+        List<Object> args = new ArrayList<>();
+        args.add(knowledgeBaseId);
+        appendTagPredicates(sql, args, tagFilters);
+        sql.append(" order by id desc");
+        return jdbcTemplate.query(sql.toString(), (rs, rowNum) -> mapPaper(rs), args.toArray());
     }
 
     public Optional<PaperResponse> findById(Long paperId) {
         return jdbcTemplate.query(
                 """
-                        select id, knowledge_base_id, owner_id, original_filename, content_type, file_size, status, page_count, created_at
+                        select id, knowledge_base_id, owner_id, original_filename, content_type, file_size, status, page_count, created_at, tags_json
                         from papers
                         where id = ?
                         """,
-                (rs, rowNum) -> new PaperResponse(
-                        rs.getLong("id"),
-                        rs.getLong("knowledge_base_id"),
-                        rs.getLong("owner_id"),
-                        rs.getString("original_filename"),
-                        rs.getString("content_type"),
-                        rs.getLong("file_size"),
-                        rs.getString("status"),
-                        (Integer) rs.getObject("page_count"),
-                        rs.getTimestamp("created_at").toInstant()
-                ),
+                (rs, rowNum) -> mapPaper(rs),
                 paperId
         ).stream().findFirst();
     }
@@ -193,67 +173,51 @@ public class PaperRepository {
             String errorCode,
             String errorMessage
     ) {
-        int updated = jdbcTemplate.update(
+        jdbcTemplate.update(
                 """
                         update papers
                         set embedding_status = ?,
                             embedding_version = ?,
                             embedding_error_code = ?,
                             embedding_error_message = ?,
-                            indexed_at = case when ? = 'SUCCEEDED' then current_timestamp else null end
+                            indexed_at = case when ? = 'SUCCEEDED' then current_timestamp else indexed_at end
                         where id = ?
                         """,
                 status.name(),
                 embeddingVersion,
-                status == PaperEmbeddingStatus.FAILED ? errorCode : null,
-                status == PaperEmbeddingStatus.FAILED ? errorMessage : null,
+                errorCode,
+                errorMessage,
                 status.name(),
                 paperId
         );
-        if (updated == 0) {
-            throw new IllegalArgumentException("Paper not found.");
-        }
     }
 
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void markEmbeddingPublishFailed(Long paperId) {
-        updateEmbeddingStatus(
-                paperId,
-                PaperEmbeddingStatus.FAILED,
-                null,
-                "EMB_PUBLISH_FAILED",
-                "Embedding message could not be published."
+    public List<String> findTagsByKnowledgeBaseId(Long knowledgeBaseId) {
+        return jdbcTemplate.query(
+                "select distinct json_unquote(json_extract(tags_json, concat('$[', idx, ']'))) as tag\n" +
+                        "from papers\n" +
+                        "join (select 0 as idx union all select 1 union all select 2 union all select 3 union all select 4\n" +
+                        "      union all select 5 union all select 6 union all select 7 union all select 8 union all select 9) indexes\n" +
+                        "where knowledge_base_id = ?\n" +
+                        "  and json_unquote(json_extract(tags_json, concat('$[', idx, ']'))) is not null\n" +
+                        "order by tag",
+                (rs, rowNum) -> rs.getString("tag"),
+                knowledgeBaseId
         );
     }
 
     @Transactional
-    public int batchDelete(List<Long> paperIds, Long ownerId) {
-        if (paperIds == null || paperIds.isEmpty()) {
-            return 0;
-        }
-        // Verify ownership and count matching papers
-        String placeholders = paperIds.stream().map(id -> "?").collect(Collectors.joining(","));
-        List<Object> args = new ArrayList<>();
-        args.add(ownerId);
-        args.addAll(paperIds);
-        Integer matchCount = jdbcTemplate.queryForObject(
-                "select count(*) from papers where owner_id = ? and id in (" + placeholders + ")",
-                Integer.class, args.toArray());
-        if (matchCount == null || matchCount != paperIds.size()) {
-            throw new IllegalArgumentException("One or more papers not found or not owned by user.");
-        }
-        // Delete parse tasks, paragraphs, then papers
-        jdbcTemplate.update(
-                "delete from paper_parse_tasks where paper_id in (" + placeholders + ")",
-                paperIds.toArray());
-        jdbcTemplate.update(
-                "delete from paper_paragraphs where paper_id in (" + placeholders + ")",
-                paperIds.toArray());
-        jdbcTemplate.update(
-                "delete from papers where id in (" + placeholders + ")",
-                paperIds.toArray());
-        return matchCount;
+    public boolean updateTags(Long paperId, List<String> tags) {
+        String tagsJson = writeTagsJson(tags);
+        int updated = jdbcTemplate.update(
+                "update papers set tags_json = cast(? as json) where id = ?",
+                tagsJson,
+                paperId
+        );
+        return updated == 1;
     }
+
+
 
     public boolean markParseSucceeded(
             Long taskId,
@@ -282,7 +246,7 @@ public class PaperRepository {
                 pageCount,
                 paperId
         );
-        replaceParagraphs(paperId, paragraphs == null ? Collections.emptyList() : paragraphs);
+        replaceParagraphs(paperId, paragraphs == null ? java.util.Collections.emptyList() : paragraphs);
         return true;
     }
 
@@ -300,25 +264,84 @@ public class PaperRepository {
         }
         jdbcTemplate.update("update papers set status = 'FAILED' where id = ?", paperId);
     }
-    
+
+    public void markEmbeddingPublishFailed(Long paperId) {
+        updateEmbeddingStatus(
+                paperId,
+                PaperEmbeddingStatus.FAILED,
+                null,
+                "EMB_PUBLISH_FAILED",
+                "Embedding message could not be published."
+        );
+    }
+
+    public JdbcTemplate jdbcTemplateForInternalUse() {
+        return jdbcTemplate;
+    }
+
+    public ObjectMapper objectMapperForInternalUse() {
+        return objectMapper;
+    }
+    private static void appendTagPredicates(StringBuilder sql, List<Object> args, List<String> tagFilters) {
+        if (tagFilters == null || tagFilters.isEmpty()) {
+            return;
+        }
+        for (String tag : tagFilters) {
+            if (tag == null || tag.isBlank()) {
+                continue;
+            }
+            sql.append(" and json_contains(tags_json, json_quote(?))");
+            args.add(tag);
+        }
+    }
+
+    private PaperResponse mapPaper(java.sql.ResultSet rs) throws java.sql.SQLException {
+        return new PaperResponse(
+                rs.getLong("id"),
+                rs.getLong("knowledge_base_id"),
+                rs.getLong("owner_id"),
+                rs.getString("original_filename"),
+                rs.getString("content_type"),
+                rs.getLong("file_size"),
+                rs.getString("status"),
+                (Integer) rs.getObject("page_count"),
+                rs.getTimestamp("created_at").toInstant(),
+                readTags(rs.getString("tags_json"))
+        );
+    }
+
+    private String writeTagsJson(List<String> tags) {
+        if (tags == null) {
+            throw new IllegalArgumentException("Tags payload must not be null");
+        }
+        try {
+            return objectMapper.writeValueAsString(tags);
+        } catch (Exception exception) {
+            throw new IllegalStateException("Failed to serialize paper tags.", exception);
+        }
+    }
+
+    private List<String> readTags(String tagsJson) {
+        if (tagsJson == null || tagsJson.isBlank()) {
+            return new ArrayList<>();
+        }
+        try {
+            List<String> values = objectMapper.readValue(tagsJson, new TypeReference<>() {
+            });
+            return values == null ? new ArrayList<>() : values;
+        } catch (Exception exception) {
+            throw new IllegalStateException("Failed to deserialize paper tags.", exception);
+        }
+    }
+
     public Optional<PaperResponse> findByKnowledgeBaseIdAndFileHash(Long knowledgeBaseId, String fileHash) {
         return jdbcTemplate.query(
                 """
-                        select id, knowledge_base_id, owner_id, original_filename, content_type, file_size, status, page_count, created_at
+                        select id, knowledge_base_id, owner_id, original_filename, content_type, file_size, status, page_count, created_at, tags_json
                         from papers
                         where knowledge_base_id = ? and file_hash = ?
                         """,
-                (rs, rowNum) -> new PaperResponse(
-                        rs.getLong("id"),
-                        rs.getLong("knowledge_base_id"),
-                        rs.getLong("owner_id"),
-                        rs.getString("original_filename"),
-                        rs.getString("content_type"),
-                        rs.getLong("file_size"),
-                        rs.getString("status"),
-                        (Integer) rs.getObject("page_count"),
-                        rs.getTimestamp("created_at").toInstant()
-                ),
+                (rs, rowNum) -> mapPaper(rs),
                 knowledgeBaseId,
                 fileHash
         ).stream().findFirst();
