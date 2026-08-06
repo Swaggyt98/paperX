@@ -5,15 +5,22 @@ import com.paperx.deletion.DeletionService;
 import com.paperx.user.UserAccount;
 import com.paperx.user.UserAccountRepository;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 @Service
@@ -21,25 +28,29 @@ public class PaperService {
     static final String PARSE_EXCHANGE = "paperx.paper.parse";
     static final String PARSE_ROUTING_KEY = "paper.parse.requested";
     private static final long MAX_FILE_SIZE = 200L * 1024L * 1024L;
+    private static final int SHA256_BUFFER_BYTES = 16 * 1024;
 
     private final UserAccountRepository userAccountRepository;
     private final PaperRepository paperRepository;
     private final PaperObjectStorage paperObjectStorage;
     private final RabbitTemplate rabbitTemplate;
     private final DeletionService deletionService;
+    private final PaperStructuredCardService paperStructuredCardService;
 
     public PaperService(
             UserAccountRepository userAccountRepository,
             PaperRepository paperRepository,
             PaperObjectStorage paperObjectStorage,
             RabbitTemplate rabbitTemplate,
-            DeletionService deletionService
+            DeletionService deletionService,
+            PaperStructuredCardService paperStructuredCardService
     ) {
         this.userAccountRepository = userAccountRepository;
         this.paperRepository = paperRepository;
         this.paperObjectStorage = paperObjectStorage;
         this.rabbitTemplate = rabbitTemplate;
         this.deletionService = deletionService;
+        this.paperStructuredCardService = paperStructuredCardService;
     }
 
     public PaperUploadResponse upload(Long knowledgeBaseId, boolean copyrightConfirmed, MultipartFile file, String username) {
@@ -55,23 +66,41 @@ public class PaperService {
 
         UserAccount user = userAccountRepository.findByUsername(username)
                 .orElseThrow(() -> new UsernameNotFoundException(username));
+        if (!user.whitelistEnabled() && !user.roles().contains("ROOT")) {
+            throw new PaperPermissionDeniedException();
+        }
         Long ownerId = paperRepository.findKnowledgeBaseOwnerId(knowledgeBaseId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Knowledge base not found."));
         if (!ownerId.equals(user.id())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Knowledge base forbidden.");
         }
 
+        String fileHash = computeSha256(file);
+        Optional<PaperResponse> existing = paperRepository.findByKnowledgeBaseIdAndFileHash(knowledgeBaseId, fileHash);
+        if (existing.isPresent()) {
+            throw duplicateFor(existing.get());
+        }
+
         String filename = file.getOriginalFilename() == null ? "paper.pdf" : file.getOriginalFilename();
         String objectKey = "knowledge-bases/" + knowledgeBaseId + "/papers/" + UUID.randomUUID() + "/" + filename;
         paperObjectStorage.store(objectKey, file);
-        Long paperId = paperRepository.createPaper(
-                knowledgeBaseId,
-                user.id(),
-                filename,
-                objectKey,
-                file.getContentType() == null ? "application/pdf" : file.getContentType(),
-                file.getSize()
-        );
+
+        Long paperId;
+        try {
+            paperId = paperRepository.createPaper(
+                    knowledgeBaseId,
+                    user.id(),
+                    filename,
+                    objectKey,
+                    file.getContentType() == null ? "application/pdf" : file.getContentType(),
+                    file.getSize(),
+                    fileHash
+            );
+        } catch (DuplicateKeyException raceLost) {
+            Optional<PaperResponse> winner = paperRepository.findByKnowledgeBaseIdAndFileHash(knowledgeBaseId, fileHash);
+            bestEffortDelete(objectKey);
+            throw duplicateFor(winner.orElseThrow(() -> new PaperDuplicateException(0L, 0L, "PROCESSING")));
+        }
         Long parseTaskId = paperRepository.createParseTask(paperId);
         rabbitTemplate.convertAndSend(
                 PARSE_EXCHANGE,
@@ -79,6 +108,38 @@ public class PaperService {
                 new PaperParseMessage(paperId, parseTaskId, knowledgeBaseId, objectKey)
         );
         return new PaperUploadResponse(paperId, parseTaskId, "PROCESSING");
+    }
+
+    private PaperDuplicateException duplicateFor(PaperResponse existing) {
+        Long parseTaskId = paperRepository.findLatestParseTaskIdByPaperId(existing.id()).orElse(0L);
+        return new PaperDuplicateException(existing.id(), parseTaskId, existing.status());
+    }
+
+    private void bestEffortDelete(String objectKey) {
+        try {
+            paperObjectStorage.remove(objectKey);
+        } catch (RuntimeException ignored) {
+            // Cleanup is best-effort; idempotent clean-up runs on the deletion pipeline if the object lingers.
+        }
+    }
+
+    static String computeSha256(MultipartFile file) {
+        MessageDigest digest;
+        try {
+            digest = MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 is unavailable in this JRE.", ex);
+        }
+        try (InputStream stream = file.getInputStream()) {
+            byte[] buffer = new byte[SHA256_BUFFER_BYTES];
+            int read;
+            while ((read = stream.read(buffer)) != -1) {
+                digest.update(buffer, 0, read);
+            }
+        } catch (IOException ex) {
+            throw new IllegalStateException("Failed to read upload stream for hashing.", ex);
+        }
+        return HexFormat.of().formatHex(digest.digest());
     }
 
     public PaperListResponse list(Long knowledgeBaseId, String username) {
@@ -102,8 +163,12 @@ public class PaperService {
         if (!paper.ownerId().equals(user.id())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Paper forbidden.");
         }
-        return new PaperDetailResponse(paper, paperRepository.findParagraphsByPaperId(paperId));
+        PaperStructuredCardResponse card = paperStructuredCardService.getByPaperId(paperId)
+                .map(PaperStructuredCardResponse::from)
+                .orElse(null);
+        return new PaperDetailResponse(paper, paperRepository.findParagraphsByPaperId(paperId), card);
     }
+
     public OpenPaperFile openFile(Long paperId, String username) {
         UserAccount user = userAccountRepository.findByUsername(username)
                 .orElseThrow(() -> new UsernameNotFoundException(username));
@@ -127,7 +192,6 @@ public class PaperService {
             java.io.InputStream stream
     ) {
     }
-
 
     public Map<String, Object> batchDelete(List<Long> paperIds, String username) {
         UserAccount user = userAccountRepository.findByUsername(username)

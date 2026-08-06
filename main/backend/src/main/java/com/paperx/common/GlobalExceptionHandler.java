@@ -2,10 +2,14 @@ package com.paperx.common;
 
 import com.paperx.auth.InvalidCredentialsException;
 import com.paperx.auth.AuthTokenInvalidException;
+import com.paperx.admin.AdminForbiddenException;
+import com.paperx.admin.AdminRoleInvalidException;
 import com.paperx.citation.CitationForbiddenException;
 import com.paperx.citation.CitationNotFoundException;
 import com.paperx.knowledgebase.KnowledgeBaseForbiddenException;
 import com.paperx.paper.PaperCopyrightRequiredException;
+import com.paperx.paper.PaperStructuredCardInvalidStatusException;
+import com.paperx.paper.PaperDuplicateException;
 import com.paperx.paper.PaperPageRenderer;
 import com.paperx.paper.PaperTooLargeException;
 import com.paperx.paper.PaperTypeInvalidException;
@@ -20,6 +24,8 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
+
+import java.util.Map;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -71,6 +77,11 @@ public class GlobalExceptionHandler {
                 .body(new ApiError("PAPER_RENDER_INVALID_WIDTH", ex.getMessage()));
     }
 
+    @ExceptionHandler(com.paperx.paper.PaperPermissionDeniedException.class)
+    ResponseEntity<ApiError> handlePaperPermissionDenied() {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                .body(new ApiError("PAPER_PERMISSION_DENIED", "User is not allowed to upload papers."));
+    }
     @ExceptionHandler(PaperCopyrightRequiredException.class)
     ResponseEntity<ApiError> handleCopyrightRequired() {
         return ResponseEntity.badRequest()
@@ -93,6 +104,18 @@ public class GlobalExceptionHandler {
     ResponseEntity<ApiError> handleMaxUploadSizeExceeded() {
         return ResponseEntity.badRequest()
                 .body(new ApiError("PAPER_TOO_LARGE", "PDF file is too large."));
+    }
+
+    @ExceptionHandler(PaperDuplicateException.class)
+    ResponseEntity<Map<String, Object>> handlePaperDuplicate(PaperDuplicateException ex) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(new PaperDuplicateError(
+                        "PAPER_DUPLICATE",
+                        "A paper with the same SHA-256 already exists in this knowledge base.",
+                        ex.paperId(),
+                        ex.parseTaskId(),
+                        ex.paperStatus()
+                ).toBody());
     }
 
     @ExceptionHandler(KnowledgeBaseForbiddenException.class)
@@ -131,6 +154,23 @@ public class GlobalExceptionHandler {
                 .body(new ApiError("CITE_NOT_FOUND", "Citation was not found."));
     }
 
+
+    @ExceptionHandler(PaperStructuredCardInvalidStatusException.class)
+    ResponseEntity<ApiError> handleCardInvalidStatus(PaperStructuredCardInvalidStatusException ex) {
+        return ResponseEntity.badRequest()
+                .body(new ApiError("CARD_INVALID_REQUEST", ex.getMessage()));
+    }
+    @ExceptionHandler(AdminForbiddenException.class)
+    ResponseEntity<ApiError> handleAdminForbidden() {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                .body(new ApiError("ADMIN_FORBIDDEN", "Admin operation forbidden."));
+    }
+
+    @ExceptionHandler(AdminRoleInvalidException.class)
+    ResponseEntity<ApiError> handleAdminRoleInvalid() {
+        return ResponseEntity.badRequest()
+                .body(new ApiError("ADMIN_ROLE_INVALID", "Unknown role code supplied."));
+    }
     @ExceptionHandler(CitationForbiddenException.class)
     ResponseEntity<ApiError> handleCitationForbidden() {
         return ResponseEntity.status(HttpStatus.FORBIDDEN)

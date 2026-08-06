@@ -42,26 +42,32 @@ public class PaperRepository {
             String originalFilename,
             String objectKey,
             String contentType,
-            long fileSize
+            long fileSize,
+            String fileHash
     ) {
         KeyHolder keyHolder = new GeneratedKeyHolder();
-        jdbcTemplate.update(connection -> {
-            PreparedStatement statement = connection.prepareStatement(
-                    """
-                            insert into papers
-                            (knowledge_base_id, owner_id, original_filename, object_key, content_type, file_size, status, created_at)
-                            values (?, ?, ?, ?, ?, ?, 'PROCESSING', current_timestamp)
-                            """,
-                    Statement.RETURN_GENERATED_KEYS
-            );
-            statement.setLong(1, knowledgeBaseId);
-            statement.setLong(2, ownerId);
-            statement.setString(3, originalFilename);
-            statement.setString(4, objectKey);
-            statement.setString(5, contentType);
-            statement.setLong(6, fileSize);
-            return statement;
-        }, keyHolder);
+        try {
+            jdbcTemplate.update(connection -> {
+                PreparedStatement statement = connection.prepareStatement(
+                        """
+                                insert into papers
+                                (knowledge_base_id, owner_id, original_filename, object_key, content_type, file_size, file_hash, status, created_at)
+                                values (?, ?, ?, ?, ?, ?, ?, 'PROCESSING', current_timestamp)
+                                """,
+                        Statement.RETURN_GENERATED_KEYS
+                );
+                statement.setLong(1, knowledgeBaseId);
+                statement.setLong(2, ownerId);
+                statement.setString(3, originalFilename);
+                statement.setString(4, objectKey);
+                statement.setString(5, contentType);
+                statement.setLong(6, fileSize);
+                statement.setString(7, fileHash);
+                return statement;
+            }, keyHolder);
+        } catch (org.springframework.dao.DuplicateKeyException duplicate) {
+            throw duplicate;
+        }
         Number key = keyHolder.getKey();
         if (key == null) {
             throw new IllegalStateException("Paper id was not generated.");
@@ -294,6 +300,38 @@ public class PaperRepository {
         }
         jdbcTemplate.update("update papers set status = 'FAILED' where id = ?", paperId);
     }
+    
+    public Optional<PaperResponse> findByKnowledgeBaseIdAndFileHash(Long knowledgeBaseId, String fileHash) {
+        return jdbcTemplate.query(
+                """
+                        select id, knowledge_base_id, owner_id, original_filename, content_type, file_size, status, page_count, created_at
+                        from papers
+                        where knowledge_base_id = ? and file_hash = ?
+                        """,
+                (rs, rowNum) -> new PaperResponse(
+                        rs.getLong("id"),
+                        rs.getLong("knowledge_base_id"),
+                        rs.getLong("owner_id"),
+                        rs.getString("original_filename"),
+                        rs.getString("content_type"),
+                        rs.getLong("file_size"),
+                        rs.getString("status"),
+                        (Integer) rs.getObject("page_count"),
+                        rs.getTimestamp("created_at").toInstant()
+                ),
+                knowledgeBaseId,
+                fileHash
+        ).stream().findFirst();
+    }
+
+    public Optional<Long> findLatestParseTaskIdByPaperId(Long paperId) {
+        return jdbcTemplate.query(
+                "select max(id) from paper_parse_tasks where paper_id = ?",
+                (rs, rowNum) -> rs.getLong(1),
+                paperId
+        ).stream().filter(java.util.Objects::nonNull).findFirst();
+    }
+
     public Optional<FileAccess> findFileAccessById(Long paperId) {
         return jdbcTemplate.query(
                 """
@@ -336,7 +374,7 @@ public class PaperRepository {
         throw new IllegalStateException("Parse task has unsupported status " + status + ".");
     }
 
-    private Long findPaperIdByTaskId(Long taskId) {
+    public Long findPaperIdByTaskId(Long taskId) {
         return jdbcTemplate.query(
                 "select paper_id from paper_parse_tasks where id = ?",
                 (rs, rowNum) -> rs.getLong("paper_id"),

@@ -4,6 +4,7 @@ import java.util.List;
 
 public record PaperDetailResponse(
         PaperResponse paper,
-        List<PaperParagraphResponse> paragraphs
+        List<PaperParagraphResponse> paragraphs,
+        PaperStructuredCardResponse card
 ) {
 }
