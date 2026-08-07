@@ -246,6 +246,18 @@ export const apiClient = {
     return requestJson(`/knowledge-bases/${kbId}/graphs/paper-relations`);
   },
 
+  getTopicClusterGraph(kbId: Id): Promise<{ nodes: GraphApiNode[]; edges: GraphApiEdge[]; generated: boolean }> {
+    return requestJson(/knowledge-bases//graphs/topic-clusters);
+  },
+
+  getMethodTaskDatasetGraph(kbId: Id): Promise<{ nodes: GraphApiNode[]; edges: GraphApiEdge[]; generated: boolean }> {
+    return requestJson(/knowledge-bases//graphs/method-task-dataset);
+  },
+
+  getGraphNodeDetail(nodeId: number): Promise<GraphApiNodeDetail> {
+    return requestJson<GraphApiNodeDetail>(`/graphs/nodes/${nodeId}`);
+  },
+
   createQaSession(kbId: Id, title: string): Promise<CreateQaSessionResponse> {
     return requestJson<CreateQaSessionResponse>(`/knowledge-bases/${kbId}/qa/sessions`, {
       method: "POST",

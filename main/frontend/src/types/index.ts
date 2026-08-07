@@ -62,6 +62,50 @@ export type KnowledgeBaseStats = {
   retrievalHits7d: number;
   citationHitRate7d: number;
 };
+export type GraphApiNode = {
+  id: number;
+  kbId: number;
+  nodeType: string;
+  label: string;
+  paperId?: number | null;
+  propertiesJson?: string | null;
+};
+
+export type GraphApiEdge = {
+  id: number;
+  kbId: number;
+  sourceId: number;
+  targetId: number;
+  edgeType: string;
+  evidenceParagraphId?: number | null;
+  weight: number;
+};
+
+export type GraphApiRelatedPaper = {
+  paperId: number;
+  label: string;
+  edgeType: string;
+  weight: number;
+};
+
+export type GraphApiRelatedParagraph = {
+  paragraphId: number;
+  paperId: number;
+  pageNo: number | null;
+  quote: string;
+  edgeType: string;
+};
+
+export type GraphApiNodeDetail = {
+  id: number;
+  kbId: number;
+  nodeType: string;
+  label: string;
+  paperId: number | null;
+  propertiesJson: string | null;
+  relatedPapers: GraphApiRelatedPaper[];
+  relatedParagraphs: GraphApiRelatedParagraph[];
+};
 
 export type PaperStatus = "PROCESSING" | "PARSED" | "FAILED";
 
