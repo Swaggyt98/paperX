@@ -8,7 +8,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.PreparedStatement;
 import java.sql.Statement;
-import java.sql.Types;
+import java.util.Arrays;
 import java.util.List;
 
 @Repository
@@ -45,15 +45,36 @@ public class GraphRepository {
 
     @Transactional
     public GraphNode createPaperNode(Long kbId, Long paperId, String label) {
+        return insertNode(kbId, "PAPER", label, paperId, null);
+    }
+
+    @Transactional
+    public GraphNode createEntityNode(Long kbId, String nodeType, String label, String propertiesJson) {
+        if (!Arrays.asList("TOPIC", "METHOD", "TASK", "DATASET").contains(nodeType)) {
+            throw new IllegalArgumentException("Unsupported entity node type: " + nodeType);
+        }
+        return insertNode(kbId, nodeType, label, null, propertiesJson);
+    }
+
+    private GraphNode insertNode(Long kbId, String nodeType, String label, Long paperId, String propertiesJson) {
         KeyHolder keyHolder = new GeneratedKeyHolder();
         jdbcTemplate.update(connection -> {
             PreparedStatement statement = connection.prepareStatement(
-                    "insert into graph_nodes (kb_id, node_type, label, paper_id) values (?, ?, ?, ?)",
+                    "insert into graph_nodes (kb_id, node_type, label, paper_id, properties_json) values (?, ?, ?, ?, ?)",
                     Statement.RETURN_GENERATED_KEYS);
             statement.setLong(1, kbId);
-            statement.setString(2, "PAPER");
+            statement.setString(2, nodeType);
             statement.setString(3, label);
-            statement.setLong(4, paperId);
+            if (paperId == null) {
+                statement.setNull(4, java.sql.Types.BIGINT);
+            } else {
+                statement.setLong(4, paperId);
+            }
+            if (propertiesJson == null) {
+                statement.setNull(5, java.sql.Types.OTHER);
+            } else {
+                statement.setString(5, propertiesJson);
+            }
             return statement;
         }, keyHolder);
         Number key = keyHolder.getKey();
@@ -120,8 +141,79 @@ public class GraphRepository {
         return count == null ? 0 : count;
     }
 
+    public int countNodesByKbIdAndTypes(Long kbId, List<String> nodeTypes) {
+        if (nodeTypes == null || nodeTypes.isEmpty()) return 0;
+        String placeholders = String.join(",", java.util.Collections.nCopies(nodeTypes.size(), "?"));
+        Object[] params = new Object[1 + nodeTypes.size()];
+        params[0] = kbId;
+        for (int i = 0; i < nodeTypes.size(); i++) params[i + 1] = nodeTypes.get(i);
+        Integer count = jdbcTemplate.queryForObject(
+                "select count(*) from graph_nodes where kb_id = ? and node_type in (" + placeholders + ")",
+                Integer.class,
+                params);
+        return count == null ? 0 : count;
+    }
+
+    @Transactional
+    public int deleteNodesByKbIdAndTypes(Long kbId, List<String> nodeTypes) {
+        if (nodeTypes == null || nodeTypes.isEmpty()) return 0;
+        String placeholders = String.join(",", java.util.Collections.nCopies(nodeTypes.size(), "?"));
+        Object[] edgeParams = new Object[2 + nodeTypes.size() * 2];
+        edgeParams[0] = kbId;
+        for (int i = 0; i < nodeTypes.size(); i++) edgeParams[1 + i] = nodeTypes.get(i);
+        edgeParams[1 + nodeTypes.size()] = kbId;
+        for (int i = 0; i < nodeTypes.size(); i++) edgeParams[2 + nodeTypes.size() + i] = nodeTypes.get(i);
+
+        jdbcTemplate.update(
+                "delete from graph_edges where source_id in (select id from graph_nodes where kb_id = ? and node_type in (" + placeholders + ")) " +
+                        "or target_id in (select id from graph_nodes where kb_id = ? and node_type in (" + placeholders + "))",
+                edgeParams);
+
+        Object[] delParams = new Object[1 + nodeTypes.size()];
+        delParams[0] = kbId;
+        for (int i = 0; i < nodeTypes.size(); i++) delParams[i + 1] = nodeTypes.get(i);
+        return jdbcTemplate.update(
+                "delete from graph_nodes where kb_id = ? and node_type in (" + placeholders + ")",
+                delParams);
+    }
+
     public int deleteByPaperId(Long paperId) {
         return jdbcTemplate.update("delete from graph_nodes where paper_id = ?", paperId);
+    }
+
+    public List<RelatedPaper> findRelatedPapersForNode(Long nodeId) {
+        return jdbcTemplate.query(
+                "select p.id, p.original_filename, e.edge_type, e.weight " +
+                        "from graph_edges e " +
+                        "join graph_nodes s on s.id = e.source_id " +
+                        "join graph_nodes t on t.id = e.target_id " +
+                        "left join papers p on p.id = case when s.node_type = 'PAPER' then s.paper_id else t.paper_id end " +
+                        "where (e.source_id = ? or e.target_id = ?) and p.id is not null " +
+                        "order by e.id",
+                (rs, rowNum) -> new RelatedPaper(
+                        rs.getLong("id"),
+                        rs.getString("original_filename"),
+                        rs.getString("edge_type"),
+                        rs.getDouble("weight")
+                ),
+                nodeId, nodeId);
+    }
+
+    public List<RelatedParagraph> findRelatedParagraphsForNode(Long nodeId, int limit) {
+        return jdbcTemplate.query(
+                "select pp.id, pp.paper_id, pp.page_no, pp.text, e.edge_type " +
+                        "from graph_edges e " +
+                        "left join paper_paragraphs pp on pp.id = e.evidence_paragraph_id " +
+                        "where (e.source_id = ? or e.target_id = ?) and pp.id is not null " +
+                        "order by e.id limit ?",
+                (rs, rowNum) -> new RelatedParagraph(
+                        rs.getLong("id"),
+                        rs.getLong("paper_id"),
+                        rs.getObject("page_no") == null ? null : rs.getInt("page_no"),
+                        rs.getString("text"),
+                        rs.getString("edge_type")
+                ),
+                nodeId, nodeId, limit);
     }
 
     private GraphNode mapNode(java.sql.ResultSet rs) throws java.sql.SQLException {
