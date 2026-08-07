@@ -12,6 +12,7 @@ import type {
   CitationDetail,
   KnowledgeBaseCreateResponse,
   KnowledgeBaseListResponse,
+  KnowledgeBaseStats,
   LoginRequest,
   LoginResponse,
   PaperDetailResponse,
@@ -217,6 +218,10 @@ export const apiClient = {
       method: "POST",
       body: JSON.stringify(request),
     });
+  },
+
+  getKnowledgeBaseStats(kbId: Id): Promise<KnowledgeBaseStats> {
+    return requestJson<KnowledgeBaseStats>(`/knowledge-bases/${kbId}/stats`);
   },
 
   listPapers(kbId: Id): Promise<PaperListResponse> {

@@ -259,3 +259,48 @@ describe("apiClient authentication", () => {
     expect(dispatchEvent).not.toHaveBeenCalled();
   });
 });
+
+describe("apiClient.getKnowledgeBaseStats", () => {
+  it("hits the /stats endpoint and parses the dashboard counters", async () => {
+    const fetch = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          papersTotal: 12,
+          papersParsed: 9,
+          papersParsing: 2,
+          papersFailed: 1,
+          parseSuccessRate: 0.75,
+          qaSessionsTotal: 4,
+          retrievalHits7d: 17,
+          citationHitRate7d: 0.6,
+        }),
+        { status: 200 },
+      ),
+    );
+    vi.stubGlobal("fetch", fetch);
+
+    await expect(apiClient.getKnowledgeBaseStats(3001)).resolves.toEqual({
+      papersTotal: 12,
+      papersParsed: 9,
+      papersParsing: 2,
+      papersFailed: 1,
+      parseSuccessRate: 0.75,
+      qaSessionsTotal: 4,
+      retrievalHits7d: 17,
+      citationHitRate7d: 0.6,
+    });
+    expect(fetch.mock.calls[0][0]).toBe("/api/v1/knowledge-bases/3001/stats");
+  });
+
+  it("surfaces backend errors with the original status code", async () => {
+    const fetch = vi.fn(async () =>
+      new Response(JSON.stringify({ code: "KB_FORBIDDEN" }), { status: 403 }),
+    );
+    vi.stubGlobal("fetch", fetch);
+
+    await expect(apiClient.getKnowledgeBaseStats(3001)).rejects.toMatchObject<ApiClientError>({
+      status: 403,
+      code: "KB_FORBIDDEN",
+    });
+  });
+});

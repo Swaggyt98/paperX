@@ -186,6 +186,48 @@ button, input, textarea, select { font: inherit; }
   margin-bottom: 18px;
 }
 
+.kb-summary {
+  align-items: center;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  margin-left: auto;
+  padding: 12px 16px;
+}
+
+.kb-summary-ring {
+  align-items: center;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  width: 84px;
+}
+
+.kb-summary-ring svg { display: block; }
+
+.kb-summary-ring-value {
+  font-size: 16px;
+  font-weight: 700;
+  margin-top: -56px;
+  pointer-events: none;
+  text-align: center;
+  width: 84px;
+}
+
+.kb-summary-grid {
+  display: grid;
+  gap: 12px 24px;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  margin: 0;
+}
+
+.kb-summary-cell dt { color: var(--muted); font-size: 12px; letter-spacing: 0.04em; text-transform: uppercase; }
+.kb-summary-cell dd { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 0; }
+.kb-summary-cell strong { font-size: 22px; font-weight: 700; }
+
 .table {
   border-collapse: collapse;
   width: 100%;

@@ -52,6 +52,17 @@ export type KnowledgeBaseListResponse = {
   total: number;
 };
 
+export type KnowledgeBaseStats = {
+  papersTotal: number;
+  papersParsed: number;
+  papersParsing: number;
+  papersFailed: number;
+  parseSuccessRate: number;
+  qaSessionsTotal: number;
+  retrievalHits7d: number;
+  citationHitRate7d: number;
+};
+
 export type PaperStatus = "PROCESSING" | "PARSED" | "FAILED";
 
 export type Paper = {

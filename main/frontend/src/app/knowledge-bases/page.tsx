@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/app/AppShell";
 import { KnowledgeBaseCreateDialog } from "@/components/knowledge-base/KnowledgeBaseCreateDialog";
 import { KnowledgeBaseList } from "@/components/knowledge-base/KnowledgeBaseList";
-import { KnowledgeBaseSummary } from "@/components/knowledge-base/KnowledgeBaseSummary";
 import { apiClient, ApiClientError } from "@/lib/api";
 import { hasAccessToken } from "@/lib/auth";
 import type { CreateKnowledgeBaseRequest, KnowledgeBase } from "@/types";
@@ -76,7 +75,7 @@ export default function KnowledgeBasesPage() {
   return (
     <AppShell title="我的研究库" eyebrow="Knowledge bases">
       <section className="toolbar">
-        <KnowledgeBaseSummary total={items.length} />
+        <p className="meta">共 {items.length} 个知识库</p>
         <KnowledgeBaseCreateDialog onCreate={handleCreate} />
       </section>
       {loading ? <p>正在加载研究库</p> : null}

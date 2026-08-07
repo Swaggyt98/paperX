@@ -18,9 +18,14 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/knowledge-bases")
 public class KnowledgeBaseController {
     private final KnowledgeBaseService knowledgeBaseService;
+    private final KnowledgeBaseStatsService knowledgeBaseStatsService;
 
-    public KnowledgeBaseController(KnowledgeBaseService knowledgeBaseService) {
+    public KnowledgeBaseController(
+            KnowledgeBaseService knowledgeBaseService,
+            KnowledgeBaseStatsService knowledgeBaseStatsService
+    ) {
         this.knowledgeBaseService = knowledgeBaseService;
+        this.knowledgeBaseStatsService = knowledgeBaseStatsService;
     }
 
     @PostMapping
@@ -34,6 +39,14 @@ public class KnowledgeBaseController {
     @GetMapping
     KnowledgeBaseListResponse list(Authentication authentication) {
         return knowledgeBaseService.list(authentication.getName());
+    }
+
+    @GetMapping("/{id}/stats")
+    KnowledgeBaseStatsResponse stats(
+            @PathVariable("id") Long id,
+            Authentication authentication
+    ) {
+        return knowledgeBaseStatsService.compute(authentication.getName(), id);
     }
 
     @DeleteMapping("/{id}")
