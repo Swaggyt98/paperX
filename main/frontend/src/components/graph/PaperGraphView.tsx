@@ -1,4 +1,5 @@
 "use client";
+import { useMemo } from "react";
 import { ReactFlow, Background, Controls, Handle, Position } from "reactflow";
 import "reactflow/dist/style.css";
 
@@ -52,6 +53,58 @@ function FlowNode({ data }: { data: { label: string; nodeType: string } }) {
 
 const nodeTypes = { paperNode: FlowNode };
 
+const NODE_RADIUS = 220;
+const RING_SPACING = 110;
+const CENTER_RADIUS = 90;
+
+type PositionedNode = {
+  id: string;
+  type: "paperNode";
+  data: { label: string; nodeType: string };
+  position: { x: number; y: number };
+};
+
+function layoutNodes(nodes: GraphNode[]): PositionedNode[] {
+  if (nodes.length === 0) return [];
+  const centralTypes = new Set(["TOPIC", "METHOD", "TASK", "DATASET"]);
+  const central: GraphNode[] = [];
+  const peripheral: GraphNode[] = [];
+  for (const node of nodes) {
+    if (centralTypes.has((node.nodeType ?? "PAPER").toUpperCase())) {
+      central.push(node);
+    } else {
+      peripheral.push(node);
+    }
+  }
+
+  const centralPlaced: PositionedNode[] = central.map((n, i) => {
+    const angle = central.length === 0 ? 0 : (i * 2 * Math.PI) / central.length;
+    const r = central.length > 1 ? CENTER_RADIUS : 0;
+    return {
+      id: String(n.id),
+      type: "paperNode",
+      data: { label: n.label, nodeType: n.nodeType ?? "PAPER" },
+      position: { x: Math.cos(angle) * r, y: Math.sin(angle) * r },
+    };
+  });
+
+  const peripheralRadius = central.length === 0 ? NODE_RADIUS : NODE_RADIUS + RING_SPACING;
+  const peripheralPlaced: PositionedNode[] = peripheral.map((n, i) => {
+    const angle = (i * 2 * Math.PI) / peripheral.length;
+    return {
+      id: String(n.id),
+      type: "paperNode",
+      data: { label: n.label, nodeType: n.nodeType ?? "PAPER" },
+      position: {
+        x: Math.cos(angle) * peripheralRadius,
+        y: Math.sin(angle) * peripheralRadius,
+      },
+    };
+  });
+
+  return [...centralPlaced, ...peripheralPlaced];
+}
+
 export function PaperGraphView({
   nodes,
   edges,
@@ -61,19 +114,18 @@ export function PaperGraphView({
   edges: GraphEdge[];
   onNodeClick: (nodeId: number, nodeType?: string) => void;
 }) {
-  const flowNodes = nodes.map((n) => ({
-    id: String(n.id),
-    type: "paperNode",
-    data: { label: n.label, nodeType: n.nodeType ?? "PAPER" },
-    position: { x: 0, y: 0 },
-  }));
-  const flowEdges = edges.map((e) => ({
-    id: String(e.id),
-    source: String(e.source),
-    target: String(e.target),
-    label: e.edgeType,
-    animated: false,
-  }));
+  const flowNodes = useMemo(() => layoutNodes(nodes), [nodes]);
+  const flowEdges = useMemo(
+    () =>
+      edges.map((e) => ({
+        id: String(e.id),
+        source: String(e.source),
+        target: String(e.target),
+        label: e.edgeType,
+        animated: false,
+      })),
+    [edges]
+  );
   return (
     <div
       data-testid="paper-graph-view"
@@ -85,6 +137,7 @@ export function PaperGraphView({
         nodeTypes={nodeTypes}
         onNodeClick={(_, node) => onNodeClick(Number(node.id), (node.data as { nodeType?: string }).nodeType)}
         fitView
+        fitViewOptions={{ padding: 0.2, maxZoom: 1.2, minZoom: 0.2 }}
       >
         <Background />
         <Controls />
