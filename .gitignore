@@ -43,3 +43,6 @@ main/frontend/*.tsbuildinfo
 main/backend/target/classes/
 main/backend/target/test-classes/
 
+# Local superpowers scratch space (debug scripts, log captures, tmp files)
+# Real reports live in .superpowers/sdd/ and are tracked.
+.superpowers/visualizations/
