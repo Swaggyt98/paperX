@@ -61,7 +61,7 @@ class PaperStructuredCardCallbackApiTest {
                         (id, owner_id, name, research_area, description, tags_json, visibility, domain, created_at, updated_at)
                         values (?, ?, ?, ?, ?, ?, ?, ?, current_timestamp, current_timestamp)
                         """,
-                3001L, 1001L, "kb", "ml", null, null, "PRIVATE", null);
+                3001L, 1001L, "kb", "ml", null, "[]", "PRIVATE", "ml");
         jdbcTemplate.update(
                 """
                         insert into papers
@@ -132,7 +132,7 @@ class PaperStructuredCardCallbackApiTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(body)))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.errorCode").value("CARD_INVALID_REQUEST"));
+                .andExpect(jsonPath("$.code").value("CARD_INVALID_REQUEST"));
     }
 
     @Test
@@ -145,7 +145,7 @@ class PaperStructuredCardCallbackApiTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(body)))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.errorCode").value("CARD_INVALID_REQUEST"));
+                .andExpect(jsonPath("$.code").value("CARD_INVALID_REQUEST"));
     }
 
     @Test
@@ -158,6 +158,6 @@ class PaperStructuredCardCallbackApiTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(body)))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.errorCode").value("CARD_INVALID_REQUEST"));
+                .andExpect(jsonPath("$.code").value("CARD_INVALID_REQUEST"));
     }
 }

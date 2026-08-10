@@ -42,7 +42,7 @@ class PaperStructuredCardRepositoryTest {
                         (id, owner_id, name, research_area, description, tags_json, visibility, domain, created_at, updated_at)
                         values (?, ?, ?, ?, ?, ?, ?, ?, current_timestamp, current_timestamp)
                         """,
-                3001L, 1001L, "kb", "ml", null, null, "PRIVATE", null);
+                3001L, 1001L, "kb", "ml", null, "[]", "PRIVATE", "ml");
         jdbcTemplate.update(
                 """
                         insert into papers

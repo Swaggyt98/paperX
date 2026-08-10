@@ -72,10 +72,10 @@ class DeletionIntegrationTest {
                     "knowledge-bases/3001/papers/test/p" + pid + ".pdf",
                     "application/pdf", 100L, "PARSED", 1);
             jdbcTemplate.update(
-                    "insert into paper_paragraphs (id, paper_id, page_no, paragraph_index, text, created_at) values (?, ?, ?, ?, ?, ?, current_timestamp)",
+                    "insert into paper_paragraphs (id, paper_id, page_no, paragraph_index, text, created_at) values (?, ?, ?, ?, ?, current_timestamp)",
                     pid + 4000L, pid, 1, 0, "Text for " + pid);
             jdbcTemplate.update(
-                    "insert into paper_structured_cards (paper_id, research_problem, method, results, created_at) values (?, ?, ?, ?, current_timestamp)",
+                    "insert into paper_structured_cards (paper_id, research_problem, method, results, status) values (?, ?, ?, ?, 'PENDING')",
                     pid, "P" + pid, "M" + pid, "R" + pid);
         }
         kbId = 3001L;
