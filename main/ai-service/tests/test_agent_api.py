@@ -9,6 +9,7 @@ from app.agent.models import (
     EvidenceLevel,
     InvalidAgentOutput,
     RetrievedPaper,
+    ReviewBucket,
 )
 from app.agent.graph import AgentWorkflow
 from app.agent.provider import OpenAICompatibleLLMProvider
@@ -65,6 +66,15 @@ def answered_result() -> AgentResult:
                 "paper_id": 4001,
                 "paragraph_ids": [7001, 7002],
             }
+        ],
+        review_buckets=[
+            ReviewBucket(
+                bucket_type="method",
+                label="contrastive route",
+                summary="Grouped by cited method evidence.",
+                chunk_ids=["paper-4001-v1-chunk-0"],
+                paper_ids=[4001],
+            )
         ],
     )
 
@@ -126,6 +136,15 @@ def test_agent_api_returns_camel_case_answer_contract() -> None:
             "chunkId": "paper-4001-v1-chunk-0",
             "paperId": 4001,
             "paragraphIds": [7001, 7002],
+        }
+    ]
+    assert response.json()["reviewBuckets"] == [
+        {
+            "bucketType": "method",
+            "label": "contrastive route",
+            "summary": "Grouped by cited method evidence.",
+            "chunkIds": ["paper-4001-v1-chunk-0"],
+            "paperIds": [4001],
         }
     ]
     assert workflow.calls == [(6101, 3001, "What dataset?", AnswerMode.CONCISE)]

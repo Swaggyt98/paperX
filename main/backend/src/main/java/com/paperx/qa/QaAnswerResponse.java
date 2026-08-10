@@ -12,7 +12,8 @@ public record QaAnswerResponse(
         String uncertainty,
         String errorCode,
         List<String> missingEvidence,
-        List<String> suggestedPaperDirections
+        List<String> suggestedPaperDirections,
+        List<ReviewBucket> reviewBuckets
 ) {
     public record Citation(
             Long citationId,
@@ -27,5 +28,14 @@ public record QaAnswerResponse(
     }
 
     public record RetrievedPaper(Long paperId, String paperTitle, Double score) {
+    }
+
+    public record ReviewBucket(
+            String bucketType,
+            String label,
+            String summary,
+            List<String> chunkIds,
+            List<Long> paperIds
+    ) {
     }
 }

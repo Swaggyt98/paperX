@@ -61,6 +61,14 @@ class RetrievalMetadataResponse(BaseModel):
     fallbackUsed: Literal[False] = False
 
 
+class ReviewBucketResponse(BaseModel):
+    bucketType: str
+    label: str
+    summary: str
+    chunkIds: list[str]
+    paperIds: list[int]
+
+
 class AgentAnswerResponse(BaseModel):
     status: Literal["ANSWERED", "REFUSED"]
     answer: str
@@ -72,6 +80,7 @@ class AgentAnswerResponse(BaseModel):
     missingEvidence: list[str]
     suggestedPaperDirections: list[str]
     retrieval: RetrievalMetadataResponse
+    reviewBuckets: list[ReviewBucketResponse]
 
 
 @lru_cache
@@ -199,4 +208,14 @@ def _response(result: AgentResult) -> AgentAnswerResponse:
             ],
             topK=AGENT_RETRIEVAL_TOP_K,
         ),
+        reviewBuckets=[
+            ReviewBucketResponse(
+                bucketType=bucket.bucket_type,
+                label=bucket.label,
+                summary=bucket.summary,
+                chunkIds=bucket.chunk_ids,
+                paperIds=bucket.paper_ids,
+            )
+            for bucket in result.review_buckets
+        ],
     )

@@ -15,8 +15,31 @@ public record AiAgentResponse(
         String errorCode,
         List<String> missingEvidence,
         List<String> suggestedPaperDirections,
-        Retrieval retrieval
+        Retrieval retrieval,
+        List<ReviewBucket> reviewBuckets
 ) {
+    public AiAgentResponse {
+        if (reviewBuckets == null) {
+            reviewBuckets = List.of();
+        }
+    }
+
+    public AiAgentResponse(
+            String status,
+            String answer,
+            List<Citation> citations,
+            String evidenceLevel,
+            List<RetrievedPaper> retrievedPapers,
+            String uncertainty,
+            String errorCode,
+            List<String> missingEvidence,
+            List<String> suggestedPaperDirections,
+            Retrieval retrieval
+    ) {
+        this(status, answer, citations, evidenceLevel, retrievedPapers, uncertainty, errorCode, missingEvidence,
+                suggestedPaperDirections, retrieval, List.of());
+    }
+
     public boolean isRefused() {
         return "REFUSED".equals(status);
     }
@@ -48,5 +71,15 @@ public record AiAgentResponse(
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record RetrievalHit(String chunkId, Long paperId, List<Long> paragraphIds) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record ReviewBucket(
+            String bucketType,
+            String label,
+            String summary,
+            List<String> chunkIds,
+            List<Long> paperIds
+    ) {
     }
 }

@@ -43,6 +43,9 @@ class AiAgentClientTest {
         assertThat(response.retrieval().fallbackUsed()).isFalse();
         assertThat(response.retrieval().hits()).containsExactly(
                 new AiAgentResponse.RetrievalHit("paper-4001-v1-chunk-0", 4001L, List.of(7001L, 7002L)));
+        assertThat(response.reviewBuckets()).containsExactly(
+                new AiAgentResponse.ReviewBucket("method", "contrastive route",
+                        "Grouped by cited method evidence.", List.of("paper-4001-v1-chunk-0"), List.of(4001L)));
         server.verify();
     }
 
@@ -98,7 +101,9 @@ class AiAgentClientTest {
                    "paragraphId":7001,"pageNo":3,"quoteText":"untrusted","supportClaim":"Dataset A"}],
                  "evidenceLevel":"HIGH","retrievedPapers":[{"paperId":4001,"score":0.82}],
                  "uncertainty":"Limited evidence.","errorCode":null,"missingEvidence":[],
-                 "suggestedPaperDirections":[],"retrieval":{"chunkIds":["paper-4001-v1-chunk-0"],
+                 "suggestedPaperDirections":[],"reviewBuckets":[{"bucketType":"method","label":"contrastive route",
+                 "summary":"Grouped by cited method evidence.","chunkIds":["paper-4001-v1-chunk-0"],"paperIds":[4001]}],
+                 "retrieval":{"chunkIds":["paper-4001-v1-chunk-0"],
                  "hits":[{"chunkId":"paper-4001-v1-chunk-0","paperId":4001,"paragraphIds":[7001,7002]}],
                  "topK":8,"fallbackUsed":false}}
                 """;

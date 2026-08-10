@@ -76,6 +76,14 @@ class RetrievedPaper(BaseModel):
     score: float
 
 
+class ReviewBucket(BaseModel):
+    bucket_type: str = Field(min_length=1)
+    label: str = Field(min_length=1)
+    summary: str = Field(min_length=1)
+    chunk_ids: list[str] = Field(min_length=1)
+    paper_ids: list[int] = Field(min_length=1)
+
+
 class RetrievalMapping(BaseModel):
     chunk_id: str = Field(min_length=1)
     paper_id: int = Field(gt=0)
@@ -94,6 +102,7 @@ class AgentResult(BaseModel):
     suggested_paper_directions: list[str] = Field(default_factory=list)
     retrieval_chunk_ids: list[str] = Field(default_factory=list)
     retrieval_mappings: list[RetrievalMapping] = Field(default_factory=list)
+    review_buckets: list[ReviewBucket] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def validate_status_contract(self) -> "AgentResult":

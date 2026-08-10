@@ -14,6 +14,7 @@ from app.agent.models import (
     InvalidAgentOutput,
     RetrievedPaper,
     RetrievalMapping,
+    ReviewBucket,
     SupportLabel,
 )
 from app.agent.prompts import EVIDENCE_ONLY_CONCLUSION, INFERENCE_NOTICE
@@ -171,6 +172,7 @@ class AgentNodes:
                 uncertainty=draft.uncertainty,
                 retrieval_chunk_ids=[hit.chunk_id for hit in state["retrieval_hits"]],
                 retrieval_mappings=_retrieval_mappings(state["retrieval_hits"]),
+                review_buckets=_review_buckets(state, draft, hits_by_id),
             )
         }
 
@@ -428,6 +430,46 @@ def _retrieval_mappings(hits: tuple[SearchHit, ...]) -> list[RetrievalMapping]:
         )
         for hit in hits
     ]
+
+
+def _review_buckets(
+    state: AgentState,
+    draft: AnswerDraft,
+    hits_by_id: dict[str, SearchHit],
+) -> list[ReviewBucket]:
+    if state["answer_mode"] is not AnswerMode.REVIEW:
+        return []
+    buckets: list[ReviewBucket] = []
+    for section in draft.sections:
+        chunk_ids = list(dict.fromkeys(section.citation_chunk_ids))
+        if not section.content.strip() or not chunk_ids:
+            continue
+        paper_ids = list(dict.fromkeys(hits_by_id[chunk_id].paper_id for chunk_id in chunk_ids))
+        buckets.append(
+            ReviewBucket(
+                bucket_type=_review_bucket_type(section.heading),
+                label=section.heading.strip(),
+                summary=section.content.strip(),
+                chunk_ids=chunk_ids,
+                paper_ids=paper_ids,
+            )
+        )
+    return buckets
+
+
+def _review_bucket_type(heading: str) -> str:
+    normalized = heading.casefold()
+    if any(token in normalized for token in ("method", "route", "technical", "方法", "路线")):
+        return "method"
+    if any(token in normalized for token in ("dataset", "data", "数据")):
+        return "dataset"
+    if any(token in normalized for token in ("conclusion", "result", "finding", "结论", "结果")):
+        return "conclusion"
+    if any(token in normalized for token in ("limitation", "weakness", "局限", "不足")):
+        return "limitation"
+    if any(token in normalized for token in ("background", "背景")):
+        return "background"
+    return "topic"
 
 
 def _render_answer(draft: AnswerDraft, labels: dict[str, str]) -> str:

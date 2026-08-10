@@ -90,11 +90,13 @@ public class QaAnswerService {
                     || response.citations() == null
                     || response.retrievedPapers() == null
                     || response.missingEvidence() == null
-                    || response.suggestedPaperDirections() == null) {
+                    || response.suggestedPaperDirections() == null
+                    || response.reviewBuckets() == null) {
                 throw new QaResponseInvalidException();
             }
             Map<String, AiAgentResponse.RetrievalHit> hits = validateRetrieval(response.retrieval());
             validateRetrievedPapers(response.retrievedPapers(), hits.values());
+            validateReviewBuckets(response.reviewBuckets(), hits);
             if (response.isRefused()) {
                 validateRefusal(response);
                 return;
@@ -109,6 +111,7 @@ public class QaAnswerService {
             if (!"QA_EVIDENCE_NOT_FOUND".equals(response.errorCode())
                     || response.evidenceLevel() != null
                     || !response.citations().isEmpty()
+                    || !response.reviewBuckets().isEmpty()
                     || CITATION_MARKER.matcher(response.answer()).find()
                     || response.missingEvidence().isEmpty()
                     || response.suggestedPaperDirections().isEmpty()
@@ -217,6 +220,39 @@ public class QaAnswerService {
                     || (mappedPaperIds.size() <= 5 && !paperIds.equals(mappedPaperIds))
                     || (mappedPaperIds.size() > 5 && paperIds.size() != 5)) {
                 throw new QaResponseInvalidException();
+            }
+        }
+
+        private void validateReviewBuckets(
+                List<AiAgentResponse.ReviewBucket> buckets,
+                Map<String, AiAgentResponse.RetrievalHit> hits
+        ) {
+            for (AiAgentResponse.ReviewBucket bucket : buckets) {
+                if (bucket == null
+                        || blank(bucket.bucketType())
+                        || blank(bucket.label())
+                        || blank(bucket.summary())
+                        || bucket.chunkIds() == null
+                        || bucket.chunkIds().isEmpty()
+                        || bucket.paperIds() == null
+                        || bucket.paperIds().isEmpty()) {
+                    throw new QaResponseInvalidException();
+                }
+                Set<String> chunkIds = new LinkedHashSet<>(bucket.chunkIds());
+                if (chunkIds.size() != bucket.chunkIds().size()) {
+                    throw new QaResponseInvalidException();
+                }
+                Set<Long> paperIds = new LinkedHashSet<>();
+                for (String chunkId : chunkIds) {
+                    AiAgentResponse.RetrievalHit hit = hits.get(chunkId);
+                    if (hit == null) {
+                        throw new QaResponseInvalidException();
+                    }
+                    paperIds.add(hit.paperId());
+                }
+                if (!paperIds.equals(new LinkedHashSet<>(bucket.paperIds()))) {
+                    throw new QaResponseInvalidException();
+                }
             }
         }
 

@@ -181,6 +181,38 @@ class QaMessageApiTest {
     }
 
     @Test
+    void reviewModeExposesValidatedReviewBuckets() throws Exception {
+        insertPaper(4003L, 3001L, 1001L, "moco.pdf");
+        insertParagraph(7004L, 4003L, 2, "Method paragraph.", null, "chunk-method");
+        AiAgentResponse.Retrieval retrieval = new AiAgentResponse.Retrieval(
+                List.of("chunk-1", "chunk-method"),
+                List.of(
+                        new AiAgentResponse.RetrievalHit("chunk-1", 4001L, List.of(7001L)),
+                        new AiAgentResponse.RetrievalHit("chunk-method", 4003L, List.of(7004L))),
+                8, false);
+        when(agentClient.answer(any())).thenReturn(new AiAgentResponse(
+                "ANSWERED", answer("C1"),
+                List.of(new AiAgentResponse.Citation("C1", "chunk-1", 4001L, 7001L, 3,
+                        "Trusted paragraph.", "Dataset A")),
+                "HIGH", List.of(
+                        new AiAgentResponse.RetrievedPaper(4001L, 0.82),
+                        new AiAgentResponse.RetrievedPaper(4003L, 0.75)),
+                "Limited.", null, List.of(), List.of(), retrieval,
+                List.of(new AiAgentResponse.ReviewBucket("method", "contrastive route",
+                        "Grouped by cited method evidence.", List.of("chunk-1", "chunk-method"),
+                        List.of(4001L, 4003L)))));
+
+        mockMvc.perform(post("/api/v1/qa/sessions/{sessionId}/messages", 6101L)
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"Review these papers\",\"answerMode\":\"review\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reviewBuckets[0].bucketType").value("method"))
+                .andExpect(jsonPath("$.reviewBuckets[0].chunkIds[1]").value("chunk-method"))
+                .andExpect(jsonPath("$.reviewBuckets[0].paperIds[1]").value(4003));
+    }
+
+    @Test
     void otherUsersSessionIsForbiddenBeforeCallingAgent() throws Exception {
         mockMvc.perform(post("/api/v1/qa/sessions/{sessionId}/messages", 6102L)
                         .header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON)

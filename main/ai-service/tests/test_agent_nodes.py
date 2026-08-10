@@ -741,6 +741,54 @@ def test_cite_accepts_review_with_cited_technical_route_section() -> None:
     assert nodes.cite(state)["result"].status == "ANSWERED"
 
 
+def test_cite_builds_review_buckets_from_cited_review_sections() -> None:
+    first, second = hit("method-1", 4001), hit("dataset-1", 4002)
+    evidence = judgment(
+        ("method-1", SupportLabel.DIRECT),
+        ("dataset-1", SupportLabel.DIRECT),
+    )
+    answer_draft = draft(
+        conclusion_ids=["method-1", "dataset-1"],
+        conclusion="The papers split into method and dataset evidence.",
+        sections=[
+            AnswerSection(
+                heading="Technical route",
+                content="Paper A follows contrastive pretraining.",
+                citation_chunk_ids=["method-1"],
+            ),
+            AnswerSection(
+                heading="Dataset",
+                content="Paper B uses ImageNet.",
+                citation_chunk_ids=["dataset-1"],
+            ),
+            AnswerSection(
+                heading="Conclusion",
+                content="The evidence supports two review buckets.",
+                citation_chunk_ids=["method-1", "dataset-1"],
+            ),
+        ],
+    )
+    nodes, _, _ = make_nodes((first, second), evidence, answer_draft)
+    state = answered_state(answer_draft)
+    state.update(
+        answer_mode=AnswerMode.REVIEW,
+        retrieval_hits=(first, second),
+        judgment=evidence,
+        evidence_level=EvidenceLevel.HIGH,
+    )
+
+    result = nodes.cite(state)["result"]
+
+    assert [bucket.bucket_type for bucket in result.review_buckets] == [
+        "method",
+        "dataset",
+        "conclusion",
+    ]
+    assert result.review_buckets[0].chunk_ids == ["method-1"]
+    assert result.review_buckets[1].paper_ids == [4002]
+    assert result.review_buckets[2].paper_ids == [4001, 4002]
+
+
 def test_cite_rejects_review_without_cited_technical_route_section() -> None:
     nodes, _, _ = make_nodes()
     state = answered_state(

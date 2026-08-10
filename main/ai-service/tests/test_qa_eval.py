@@ -570,6 +570,20 @@ def test_reviewed_50_case_fixture_has_required_distribution() -> None:
     }
 
 
+def test_review_mode_fixture_has_ten_stable_cases() -> None:
+    cases = load_cases(FIXTURES / "qa_eval_review_cases.json")
+
+    assert len(cases) == 10
+    assert [item.case_id for item in cases] == [
+        f"EVAL-QA-REVIEW-{number:03d}" for number in range(1, 11)
+    ]
+    assert {item.category for item in cases} == {"review"}
+    assert {item.expected_behavior for item in cases} == {"evidence_grounded_review"}
+    assert {item.answer_mode for item in cases} == {AnswerMode.REVIEW}
+    assert all(item.human_review_required for item in cases)
+    assert all(item.required_evidence for item in cases)
+
+
 def test_reviewed_50_case_fixture_has_stable_identity() -> None:
     cases = load_cases(FIXTURES / "qa_eval_50_cases.json")
 

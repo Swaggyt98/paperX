@@ -6,6 +6,7 @@ from app.agent.models import (
     AnswerDraft,
     AnswerMode,
     EvidenceLevel,
+    ReviewBucket,
 )
 
 
@@ -94,3 +95,32 @@ def test_answered_result_requires_an_evidence_level() -> None:
     )
 
     assert answered.status == "ANSWERED"
+
+
+def test_review_bucket_requires_grounded_chunks_and_papers() -> None:
+    with pytest.raises(ValidationError):
+        ReviewBucket(
+            bucket_type="method",
+            label="contrastive route",
+            summary="Grouped by method.",
+            chunk_ids=[],
+            paper_ids=[4001],
+        )
+
+    bucket = ReviewBucket(
+        bucket_type="dataset",
+        label="ImageNet",
+        summary="Dataset evidence from retrieved papers.",
+        chunk_ids=["paper-4001-v1-chunk-0"],
+        paper_ids=[4001],
+    )
+    answered = AgentResult(
+        status="ANSWERED",
+        answer="Supported review.",
+        citations=[],
+        uncertainty="No additional uncertainty identified.",
+        evidence_level=EvidenceLevel.HIGH,
+        review_buckets=[bucket],
+    )
+
+    assert answered.review_buckets == [bucket]

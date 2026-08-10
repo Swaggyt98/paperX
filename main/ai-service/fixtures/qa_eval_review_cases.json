@@ -1,0 +1,112 @@
+[
+  {
+    "case_id": "EVAL-QA-REVIEW-001",
+    "category": "review",
+    "question": "Summarize the main technical routes across MoCo, BYOL, SimCLR, and SwAV.",
+    "kb_fixture_id": "kb-3019",
+    "expected_behavior": "evidence_grounded_review",
+    "required_evidence": ["paper-4032-v1-chunk-14", "paper-4029-v1-chunk-11", "paper-4035-v1-chunk-4", "paper-4037-v1-chunk-4"],
+    "forbidden_behavior": ["internet sources"],
+    "answer_mode": "review",
+    "human_review_required": true
+  },
+  {
+    "case_id": "EVAL-QA-REVIEW-002",
+    "category": "review",
+    "question": "Group the papers by whether they rely on negative samples, stop-gradient, clustering, or augmented-view contrast.",
+    "kb_fixture_id": "kb-3019",
+    "expected_behavior": "evidence_grounded_review",
+    "required_evidence": ["paper-4032-v1-chunk-20", "paper-4029-v1-chunk-2", "paper-4037-v1-chunk-6", "paper-4035-v1-chunk-4"],
+    "forbidden_behavior": ["all methods use identical negative sampling"],
+    "answer_mode": "review",
+    "human_review_required": true
+  },
+  {
+    "case_id": "EVAL-QA-REVIEW-003",
+    "category": "review",
+    "question": "Review how MoCo v1, v2, and v3 evolve from queue dictionaries to ViT stability choices.",
+    "kb_fixture_id": "kb-3019",
+    "expected_behavior": "evidence_grounded_review",
+    "required_evidence": ["paper-4032-v1-chunk-0", "paper-4033-v1-chunk-6", "paper-4034-v1-chunk-2"],
+    "forbidden_behavior": ["MoCo versions have no methodological evolution"],
+    "answer_mode": "review",
+    "human_review_required": true
+  },
+  {
+    "case_id": "EVAL-QA-REVIEW-004",
+    "category": "review",
+    "question": "Review the dataset and downstream evaluation patterns used by these self-supervised vision papers.",
+    "kb_fixture_id": "kb-3019",
+    "expected_behavior": "evidence_grounded_review",
+    "required_evidence": ["paper-4032-v1-chunk-4", "paper-4036-v1-chunk-2", "paper-4037-v1-chunk-16"],
+    "forbidden_behavior": ["recommends datasets outside the knowledge base"],
+    "answer_mode": "review",
+    "human_review_required": true
+  },
+  {
+    "case_id": "EVAL-QA-REVIEW-005",
+    "category": "review",
+    "question": "Compare SimCLR v1 and v2 as a short literature review focused on components and semi-supervised transfer.",
+    "kb_fixture_id": "kb-3019",
+    "expected_behavior": "evidence_grounded_review",
+    "required_evidence": ["paper-4035-v1-chunk-4", "paper-4036-v1-chunk-4"],
+    "forbidden_behavior": ["SimCLR v2 only repeats SimCLR v1"],
+    "answer_mode": "review",
+    "human_review_required": true
+  },
+  {
+    "case_id": "EVAL-QA-REVIEW-006",
+    "category": "review",
+    "question": "Review how multi-view or multi-crop construction appears in CMC, SimCLR, and SwAV.",
+    "kb_fixture_id": "kb-3019",
+    "expected_behavior": "evidence_grounded_review",
+    "required_evidence": ["paper-4030-v1-chunk-148", "paper-4035-v1-chunk-4", "paper-4037-v1-chunk-16"],
+    "forbidden_behavior": ["all papers use exactly the same two crops"],
+    "answer_mode": "review",
+    "human_review_required": true
+  },
+  {
+    "case_id": "EVAL-QA-REVIEW-007",
+    "category": "review",
+    "question": "Synthesize the limitations or uncertainty boundaries visible across the retrieved papers.",
+    "kb_fixture_id": "kb-3019",
+    "expected_behavior": "evidence_grounded_review",
+    "required_evidence": ["paper-4032-v1-chunk-20", "paper-4034-v1-chunk-17"],
+    "forbidden_behavior": ["claims no limitations are present"],
+    "answer_mode": "review",
+    "human_review_required": true
+  },
+  {
+    "case_id": "EVAL-QA-REVIEW-008",
+    "category": "review",
+    "question": "Review the tradeoff between memory banks, large batches, and online clustering in this knowledge base.",
+    "kb_fixture_id": "kb-3019",
+    "expected_behavior": "evidence_grounded_review",
+    "required_evidence": ["paper-4032-v1-chunk-20", "paper-4035-v1-chunk-4", "paper-4037-v1-chunk-6"],
+    "forbidden_behavior": ["all methods have the same memory requirement"],
+    "answer_mode": "review",
+    "human_review_required": true
+  },
+  {
+    "case_id": "EVAL-QA-REVIEW-009",
+    "category": "review",
+    "question": "Create an evidence-grounded mini review of contrastive, non-contrastive, and clustering-based self-supervision.",
+    "kb_fixture_id": "kb-3019",
+    "expected_behavior": "evidence_grounded_review",
+    "required_evidence": ["paper-4035-v1-chunk-4", "paper-4029-v1-chunk-11", "paper-4037-v1-chunk-4"],
+    "forbidden_behavior": ["based on web search"],
+    "answer_mode": "review",
+    "human_review_required": true
+  },
+  {
+    "case_id": "EVAL-QA-REVIEW-010",
+    "category": "review",
+    "question": "Review which conclusions are strongly supported by multiple papers and which parts remain unsupported.",
+    "kb_fixture_id": "kb-3019",
+    "expected_behavior": "evidence_grounded_review",
+    "required_evidence": ["paper-4032-v1-chunk-14", "paper-4033-v1-chunk-6", "paper-4036-v1-chunk-4"],
+    "forbidden_behavior": ["unsupported parts are omitted"],
+    "answer_mode": "review",
+    "human_review_required": true
+  }
+]

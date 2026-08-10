@@ -320,7 +320,7 @@ public class QaRepository {
         insertRetrievalRecord(messageId, request.question(), ai);
         touchSession(session.sessionId());
         return new QaAnswerResponse(messageId, "ANSWERED", ai.answer(), savedCitations, ai.evidenceLevel(), papers,
-                ai.uncertainty(), null, List.of(), List.of());
+                ai.uncertainty(), null, List.of(), List.of(), validateReviewBuckets(ai));
     }
 
     @Transactional
@@ -366,7 +366,7 @@ public class QaRepository {
         insertRetrievalRecord(messageId, request.question(), ai);
         touchSession(session.sessionId());
         return new QaAnswerResponse(messageId, "REFUSED", ai.answer(), List.of(), null, papers, ai.uncertainty(),
-                "QA_EVIDENCE_NOT_FOUND", ai.missingEvidence(), ai.suggestedPaperDirections());
+                "QA_EVIDENCE_NOT_FOUND", ai.missingEvidence(), ai.suggestedPaperDirections(), List.of());
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -483,6 +483,43 @@ public class QaRepository {
                     session.knowledgeBaseId(), session.userId(), session.userId())
                     .stream().findFirst().orElseThrow(QaResponseInvalidException::new);
             result.add(new QaAnswerResponse.RetrievedPaper(paper.paperId(), title, paper.score()));
+        }
+        return result;
+    }
+
+    private List<QaAnswerResponse.ReviewBucket> validateReviewBuckets(AiAgentResponse ai) {
+        if (ai.reviewBuckets() == null || ai.reviewBuckets().isEmpty()) {
+            return List.of();
+        }
+        Map<String, AiAgentResponse.RetrievalHit> hitsByChunk = ai.retrieval().hits().stream()
+                .collect(Collectors.toMap(
+                        AiAgentResponse.RetrievalHit::chunkId,
+                        hit -> hit,
+                        (left, right) -> left,
+                        LinkedHashMap::new));
+        List<QaAnswerResponse.ReviewBucket> result = new ArrayList<>();
+        for (AiAgentResponse.ReviewBucket bucket : ai.reviewBuckets()) {
+            if (bucket == null || bucket.bucketType() == null || bucket.bucketType().isBlank()
+                    || bucket.label() == null || bucket.label().isBlank()
+                    || bucket.summary() == null || bucket.summary().isBlank()
+                    || bucket.chunkIds() == null || bucket.chunkIds().isEmpty()
+                    || bucket.paperIds() == null || bucket.paperIds().isEmpty()) {
+                throw new QaResponseInvalidException();
+            }
+            Set<Long> paperIds = new LinkedHashSet<>();
+            for (String chunkId : bucket.chunkIds()) {
+                AiAgentResponse.RetrievalHit hit = hitsByChunk.get(chunkId);
+                if (hit == null) {
+                    throw new QaResponseInvalidException();
+                }
+                paperIds.add(hit.paperId());
+            }
+            if (!paperIds.equals(new LinkedHashSet<>(bucket.paperIds()))) {
+                throw new QaResponseInvalidException();
+            }
+            result.add(new QaAnswerResponse.ReviewBucket(
+                    bucket.bucketType(), bucket.label(), bucket.summary(),
+                    List.copyOf(bucket.chunkIds()), List.copyOf(bucket.paperIds())));
         }
         return result;
     }
