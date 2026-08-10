@@ -247,11 +247,11 @@ export const apiClient = {
   },
 
   getTopicClusterGraph(kbId: Id): Promise<{ nodes: GraphApiNode[]; edges: GraphApiEdge[]; generated: boolean }> {
-    return requestJson(/knowledge-bases//graphs/topic-clusters);
+    return requestJson(`/knowledge-bases/${kbId}/graphs/topic-clusters`);
   },
 
   getMethodTaskDatasetGraph(kbId: Id): Promise<{ nodes: GraphApiNode[]; edges: GraphApiEdge[]; generated: boolean }> {
-    return requestJson(/knowledge-bases//graphs/method-task-dataset);
+    return requestJson(`/knowledge-bases/${kbId}/graphs/method-task-dataset`);
   },
 
   getGraphNodeDetail(nodeId: number): Promise<GraphApiNodeDetail> {
