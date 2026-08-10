@@ -109,6 +109,64 @@ class BackendCallbackClient:
         with request.urlopen(request_obj, timeout=10):
             pass
 
+    def fetch_card_source(
+        self, paper_id: int
+    ) -> tuple[int, list[tuple[int, int, str]]] | None:
+        http_request = request.Request(
+            f"{self._backend_base_url}/api/v1/internal/papers/{paper_id}/paragraphs",
+            headers={"X-PaperX-Internal-Token": self._internal_token},
+            method="GET",
+        )
+        try:
+            with request.urlopen(http_request, timeout=10) as response:
+                payload = json.loads(response.read().decode("utf-8"))
+        except HTTPError as error:
+            if error.code == 404:
+                return None
+            raise
+        paragraphs = [
+            (paragraph["pageNo"], paragraph["paragraphIndex"], paragraph["text"])
+            for paragraph in payload.get("paragraphs", [])
+        ]
+        return payload["knowledgeBaseId"], paragraphs
+
+    def report_card(
+        self,
+        paper_id: int,
+        status: str,
+        fields=None,
+        error_code: str | None = None,
+        error_message: str | None = None,
+    ) -> None:
+        body_payload: dict[str, object] = {"status": status}
+        if fields is not None:
+            body_payload["fields"] = {
+                "researchProblem": fields.research_problem,
+                "method": fields.method,
+                "experimentSetup": fields.experiment_setup,
+                "datasets": fields.datasets,
+                "baselines": fields.baselines,
+                "results": fields.results,
+                "conclusions": fields.conclusions,
+                "limitations": fields.limitations,
+                "recommendedQuestions": list(fields.recommended_questions),
+            }
+        if error_code is not None:
+            body_payload["errorCode"] = error_code
+            body_payload["errorMessage"] = error_message
+        body = json.dumps(body_payload).encode("utf-8")
+        http_request = request.Request(
+            f"{self._backend_base_url}/api/v1/internal/papers/{paper_id}/structured-card",
+            data=body,
+            headers={
+                "Content-Type": "application/json",
+                "X-PaperX-Internal-Token": self._internal_token,
+            },
+            method="POST",
+        )
+        with request.urlopen(http_request, timeout=10):
+            pass
+
     def _post(self, parse_task_id: int, payload: dict[str, object]) -> None:
         body = json.dumps(payload).encode("utf-8")
         http_request = request.Request(

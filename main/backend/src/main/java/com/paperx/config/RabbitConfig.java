@@ -71,6 +71,25 @@ public class RabbitConfig {
     }
 
     @Bean
+    TopicExchange paperCardExchange() {
+        return new TopicExchange("paperx.paper.card", true, false);
+    }
+
+    @Bean
+    Queue paperCardQueue() {
+        return QueueBuilder.durable("paperx.ai.card")
+                .withArgument("x-single-active-consumer", true)
+                .build();
+    }
+
+    @Bean
+    Binding paperCardBinding(Queue paperCardQueue, TopicExchange paperCardExchange) {
+        return BindingBuilder.bind(paperCardQueue)
+                .to(paperCardExchange)
+                .with("card.generate.requested");
+    }
+
+    @Bean
     MessageConverter jsonMessageConverter(ObjectMapper objectMapper) {
         return new Jackson2JsonMessageConverter(objectMapper);
     }

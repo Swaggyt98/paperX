@@ -64,6 +64,16 @@ class Settings:
     llm_timeout_seconds: float = field(
         default_factory=lambda: float(os.getenv("LLM_TIMEOUT_SECONDS", "60"))
     )
+    card_rabbitmq_exchange: str = os.getenv(
+        "RABBITMQ_CARD_EXCHANGE", "paperx.paper.card"
+    )
+    card_rabbitmq_routing_key: str = os.getenv(
+        "RABBITMQ_CARD_ROUTING_KEY", "card.generate.requested"
+    )
+    card_rabbitmq_queue: str = os.getenv(
+        "RABBITMQ_CARD_QUEUE", "paperx.ai.card"
+    )
+
     qa_retrieval_top_k: int = field(
         default_factory=lambda: int(os.getenv("QA_RETRIEVAL_TOP_K", "8"))
     )
