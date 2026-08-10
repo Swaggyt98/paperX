@@ -36,6 +36,10 @@ public class GraphService {
     private static final List<String> TOPIC_TYPES = List.of("PAPER", "TOPIC");
     private static final List<String> MTD_TYPES = List.of("PAPER", "METHOD", "TASK", "DATASET");
     private static final List<String> PAPER_RELATIONS_TYPES = List.of("PAPER");
+    // Count checks must use the *derived* types only, otherwise existing
+    // PAPER nodes make the count non-zero and derivation is skipped.
+    private static final List<String> TOPIC_DERIVED_TYPES = List.of("TOPIC");
+    private static final List<String> MTD_DERIVED_TYPES = List.of("METHOD", "TASK", "DATASET");
 
     private static final double TOPIC_CLUSTER_THRESHOLD = 0.3;
     private static final int TOPIC_CLUSTER_LABEL_TOKENS = 5;
@@ -78,7 +82,7 @@ public class GraphService {
         UserAccount user = lookupUser(username);
         verifyKbOwnership(kbId, user.id());
 
-        if (repository.countNodesByKbIdAndTypes(kbId, TOPIC_TYPES) == 0) {
+        if (repository.countNodesByKbIdAndTypes(kbId, TOPIC_DERIVED_TYPES) == 0) {
             deriveAndPersistTopicClusters(kbId);
             return readGraph(kbId, TOPIC_TYPES, true);
         }
@@ -89,7 +93,7 @@ public class GraphService {
         UserAccount user = lookupUser(username);
         verifyKbOwnership(kbId, user.id());
 
-        if (repository.countNodesByKbIdAndTypes(kbId, MTD_TYPES) == 0) {
+        if (repository.countNodesByKbIdAndTypes(kbId, MTD_DERIVED_TYPES) == 0) {
             deriveAndPersistMtd(kbId);
             return readGraph(kbId, MTD_TYPES, true);
         }
@@ -146,7 +150,7 @@ public class GraphService {
 
         Map<Long, GraphNode> paperIdToNode = new HashMap<>();
         for (GraphRepository.PaperCardRecord card : cards) {
-            GraphNode node = repository.createPaperNode(kbId, card.paperId(), card.label());
+            GraphNode node = repository.findOrCreatePaperNode(kbId, card.paperId(), card.label());
             paperIdToNode.put(card.paperId(), node);
         }
 
@@ -186,7 +190,7 @@ public class GraphService {
         List<Long> paperIds = new ArrayList<>();
         List<Set<String>> paperTokens = new ArrayList<>();
         for (GraphRepository.PaperCardRecord card : cards) {
-            GraphNode node = repository.createPaperNode(kbId, card.paperId(), card.label());
+            GraphNode node = repository.findOrCreatePaperNode(kbId, card.paperId(), card.label());
             paperIds.add(card.paperId());
             paperNodeIds.add(node.id());
             paperTokens.add(splitTokens(card.method() + " " + card.researchProblem()));
@@ -249,7 +253,7 @@ public class GraphService {
         Map<String, List<Long>> datasetPapers = new LinkedHashMap<>();
 
         for (GraphRepository.PaperCardRecord card : cards) {
-            GraphNode paperNode = repository.createPaperNode(kbId, card.paperId(), card.label());
+            GraphNode paperNode = repository.findOrCreatePaperNode(kbId, card.paperId(), card.label());
             paperIdToNode.put(card.paperId(), paperNode);
 
             for (String tok : splitTokens(card.method())) {

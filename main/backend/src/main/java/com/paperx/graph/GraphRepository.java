@@ -10,6 +10,7 @@ import java.sql.PreparedStatement;
 import java.sql.Statement;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 
 @Repository
 public class GraphRepository {
@@ -43,7 +44,28 @@ public class GraphRepository {
         this.jdbcTemplate = jdbcTemplate;
     }
 
-    @Transactional
+    public GraphNode findOrCreatePaperNode(Long kbId, Long paperId, String label) {
+        Optional<GraphNode> existing = findPaperNodeByKbIdAndPaperId(kbId, paperId);
+        if (existing.isPresent()) {
+            return existing.get();
+        }
+        return insertNode(kbId, "PAPER", label, paperId, null);
+    }
+
+    public Optional<GraphNode> findPaperNodeByKbIdAndPaperId(Long kbId, Long paperId) {
+        try {
+            GraphNode node = jdbcTemplate.queryForObject(
+                    "select id, kb_id, node_type, label, paper_id, properties_json from graph_nodes where kb_id = ? and paper_id = ? and node_type = 'PAPER' order by id limit 1",
+                    (rs, rowNum) -> mapNode(rs),
+                    kbId, paperId
+            );
+            return Optional.ofNullable(node);
+        } catch (org.springframework.dao.EmptyResultDataAccessException ex) {
+            return Optional.empty();
+        }
+    }
+
+
     public GraphNode createPaperNode(Long kbId, Long paperId, String label) {
         return insertNode(kbId, "PAPER", label, paperId, null);
     }
