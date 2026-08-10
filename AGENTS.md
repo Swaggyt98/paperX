@@ -203,10 +203,11 @@ main/docker-compose.yml
 
 # 开发进度
 
-更新时间：2026-07-23
+更新时间：2026-08-10
 
 | 状态 | 功能 | 当前进度 | 相关记录 |
 |---|---|---|---|
+| 自动化测试基线修复 + 自动化全绿 | MVP 退出前置回归（单元 + 集成测试） | 修复 Backend 测试 setUp 与 V3/V13/V17 schema 漂移：knowledge_bases 补 tags_json 非空与 domain 非空；DeletionApiTest 新增 user 1001L 满足 deletion_jobs.requested_by FK；paper_paragraphs/paper_structured_cards/qa_messages 修正占位符数量与列名（删 created_at、补 status）；PaperStructuredCardCallbackApiTest 把 \$.errorCode 改为 \$.code（与 ApiError 记录字段一致）。Backend mvn test 182/182 通过、Frontend vitest 51/51 通过、AI pytest 305 passed, 1 skipped。剩余风险：TDD §12.3 全链路验收（登录→知识库→PDF→解析→问答→引用→高亮→图谱）与 50 问真实 Eval 仍依赖 docker compose up -d + Backend/AI/Frontend/Workers 启动 + DeepSeek API key；本轮未启动服务、未生成 .superpowers/sdd/mvp-exit-acceptance-report.md。 | commit 3bb820ee5 |
 | 已完成 | 前端 MVP 研究工作台 | 已实现登录、知识库列表与创建、知识库详情、PDF 上传、论文状态展示和论文详情段落查看。 | `docs/superpowers/specs/2026-07-18-frontend-mvp-workbench-design.md`，commit `4956e87` |
 | 已完成 | PDF 解析 MVP 链路 | 已实现 RabbitMQ 消费、MinIO 读取、PDF fallback 文本解析、Backend 回调、任务日志和解析状态更新。 | commit `59f5557` |
 | 已完成 | 解析结果入库 | 已实现 `paper_paragraphs` 入库、解析结果查询和前端论文详情展示；Backend、AI 服务和前端相关测试已通过。 | commit `efdae76` |
