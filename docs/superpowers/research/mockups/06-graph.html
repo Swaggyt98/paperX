@@ -1,0 +1,173 @@
+﻿<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>知识图谱</title>
+<style>
+:root{
+  --brand:#7c3aed;--brand-hover:#6d28d9;--brand-soft:#f3eefe;
+  --bg:#fff;--bg-subtle:#fafbfa;
+  --border:#e5e7eb;
+  --text:#1f2937;--text-muted:#6b7280;
+  --font-serif:'Newsreader','Source Serif Pro','Songti SC',serif;
+  --font-sans:'Inter','PingFang SC','Microsoft YaHei',sans-serif;
+  --graph-node:#1f4e4a;--graph-edge:#b8d4d1;--graph-bg:#fafbfa;
+  --radius-sm:6px;--radius-md:10px;--radius-lg:16px;--radius-pill:9999px;
+}
+*{box-sizing:border-box;margin:0;padding:0;}
+body{font-family:var(--font-sans);color:var(--text);background:var(--graph-bg);display:flex;flex-direction:column;height:100vh;}
+.topnav{height:56px;background:#fff;border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0 24px;gap:32px;flex-shrink:0;}
+.logo{font-family:var(--font-serif);font-size:22px;font-weight:600;color:#003c2f;}
+.nav-links{display:flex;gap:24px;flex:1;}
+.nav-link{font-size:14px;color:var(--text-muted);cursor:pointer;padding:6px 0;border-bottom:2px solid transparent;font-weight:500;}
+.nav-link.active{color:var(--text);border-bottom-color:var(--brand);}
+.avatar{width:32px;height:32px;border-radius:50%;background:linear-gradient(135deg,#7c3aed,#a855f7);color:#fff;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:500;}
+.toolbar{height:64px;background:#fff;border-bottom:1px solid var(--border);padding:0 24px;display:flex;align-items:center;gap:24px;flex-shrink:0;}
+.title{font-family:var(--font-serif);font-size:20px;font-weight:600;color:#003c2f;}
+.tabs{display:flex;gap:18px;}
+.tab{font-size:13px;color:var(--text-muted);padding:6px 0;border-bottom:2px solid transparent;cursor:pointer;font-weight:500;}
+.tab.active{color:var(--text);border-bottom-color:var(--brand);}
+.legend{display:flex;gap:14px;font-size:11px;color:var(--text-muted);}
+.leg-item{display:flex;align-items:center;gap:5px;}
+.leg-dot{width:8px;height:8px;border-radius:50%;}
+.leg-paper{background:#3b82f6;}
+.leg-topic{background:#a855f7;}
+.leg-method{background:#10b981;}
+.leg-task{background:#f59e0b;}
+.leg-dataset{background:#ec4899;}
+.stats{display:flex;gap:14px;margin-left:auto;font-size:12px;color:var(--text-muted);}
+.stats b{color:var(--text);font-weight:600;}
+.body{flex:1;display:grid;grid-template-columns:1fr 320px;min-height:0;}
+.canvas{position:relative;background:radial-gradient(circle at 50% 50%,#fff 0%,var(--graph-bg) 70%);overflow:hidden;}
+svg{width:100%;height:100%;display:block;}
+.detail{background:#fff;border-left:1px solid var(--border);padding:20px;overflow-y:auto;}
+.detail-title{font-family:var(--font-serif);font-size:18px;font-weight:600;color:#003c2f;margin-bottom:4px;}
+.detail-meta{font-size:12px;color:var(--text-muted);margin-bottom:20px;}
+.detail-section{margin-bottom:18px;}
+.detail-label{font-size:11px;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em;font-weight:600;margin-bottom:8px;}
+.related-paper{padding:10px 12px;background:var(--bg-subtle);border-radius:var(--radius-sm);margin-bottom:6px;cursor:pointer;border:1px solid transparent;}
+.related-paper:hover{background:var(--brand-soft);border-color:var(--brand);}
+.rp-title{font-size:13px;font-weight:500;margin-bottom:2px;}
+.rp-meta{font-size:11px;color:var(--text-muted);}
+.paragraph-snippet{padding:10px 12px;background:var(--bg-subtle);border-radius:var(--radius-sm);font-size:12px;line-height:1.5;color:var(--text-muted);margin-bottom:6px;border-left:2px solid var(--brand);}
+.pill-type{display:inline-block;font-size:11px;padding:3px 10px;border-radius:999px;font-weight:500;background:#dbeafe;color:#3b82f6;}
+</style></head><body>
+<div class="topnav">
+  <div class="logo">PaperX</div>
+  <div class="nav-links">
+    <div class="nav-link">研究库</div>
+    <div class="nav-link">AI 对话区</div>
+    <div class="nav-link active">论文</div>
+    <div class="nav-link">后台</div>
+  </div>
+  <div class="avatar">研</div>
+</div>
+<div class="toolbar">
+  <div class="title">深度学习中的注意力机制 · 关系图</div>
+  <div class="tabs">
+    <div class="tab active">论文关系图</div>
+    <div class="tab">主题聚类</div>
+    <div class="tab">方法/任务/数据集</div>
+  </div>
+  <div class="legend">
+    <div class="leg-item"><span class="leg-dot leg-paper"></span>论文</div>
+    <div class="leg-item"><span class="leg-dot leg-topic"></span>主题</div>
+    <div class="leg-item"><span class="leg-dot leg-method"></span>方法</div>
+    <div class="leg-item"><span class="leg-dot leg-task"></span>任务</div>
+    <div class="leg-item"><span class="leg-dot leg-dataset"></span>数据集</div>
+  </div>
+  <div class="stats">
+    <span><b>42</b> 节点</span>
+    <span><b>156</b> 边</span>
+  </div>
+</div>
+<div class="body">
+  <div class="canvas">
+<svg viewBox="0 0 1000 800" xmlns="http://www.w3.org/2000/svg">
+  <!-- edges (drawn first so they are under nodes) -->
+  <line x1="500" y1="400" x2="280" y2="280" stroke="#b8d4d1" stroke-width="2" opacity="0.6"/>
+  <line x1="500" y1="400" x2="720" y2="280" stroke="#b8d4d1" stroke-width="2.5" opacity="0.7"/>
+  <line x1="500" y1="400" x2="180" y2="500" stroke="#b8d4d1" stroke-width="1.5" opacity="0.5"/>
+  <line x1="500" y1="400" x2="820" y2="500" stroke="#b8d4d1" stroke-width="3" opacity="0.8"/>
+  <line x1="500" y1="400" x2="350" y2="640" stroke="#b8d4d1" stroke-width="2" opacity="0.6"/>
+  <line x1="500" y1="400" x2="650" y2="640" stroke="#b8d4d1" stroke-width="2" opacity="0.6"/>
+  <line x1="500" y1="400" x2="500" y2="160" stroke="#b8d4d1" stroke-width="2" opacity="0.6"/>
+  <line x1="500" y1="400" x2="500" y2="700" stroke="#b8d4d1" stroke-width="2" opacity="0.6"/>
+  <line x1="500" y1="400" x2="240" y2="380" stroke="#b8d4d1" stroke-width="1.5" opacity="0.5"/>
+  <line x1="500" y1="400" x2="760" y2="380" stroke="#b8d4d1" stroke-width="1.5" opacity="0.5"/>
+  <line x1="280" y1="280" x2="180" y2="500" stroke="#b8d4d1" stroke-width="1" opacity="0.4"/>
+  <line x1="720" y1="280" x2="820" y2="500" stroke="#b8d4d1" stroke-width="1" opacity="0.4"/>
+  <line x1="280" y1="280" x2="350" y2="640" stroke="#b8d4d1" stroke-width="1" opacity="0.4"/>
+  <line x1="720" y1="280" x2="650" y2="640" stroke="#b8d4d1" stroke-width="1" opacity="0.4"/>
+  <line x1="820" y1="500" x2="650" y2="640" stroke="#b8d4d1" stroke-width="1" opacity="0.4"/>
+  <line x1="180" y1="500" x2="350" y2="640" stroke="#b8d4d1" stroke-width="1" opacity="0.4"/>
+
+  <!-- nodes (radial layout, size = similarity/weight) -->
+  <circle cx="500" cy="400" r="40" fill="rgba(124,58,237,0.08)" stroke="#7c3aed" stroke-width="2"/>
+  <circle cx="500" cy="400" r="28" fill="#1f4e4a" stroke="#fff" stroke-width="2"/>
+  <text x="500" y="404" font-family="Inter,sans-serif" font-size="10" font-weight="600" fill="#fff" text-anchor="middle">Transformer</text>
+  <text x="500" y="450" font-family="Inter,sans-serif" font-size="9" fill="#6b7280" text-anchor="middle">Attention Is All You Need · 2017</text>
+
+  <circle cx="280" cy="280" r="22" fill="#1f4e4a" stroke="#fff" stroke-width="2"/>
+  <text x="280" y="284" font-family="Inter,sans-serif" font-size="9" font-weight="600" fill="#fff" text-anchor="middle">BERT</text>
+
+  <circle cx="720" cy="280" r="26" fill="#1f4e4a" stroke="#fff" stroke-width="2"/>
+  <text x="720" y="284" font-family="Inter,sans-serif" font-size="9" font-weight="600" fill="#fff" text-anchor="middle">ViT</text>
+
+  <circle cx="180" cy="500" r="16" fill="#1f4e4a" stroke="#fff" stroke-width="2"/>
+  <text x="180" y="503" font-family="Inter,sans-serif" font-size="8" font-weight="600" fill="#fff" text-anchor="middle">GPT-2</text>
+
+  <circle cx="820" cy="500" r="30" fill="#1f4e4a" stroke="#fff" stroke-width="2"/>
+  <text x="820" y="504" font-family="Inter,sans-serif" font-size="9" font-weight="600" fill="#fff" text-anchor="middle">T5</text>
+
+  <circle cx="350" cy="640" r="20" fill="#1f4e4a" stroke="#fff" stroke-width="2"/>
+  <text x="350" y="644" font-family="Inter,sans-serif" font-size="8" font-weight="600" fill="#fff" text-anchor="middle">RoBERTa</text>
+
+  <circle cx="650" cy="640" r="20" fill="#1f4e4a" stroke="#fff" stroke-width="2"/>
+  <text x="650" y="644" font-family="Inter,sans-serif" font-size="8" font-weight="600" fill="#fff" text-anchor="middle">ALBERT</text>
+
+  <circle cx="500" cy="160" r="18" fill="#1f4e4a" stroke="#fff" stroke-width="2"/>
+  <text x="500" y="164" font-family="Inter,sans-serif" font-size="8" font-weight="600" fill="#fff" text-anchor="middle">Reformer</text>
+
+  <circle cx="500" cy="700" r="18" fill="#1f4e4a" stroke="#fff" stroke-width="2"/>
+  <text x="500" y="704" font-family="Inter,sans-serif" font-size="8" font-weight="600" fill="#fff" text-anchor="middle">Longformer</text>
+
+  <circle cx="240" cy="380" r="12" fill="#1f4e4a" opacity="0.7"/>
+  <circle cx="760" cy="380" r="12" fill="#1f4e4a" opacity="0.7"/>
+  <circle cx="380" cy="180" r="10" fill="#1f4e4a" opacity="0.6"/>
+  <circle cx="620" cy="180" r="10" fill="#1f4e4a" opacity="0.6"/>
+  <circle cx="100" cy="380" r="10" fill="#1f4e4a" opacity="0.6"/>
+  <circle cx="900" cy="380" r="10" fill="#1f4e4a" opacity="0.6"/>
+  <circle cx="120" cy="620" r="10" fill="#1f4e4a" opacity="0.6"/>
+  <circle cx="880" cy="620" r="10" fill="#1f4e4a" opacity="0.6"/>
+  <circle cx="420" cy="740" r="8" fill="#1f4e4a" opacity="0.5"/>
+  <circle cx="580" cy="740" r="8" fill="#1f4e4a" opacity="0.5"/>
+
+  <!-- topic clusters (purple) for the other tab preview -->
+</svg>
+  </div>
+  <aside class="detail">
+    <div class="detail-title">Attention Is All You Need</div>
+    <div class="detail-meta">Vaswani et al. · NeurIPS 2017 · 12 节点 · 8 边</div>
+    <div class="detail-section">
+      <div class="detail-label">节点类型</div>
+      <span class="pill-type">📄 论文 PAPER</span>
+    </div>
+    <div class="detail-section">
+      <div class="detail-label">摘要</div>
+      <div class="paragraph-snippet">"We propose a new simple network architecture, the Transformer, based solely on attention mechanisms, dispensing with recurrence and convolutions entirely."</div>
+    </div>
+    <div class="detail-section">
+      <div class="detail-label">关联论文 (8)</div>
+      <div class="related-paper"><div class="rp-title">BERT (2018)</div><div class="rp-meta">相似度 0.78 · 共用 Self-Attention</div></div>
+      <div class="related-paper"><div class="rp-title">ViT (2020)</div><div class="rp-meta">相似度 0.71 · 共用 Encoder 架构</div></div>
+      <div class="related-paper"><div class="rp-title">T5 (2019)</div><div class="rp-meta">相似度 0.69 · 共用 Text-to-Text</div></div>
+      <div class="related-paper"><div class="rp-title">GPT-2 (2019)</div><div class="rp-meta">相似度 0.62 · 共用 Decoder-only</div></div>
+      <div class="related-paper" style="color:var(--text-muted);text-align:center;font-size:12px;border-style:dashed;">展开全部 8 篇 →</div>
+    </div>
+    <div class="detail-section">
+      <div class="detail-label">关联段落</div>
+      <div class="paragraph-snippet">"An attention function can be described as mapping a query and a set of key-value pairs to an output..."</div>
+      <div class="paragraph-snippet">"Multi-head attention allows the model to jointly attend to information from different representation subspaces..."</div>
+    </div>
+  </aside>
+</div>
+<script src='_expand.js'></script>
+</body></html>

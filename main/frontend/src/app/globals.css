@@ -1,3 +1,60 @@
+﻿@import "tailwindcss";
+
+@theme {
+  --color-brand: #7c3aed;
+  --color-brand-hover: #6d28d9;
+  --color-brand-soft: #f3eefe;
+
+  --color-accent: #d6f5e6;
+  --color-accent-deep: #003c2f;
+  --color-accent-dot: #0a3d2e;
+
+  --color-graph-node: #1f4e4a;
+  --color-graph-edge: #b8d4d1;
+  --color-graph-bg: #fafbfa;
+
+  --color-success: #2f855a;
+  --color-warning: #b7791f;
+  --color-danger: #c53030;
+  --color-info: #3182ce;
+
+  --color-bg: #ffffff;
+  --color-bg-subtle: #f8f8fa;
+  --color-bg-elevated: #ffffff;
+  --color-bg-dark: #0d0d0d;
+
+  --color-border: #e5e7eb;
+  --color-border-strong: #d1d5db;
+
+  --color-text: #1f2937;
+  --color-text-muted: #6b7280;
+  --color-text-on-dark: #f3f4f6;
+
+  --font-serif: "Source Han Serif SC", "Noto Serif SC", "Songti SC", "SimSun", "Newsreader", "Source Serif Pro", serif;
+  --font-sans: "PingFang SC", "Microsoft YaHei", "Source Han Sans SC", "Noto Sans SC", "Inter", -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", "Menlo", "Cascadia Code", monospace;
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-pill: 9999px;
+
+  --shadow-sm: 0 1px 2px rgba(0,0,0,.04);
+  --shadow-md: 0 4px 12px rgba(0,0,0,.06);
+  --shadow-lg: 0 12px 32px rgba(0,0,0,.10);
+  --shadow-glow: 0 0 60px rgba(124,58,237,.20);
+}
+
+/* Base typography (kept minimal — does not reset legacy classes) */
+html { font-family: var(--font-sans); }
+body { font-family: var(--font-sans); color: var(--color-text); -webkit-font-smoothing: antialiased; }
+.font-serif { font-family: var(--font-serif); }
+
+/* Outline icons — Heroicons-style line icons (24x24, stroke 1.5) */
+.icon { width: 1em; height: 1em; display: inline-block; vertical-align: -0.15em; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ===== Legacy styles (do not remove until Tailwind migration completes) ===== */
+
 :root {
   --paper: #F7F8F5;
   --ink: #17202A;

@@ -1,0 +1,200 @@
+﻿<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>论文详情</title>
+<style>
+:root{
+  --brand:#7c3aed;--brand-hover:#6d28d9;--brand-soft:#f3eefe;
+  --accent:#d6f5e6;--accent-deep:#003c2f;
+  --bg:#fff;--bg-subtle:#f8f8fa;
+  --border:#e5e7eb;--border-strong:#d1d5db;
+  --text:#1f2937;--text-muted:#6b7280;
+  --success:#2f855a;
+  --font-serif:'Source Han Serif SC','Noto Serif SC','Songti SC','SimSun',serif;
+  --font-sans:'PingFang SC','Microsoft YaHei','Source Han Sans SC','Noto Sans SC',sans-serif;
+  --radius-sm:6px;--radius-md:10px;--radius-lg:16px;--radius-pill:9999px;
+  --shadow-md:0 4px 12px rgba(0,0,0,.06);
+}
+*{box-sizing:border-box;margin:0;padding:0;}
+body{font-family:var(--font-sans);color:var(--text);background:#fafafa;display:flex;flex-direction:column;height:100vh;-webkit-font-smoothing:antialiased;}
+.topnav{height:56px;background:#fff;border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0 24px;gap:32px;flex-shrink:0;}
+.logo{font-family:var(--font-serif);font-size:22px;font-weight:600;color:var(--accent-deep);}
+.nav-links{display:flex;gap:24px;flex:1;}
+.nav-link{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--text-muted);cursor:pointer;padding:6px 0;border-bottom:2px solid transparent;font-weight:500;}
+.nav-link.active{color:var(--text);border-bottom-color:var(--brand);}
+.nav-link svg{width:16px;height:16px;}
+.avatar{width:32px;height:32px;border-radius:50%;background:linear-gradient(135deg,#7c3aed,#a855f7);color:#fff;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:500;}
+.paper-header{padding:10px 24px;background:#fff;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:14px;flex-shrink:0;}
+.crumb{font-size:12px;color:var(--text-muted);}
+.crumb a{color:var(--brand);text-decoration:none;}
+.crumb a:hover{text-decoration:underline;}
+.paper-title{font-family:var(--font-serif);font-size:18px;font-weight:600;color:var(--accent-deep);}
+.paper-meta{font-size:12px;color:var(--text-muted);margin-top:2px;}
+.pill{height:22px;padding:0 8px;border-radius:var(--radius-pill);font-size:11px;font-weight:500;display:inline-flex;align-items:center;gap:4px;}
+.pill-success{background:#d1fae5;color:var(--success);}
+.pill svg{width:10px;height:10px;}
+.actions{margin-left:auto;display:flex;gap:8px;}
+.btn{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;background:#fff;border:1px solid var(--border-strong);border-radius:var(--radius-sm);font-size:13px;cursor:pointer;font-family:var(--font-sans);}
+.btn svg{width:13px;height:13px;}
+.btn-primary{background:var(--brand);color:#fff;border-color:var(--brand);}
+.body{display:grid;grid-template-columns:65% 35%;flex:1;min-height:0;}
+.pdf-area{display:flex;flex-direction:column;background:#1f2937;overflow:hidden;}
+.pdf-toolbar{height:48px;background:#374151;border-bottom:1px solid #4b5563;display:flex;align-items:center;padding:0 16px;gap:12px;color:#d1d5db;flex-shrink:0;}
+.pdf-tool-btn{width:30px;height:30px;background:transparent;border:none;border-radius:6px;color:#d1d5db;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;}
+.pdf-tool-btn svg{width:14px;height:14px;}
+.pdf-tool-btn:hover{background:#4b5563;}
+.pdf-tool-text{font-size:13px;color:#d1d5db;display:inline-flex;align-items:center;gap:8px;}
+.pdf-tool-text svg{width:12px;height:12px;}
+.pdf-page-wrap{flex:1;overflow-y:auto;display:flex;justify-content:center;padding:24px;}
+.pdf-page{background:#fff;width:480px;box-shadow:0 8px 24px rgba(0,0,0,.4);padding:48px 40px;font-family:'Times New Roman',serif;color:#111;}
+.pdf-page h2{font-size:14px;text-align:center;margin-bottom:8px;font-weight:bold;}
+.pdf-page .authors{text-align:center;font-size:9px;color:#555;margin-bottom:18px;}
+.pdf-page .abs-label{font-size:10px;font-weight:bold;margin-bottom:4px;}
+.pdf-page p{font-size:9px;line-height:1.45;margin-bottom:8px;text-align:justify;}
+.highlight{background:rgba(124,58,237,.18);border:1.5px solid rgba(124,58,237,.55);border-radius:3px;padding:0 2px;}
+.side-tools{background:#fff;border-left:1px solid var(--border);display:flex;flex-direction:column;overflow-y:auto;}
+.tools-head{padding:16px 20px;border-bottom:1px solid var(--border);}
+.tools-title{font-size:13px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em;margin-bottom:12px;}
+.ai-tool{display:flex;align-items:center;gap:10px;padding:10px 12px;margin-bottom:6px;border-radius:var(--radius-md);cursor:pointer;font-size:13px;color:var(--text);border:1px solid var(--border);}
+.ai-tool:hover{background:var(--brand-soft);border-color:var(--brand);color:var(--brand);}
+.ai-tool .ico{width:28px;height:28px;border-radius:6px;background:var(--accent);color:var(--accent-deep);display:flex;align-items:center;justify-content:center;}
+.ai-tool .ico svg{width:14px;height:14px;}
+.card-section{padding:18px 20px;border-bottom:1px solid var(--border);}
+.section-title{font-size:13px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;}
+.section-title .pill{height:18px;padding:0 8px;font-size:10px;background:var(--brand-soft);color:var(--brand);}
+.field{margin-bottom:14px;}
+.field-label{font-size:11px;font-weight:600;color:var(--text-muted);text-transform:uppercase;letter-spacing:.04em;margin-bottom:6px;}
+.field-content{font-size:13px;line-height:1.6;color:var(--text);background:var(--bg-subtle);padding:10px 12px;border-radius:var(--radius-sm);border:1px solid var(--border);}
+.recom-q{display:flex;align-items:flex-start;gap:8px;background:var(--bg-subtle);border:1px solid var(--border);border-radius:var(--radius-sm);padding:10px 12px;font-size:12px;color:var(--text);cursor:pointer;margin-bottom:6px;}
+.recom-q:hover{background:var(--brand-soft);border-color:var(--brand);color:var(--brand);}
+.recom-q svg{width:13px;height:13px;flex-shrink:0;margin-top:2px;}
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none">
+<symbol id="i-book" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v18H6.5A2.5 2.5 0 0 1 4 17.5v-13z"/><path d="M4 17.5A2.5 2.5 0 0 1 6.5 15H20"/></symbol>
+<symbol id="i-chat" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12c0 4.418-4.03 8-9 8a9.86 9.86 0 0 1-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></symbol>
+<symbol id="i-doc" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h6"/></symbol>
+<symbol id="i-admin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></symbol>
+<symbol id="i-user" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="i-upload" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></symbol>
+<symbol id="i-arrow-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></symbol>
+<symbol id="i-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="i-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
+<symbol id="i-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></symbol>
+<symbol id="i-warn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></symbol>
+<symbol id="i-translate" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h7M9 3v2c0 4-2 7-5 8M5 9c0 5 3 8 7 10M14 4l5 16M14 4l-1 4h6"/></symbol>
+<symbol id="i-read" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/><path d="M8 11h6"/></symbol>
+<symbol id="i-table" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></symbol>
+<symbol id="i-card" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="m9 12 2 2 4-4"/></symbol>
+<symbol id="i-link" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></symbol>
+<symbol id="i-graph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="12" cy="18" r="3"/><line x1="8.5" y1="7.5" x2="15.5" y2="16.5"/><line x1="15.5" y1="7.5" x2="8.5" y2="16.5"/></symbol>
+<symbol id="i-folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></symbol>
+<symbol id="i-more" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/></symbol>
+<symbol id="i-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></symbol>
+<symbol id="i-filter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></symbol>
+<symbol id="i-sort" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M6 12h12M10 18h4"/></symbol>
+<symbol id="i-flask" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2v7.31"/><path d="M14 9.3V2"/><path d="M8.5 2h7"/><path d="M14 9.3a6.5 6.5 0 1 1-4 0"/></symbol>
+<symbol id="i-sparkles" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></symbol>
+<symbol id="i-edit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></symbol>
+<symbol id="i-cite" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21c0-3 1.85-5.36 5.08-6"/><path d="M21 21c0-3-1.85-5.36-5.08-6"/><path d="M9 8a3 3 0 1 1 6 0 3 3 0 0 1-6 0z"/><path d="M3 3v4M21 3v4"/></symbol>
+</svg>
+
+</style></head><body>
+<div class="topnav">
+  <div class="logo">PaperX</div>
+  <div class="nav-links">
+    <div class="nav-link"><svg><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-0.15em"><path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v18H6.5A2.5 2.5 0 0 1 4 17.5v-13z"/><path d="M4 17.5A2.5 2.5 0 0 1 6.5 15H20"/></svg></svg>研究库</div>
+    <div class="nav-link"><svg><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-0.15em"><path d="M21 12c0 4.418-4.03 8-9 8a9.86 9.86 0 0 1-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg></svg>AI 对话区</div>
+    <div class="nav-link active"><svg><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-0.15em"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h6"/></svg></svg>论文</div>
+    <div class="nav-link"><svg><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-0.15em"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></svg>后台</div>
+  </div>
+  <div class="avatar">研</div>
+</div>
+<div class="paper-header">
+  <div class="crumb"><a>深度学习中的注意力机制</a> / Attention Is All You Need</div>
+</div>
+<div style="padding:10px 24px;background:#fff;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:14px;">
+  <div>
+    <div class="paper-title">Attention Is All You Need</div>
+    <div class="paper-meta">Vaswani, Shazeer, Parmar, et al. · NeurIPS 2017 · 15 页</div>
+  </div>
+  <div class="pill pill-success"><svg><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-0.15em"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></svg></svg>已解析</div>
+  <div class="actions">
+    <button class="btn"><svg><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-0.15em"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg></svg>重新解析</button>
+    <button class="btn"><svg><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-0.15em"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></svg>导出引用</button>
+    <button class="btn"><svg><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-0.15em"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg></svg>移除</button>
+    <button class="btn btn-primary"><svg><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-0.15em"><path d="M21 12c0 4.418-4.03 8-9 8a9.86 9.86 0 0 1-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg></svg>基于此论文提问</button>
+  </div>
+</div>
+<div class="body">
+  <div class="pdf-area">
+    <div class="pdf-toolbar">
+      <button class="pdf-tool-btn"><svg><use href="#i-arrow-right" style="transform:rotate(180deg);"/></svg></button>
+      <span class="pdf-tool-text">第 3 页 / 15</span>
+      <button class="pdf-tool-btn"><svg><use href="#i-arrow-right"/></svg></button>
+      <button class="pdf-tool-btn"><svg><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-0.15em"><circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/></svg></svg></button>
+      <span class="pdf-tool-text">100%</span>
+      <button class="pdf-tool-btn"><svg><use href="#i-arrow-right" style="transform:rotate(90deg);"/></svg></button>
+      <span style="flex:1;"></span>
+      <button class="pdf-tool-btn"><svg><use href="#i-upload" style="transform:rotate(180deg);"/></svg></button>
+      <button class="pdf-tool-btn"><svg><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-0.15em"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></svg></button>
+    </div>
+    <div class="pdf-page-wrap">
+      <div class="pdf-page">
+        <h2>Attention Is All You Need</h2>
+        <div class="authors">Ashish Vaswani* Noam Shazeer* Niki Parmar* Jakob Uszkoreit*<br>Llion Jones* Aidan N. Gomez* Łukasz Kaiser*<br>Google Brain</div>
+        <div class="abs-label">Abstract</div>
+        <p>The dominant sequence transduction models are based on complex recurrent or convolutional neural networks that include an encoder and a decoder. The best performing models also connect the encoder and decoder through an attention mechanism. We propose a new <span class="highlight">simple network architecture, the Transformer, based solely on attention mechanisms</span>, dispensing with recurrence and convolutions entirely.</p>
+        <p>Experiments on two machine translation tasks show these models to be superior in quality while being more parallelizable and requiring significantly less time to train. The Transformer achieves <span class="highlight">28.4 BLEU on the WMT 2014 English-to-German translation task</span>, improving over the existing best results, including ensembles, by over 2 BLEU.</p>
+        <div class="abs-label" style="margin-top:14px;">1 Introduction</div>
+        <p>Recurrent neural networks, long short-term memory [13] and gated recurrent [7] neural networks in particular, have been firmly established as state-of-the-art approaches in sequence modeling and transduction problems such as language modeling and machine translation.</p>
+        <p>Numerous efforts have since expanded to push the boundaries of recurrent language models and encoder-decoder architectures [38, 24, 15].</p>
+        <p>Recurrent models typically factor computation along the position of the symbols in the input and output sequences. Aligning the positions to steps in computation time, they generate a sequence of hidden states h<sub>t</sub>, as a function of the previous hidden state h<sub>t−1</sub> and the input for position t.</p>
+      </div>
+    </div>
+  </div>
+  <aside class="side-tools">
+    <div class="tools-head">
+      <div class="tools-title">AI 工具</div>
+      <div class="ai-tool"><span class="ico"><svg><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-0.15em"><path d="M4 5h7M9 3v2c0 4-2 7-5 8M5 9c0 5 3 8 7 10M14 4l5 16M14 4l-1 4h6"/></svg></svg></span>论文翻译</div>
+      <div class="ai-tool"><span class="ico"><svg><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-0.15em"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/><path d="M8 11h6"/></svg></svg></span>论文精读</div>
+      <div class="ai-tool"><span class="ico"><svg><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-0.15em"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></svg></svg></span>提取实验表格</div>
+      <div class="ai-tool"><span class="ico"><svg><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-0.15em"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="m9 12 2 2 4-4"/></svg></svg></span>生成结构化卡片</div>
+      <div class="ai-tool"><span class="ico"><svg><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-0.15em"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg></svg></span>查找相关论文</div>
+    </div>
+    <div class="card-section">
+      <div class="section-title">结构化卡片 <span class="pill">AI 已抽取</span></div>
+      <div class="field">
+        <div class="field-label">研究问题</div>
+        <div class="field-content">能否完全摆脱 RNN/CNN，仅用注意力机制实现序列建模，并行训练且性能更优？</div>
+      </div>
+      <div class="field">
+        <div class="field-label">方法</div>
+        <div class="field-content">提出 Transformer 架构：编码器-解码器各 6 层，每层包含 Multi-Head Self-Attention + Feed Forward + 残差连接 + LayerNorm。</div>
+      </div>
+      <div class="field">
+        <div class="field-label">数据集</div>
+        <div class="field-content">WMT 2014 English-German (4.5M 句对) · WMT 2014 English-French (36M)</div>
+      </div>
+      <div class="field">
+        <div class="field-label">基线</div>
+        <div class="field-content">GNMT + RL, ByteNet, ConvS2S, GNMT + RL Ensemble</div>
+      </div>
+      <div class="field">
+        <div class="field-label">主要结果</div>
+        <div class="field-content">28.4 BLEU (EN-DE) / 41.8 BLEU (EN-FR)，单模型超过所有基线，训练时间 3.5 天 8×P100。</div>
+      </div>
+      <div class="field">
+        <div class="field-label">局限性</div>
+        <div class="field-content">位置编码的周期性假设可能限制长序列外推；注意力二次复杂度在大长度下仍是瓶颈（后由 FlashAttention 等工作解决）。</div>
+      </div>
+    </div>
+    <div class="card-section">
+      <div class="section-title">推荐问题</div>
+      <div class="recom-q"><svg><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-0.15em"><path d="M21 12c0 4.418-4.03 8-9 8a9.86 9.86 0 0 1-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg></svg>Multi-Head Attention 为什么比单头好？数学上是怎么分解的？</div>
+      <div class="recom-q"><svg><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-0.15em"><path d="M21 12c0 4.418-4.03 8-9 8a9.86 9.86 0 0 1-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg></svg>为什么 Transformer 用 LayerNorm 而不是 BatchNorm？</div>
+      <div class="recom-q"><svg><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-0.15em"><path d="M21 12c0 4.418-4.03 8-9 8a9.86 9.86 0 0 1-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg></svg>位置编码 sin/cos 选择的具体动机是什么？</div>
+      <div class="recom-q"><svg><svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block;vertical-align:-0.15em"><path d="M21 12c0 4.418-4.03 8-9 8a9.86 9.86 0 0 1-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg></svg>Transformer 在小数据集上表现如何？为什么？</div>
+    </div>
+  </aside>
+</div>
+<script src='_expand.js'></script>
+</body></html>
