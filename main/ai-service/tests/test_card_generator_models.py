@@ -62,3 +62,25 @@ def test_supported_error_codes_match_backend_whitelist() -> None:
     assert SUPPORTED_ERROR_CODES == frozenset(
         {CARD_MODEL_FAILED, CARD_SOURCE_NOT_FOUND, CARD_INVALID_OUTPUT}
     )
+
+
+def test_card_fields_coerces_null_strings_to_empty() -> None:
+    payload = {
+        "fields": {
+            "research_problem": None,
+            "method": None,
+            "experiment_setup": None,
+            "datasets": None,
+            "baselines": None,
+            "results": None,
+            "conclusions": None,
+            "limitations": None,
+            "recommended_questions": ["q1"],
+        }
+    }
+    schema = CardSchema.model_validate(payload)
+    assert schema.fields.research_problem == ""
+    assert schema.fields.method == ""
+    assert schema.fields.results == ""
+    assert schema.fields.recommended_questions == ["q1"]
+    assert schema.fields.has_content() is True

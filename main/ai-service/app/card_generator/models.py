@@ -13,11 +13,18 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import List
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class CardFields(BaseModel):
-    """Nine-field payload produced by the LLM and persisted on the Backend."""
+    """Nine-field payload produced by the LLM and persisted on the Backend.
+
+    All string fields default to the empty string rather than None so
+    the Backend's NOT NULL columns on the underlying MySQL table never
+    fail. The LLM may explicitly emit ``null`` for fields it cannot
+    fill; the ``_coerce_none_to_empty`` validator rewrites that into
+    the same empty string the missing-field default would yield.
+    """
 
     research_problem: str = Field(default="")
     method: str = Field(default="")
@@ -28,6 +35,21 @@ class CardFields(BaseModel):
     conclusions: str = Field(default="")
     limitations: str = Field(default="")
     recommended_questions: List[str] = Field(default_factory=list)
+
+    @field_validator(
+        "research_problem",
+        "method",
+        "experiment_setup",
+        "datasets",
+        "baselines",
+        "results",
+        "conclusions",
+        "limitations",
+        mode="before",
+    )
+    @classmethod
+    def _coerce_none_to_empty(cls, value):
+        return "" if value is None else value
 
     def has_content(self) -> bool:
         """Return True when at least one field carries real text."""
