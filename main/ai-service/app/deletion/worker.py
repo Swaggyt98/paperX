@@ -20,7 +20,7 @@ class PaperDeleteWorker:
             logger.info("paper delete task started paper_id=%s job_id=%s", message.paper_id, message.job_id)
             self._store.delete_paper(message.paper_id)
             try:
-                self._backend_client.report_paper_milvus_deleted(message.paper_id)
+                self._backend_client.report_paper_milvus_deleted(message.paper_id, message.job_id)
             except Exception as callback_exc:
                 logger.warning(
                     "milvus deletion callback failed for paper %s: %s", message.paper_id, callback_exc

@@ -61,17 +61,22 @@ class PaperApiTest {
 
     @BeforeEach
     void setUp() {
+        jdbcTemplate.update("delete from deletion_checks");
+        jdbcTemplate.update("delete from deletion_jobs");
+        jdbcTemplate.update("delete from retrieval_records");
+        jdbcTemplate.update("delete from qa_citations");
+        jdbcTemplate.update("delete from qa_messages");
+        jdbcTemplate.update("delete from qa_sessions");
+        jdbcTemplate.update("delete from paper_structured_cards");
         jdbcTemplate.update("delete from paper_paragraphs");
         jdbcTemplate.update("delete from paper_parse_tasks");
-        jdbcTemplate.update("delete from papers");
-        jdbcTemplate.update("delete from graph_nodes");
         jdbcTemplate.update("delete from graph_edges");
+        jdbcTemplate.update("delete from graph_nodes");
+        jdbcTemplate.update("delete from papers");
         jdbcTemplate.update("delete from knowledge_bases");
         jdbcTemplate.update("delete from user_roles");
         jdbcTemplate.update("delete from login_sessions");
         jdbcTemplate.update("delete from roles");
-        jdbcTemplate.update("delete from deletion_checks");
-        jdbcTemplate.update("delete from deletion_jobs");
         jdbcTemplate.update("delete from users");
 
         jdbcTemplate.update(
@@ -403,6 +408,41 @@ class PaperApiTest {
         mockMvc.perform(get("/api/v1/papers/{paperId}/file", 99999L)
                         .header("Authorization", "Bearer " + login("demo")))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void batchDeleteRejectsMixedOwnershipWithoutDeletingOwnedPaper() throws Exception {
+        jdbcTemplate.update(
+                "insert into users (id, username, password_hash, status, paid_enabled, whitelist_enabled, created_at) values (?, ?, ?, ?, ?, ?, current_timestamp)",
+                1002L, "other", passwordEncoder.encode("password123"), "ENABLED", true, true);
+        jdbcTemplate.update(
+                """
+                        insert into knowledge_bases
+                        (id, owner_id, name, research_area, description, tags_json, visibility, domain, created_at, updated_at)
+                        values (?, ?, ?, ?, ?, ?, ?, ?, current_timestamp, current_timestamp)
+                        """,
+                3002L, 1002L, "Other Papers", "CV", "Owned by other", "[]", "PRIVATE", "computer-science");
+        jdbcTemplate.update(
+                """
+                        insert into papers
+                        (id, knowledge_base_id, owner_id, original_filename, object_key, content_type, file_size, status, created_at)
+                        values (?, ?, ?, ?, ?, ?, ?, ?, current_timestamp),
+                               (?, ?, ?, ?, ?, ?, ?, ?, current_timestamp)
+                        """,
+                4001L, 3001L, 1001L, "owned.pdf", "owned.pdf", "application/pdf", 100L, "PARSED",
+                4002L, 3002L, 1002L, "private.pdf", "private.pdf", "application/pdf", 100L, "PARSED");
+
+        mockMvc.perform(post("/api/v1/papers/batch-delete")
+                        .header("Authorization", "Bearer " + login("demo"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"paperIds\":[4001,4002]}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("PAPER_FORBIDDEN"));
+
+        assertThat(jdbcTemplate.queryForObject(
+                "select count(*) from papers where id in (4001,4002)", Integer.class)).isEqualTo(2);
+        assertThat(jdbcTemplate.queryForObject(
+                "select count(*) from deletion_jobs", Integer.class)).isZero();
     }
 
     private String login(String username) throws Exception {

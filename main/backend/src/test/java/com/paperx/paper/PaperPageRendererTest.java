@@ -30,7 +30,7 @@ class PaperPageRendererTest {
 
     private PaperRepository.FileAccess ownedAccess() {
         return new PaperRepository.FileAccess(
-                1L, 1L, "sample.pdf", "papers/sample.pdf", "application/pdf", 1024L);
+                1L, 3001L, 1L, "sample.pdf", "papers/sample.pdf", "application/pdf", 1024L);
     }
 
     private PaperResponse parsedPaper(int pageCount) {
@@ -83,7 +83,7 @@ class PaperPageRendererTest {
     @Test
     void rejectsPaperOwnedByDifferentUser() {
         PaperRepository.FileAccess other = new PaperRepository.FileAccess(
-                1L, 999L, "sample.pdf", "papers/sample.pdf", "application/pdf", 1024L);
+                1L, 3001L, 999L, "sample.pdf", "papers/sample.pdf", "application/pdf", 1024L);
         lenient().when(repository.findFileAccessById(1L)).thenReturn(Optional.of(other));
 
         PaperPageRenderer renderer = new PaperPageRenderer(objectStorage, repository);

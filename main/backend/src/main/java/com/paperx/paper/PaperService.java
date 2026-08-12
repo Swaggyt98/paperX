@@ -194,13 +194,9 @@ public class PaperService {
     }
 
     public Map<String, Object> batchDelete(List<Long> paperIds, String username) {
-        UserAccount user = userAccountRepository.findByUsername(username)
-                .orElseThrow(() -> new UsernameNotFoundException(username));
-        List<Long> jobIds = new java.util.ArrayList<>();
-        for (Long paperId : paperIds) {
-            DeletionJob job = deletionService.deletePaper(username, paperId);
-            jobIds.add(job.id());
-        }
+        List<Long> jobIds = deletionService.deletePapers(username, paperIds).stream()
+                .map(DeletionJob::id)
+                .toList();
         return Map.of("deletionJobIds", jobIds, "deleted", jobIds.size());
     }
 

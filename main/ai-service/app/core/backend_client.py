@@ -100,9 +100,9 @@ class BackendCallbackClient:
 
 
 
-    def report_paper_milvus_deleted(self, paper_id: int) -> None:
+    def report_paper_milvus_deleted(self, paper_id: int, job_id: int) -> None:
         request_obj = request.Request(
-            f"{self._backend_base_url}/api/v1/internal/papers/{paper_id}/milvus-delete",
+            f"{self._backend_base_url}/api/v1/internal/papers/{paper_id}/milvus-delete?jobId={job_id}",
             headers={"X-PaperX-Internal-Token": self._internal_token},
             method="DELETE",
         )

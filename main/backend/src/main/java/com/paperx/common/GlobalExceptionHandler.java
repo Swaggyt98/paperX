@@ -8,6 +8,7 @@ import com.paperx.citation.CitationForbiddenException;
 import com.paperx.citation.CitationNotFoundException;
 import com.paperx.knowledgebase.KnowledgeBaseForbiddenException;
 import com.paperx.paper.PaperCopyrightRequiredException;
+import com.paperx.paper.PaperForbiddenException;
 import com.paperx.paper.PaperStructuredCardInvalidStatusException;
 import com.paperx.paper.PaperDuplicateException;
 import com.paperx.paper.PaperPageRenderer;
@@ -17,6 +18,7 @@ import com.paperx.qa.QaAccessDeniedException;
 import com.paperx.qa.QaModelFailedException;
 import com.paperx.qa.QaResponseInvalidException;
 import com.paperx.qa.QaSessionNotFoundException;
+import com.paperx.deletion.DeletionForbiddenException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -98,6 +100,18 @@ public class GlobalExceptionHandler {
     ResponseEntity<ApiError> handlePaperPermissionDenied() {
         return ResponseEntity.status(HttpStatus.FORBIDDEN)
                 .body(new ApiError("PAPER_PERMISSION_DENIED", "User is not allowed to upload papers."));
+    }
+
+    @ExceptionHandler(PaperForbiddenException.class)
+    ResponseEntity<ApiError> handlePaperForbidden() {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                .body(new ApiError("PAPER_FORBIDDEN", "Paper does not belong to the current user."));
+    }
+
+    @ExceptionHandler(DeletionForbiddenException.class)
+    ResponseEntity<ApiError> handleDeletionForbidden() {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                .body(new ApiError("DELETION_FORBIDDEN", "Deletion job does not belong to the current user."));
     }
     @ExceptionHandler(PaperCopyrightRequiredException.class)
     ResponseEntity<ApiError> handleCopyrightRequired() {

@@ -14,6 +14,7 @@ import java.io.ByteArrayInputStream;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
@@ -39,13 +40,15 @@ class DeletionServiceTest {
     void setUp() {
         jdbcTemplate.update("delete from deletion_checks");
         jdbcTemplate.update("delete from deletion_jobs");
+        jdbcTemplate.update("delete from retrieval_records");
         jdbcTemplate.update("delete from qa_citations");
         jdbcTemplate.update("delete from qa_messages");
         jdbcTemplate.update("delete from qa_sessions");
-        jdbcTemplate.update("delete from retrieval_records");
         jdbcTemplate.update("delete from paper_structured_cards");
         jdbcTemplate.update("delete from paper_paragraphs");
         jdbcTemplate.update("delete from paper_parse_tasks");
+        jdbcTemplate.update("delete from graph_edges");
+        jdbcTemplate.update("delete from graph_nodes");
         jdbcTemplate.update("delete from papers");
         jdbcTemplate.update("delete from knowledge_bases");
         jdbcTemplate.update("delete from user_roles");
@@ -127,6 +130,55 @@ class DeletionServiceTest {
         assertThat(checks.size()).isGreaterThanOrEqualTo(4);
         assertThat(checks).extracting(DeletionCheck::component)
                 .contains(DeletionComponent.MYSQL.name(), DeletionComponent.MINIO.name(), DeletionComponent.MILVUS.name());
+    }
+
+    @Test
+    void deletePaperRemovesMatchingRetrievalSnapshotButKeepsMessageAndUnrelatedSnapshot() {
+        jdbcTemplate.update(
+                "insert into qa_messages (id, session_id, role, content, status, created_at) values (?, ?, ?, ?, ?, current_timestamp)",
+                6002L, 5001L, "ASSISTANT", "Unrelated answer", "SUCCEEDED");
+        jdbcTemplate.update(
+                "insert into retrieval_records (message_id, query, top_k, retrieved_paper_ids, retrieved_paragraph_ids, fallback_used) values (?, ?, ?, cast(? as json), cast(? as json), ?)",
+                6002L, "unrelated query", 8, "[9999]", "[9998]", false);
+
+        deletionService.deletePaper(username, paperId);
+
+        assertThat(jdbcTemplate.queryForObject(
+                "select count(*) from retrieval_records where message_id = 6001", Integer.class)).isZero();
+        assertThat(jdbcTemplate.queryForObject(
+                "select count(*) from qa_messages where id = 6001", Integer.class)).isOne();
+        assertThat(jdbcTemplate.queryForObject(
+                "select count(*) from retrieval_records where message_id = 6002", Integer.class)).isOne();
+    }
+
+    @Test
+    void deletePaperRejectsOtherOwnerBeforeAnySideEffect() {
+        jdbcTemplate.update(
+                "insert into users (id, username, password_hash, status, paid_enabled, whitelist_enabled, created_at) values (?, ?, ?, ?, ?, ?, current_timestamp)",
+                1002L, "other", "hash", "ENABLED", true, true);
+        jdbcTemplate.update(
+                """
+                        insert into knowledge_bases
+                        (id, owner_id, name, research_area, description, tags_json, visibility, domain, created_at, updated_at)
+                        values (?, ?, ?, ?, ?, ?, ?, ?, current_timestamp, current_timestamp)
+                        """,
+                3002L, 1002L, "Private", "CV", "Other user's data", "[]", "PRIVATE", "computer-science");
+        jdbcTemplate.update(
+                """
+                        insert into papers
+                        (id, knowledge_base_id, owner_id, original_filename, object_key, content_type, file_size, status, created_at)
+                        values (?, ?, ?, ?, ?, ?, ?, ?, current_timestamp)
+                        """,
+                4002L, 3002L, 1002L, "private.pdf", "private.pdf", "application/pdf", 100L, "PARSED");
+
+        assertThatThrownBy(() -> deletionService.deletePaper(username, 4002L))
+                .isInstanceOf(com.paperx.paper.PaperForbiddenException.class);
+        assertThat(jdbcTemplate.queryForObject(
+                "select count(*) from papers where id = 4002", Integer.class)).isOne();
+        assertThat(jdbcTemplate.queryForObject(
+                "select count(*) from deletion_jobs", Integer.class)).isZero();
+        verify(paperObjectStorage, never()).remove(anyString());
+        verify(rabbitTemplate, never()).convertAndSend(anyString(), anyString(), any(PaperDeleteTaskMessage.class));
     }
 
     @Test

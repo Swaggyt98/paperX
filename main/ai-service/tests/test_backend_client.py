@@ -109,3 +109,20 @@ def test_embedding_source_propagates_backend_failures(monkeypatch) -> None:
         BackendCallbackClient("http://localhost:8080", "token").get_embedding_source(4001)
 
     assert error.value.code == 503
+
+
+def test_milvus_delete_callback_includes_job_id(monkeypatch) -> None:
+    requests = []
+
+    def fake_urlopen(http_request, timeout):
+        requests.append(http_request)
+        return FakeResponse()
+
+    monkeypatch.setattr(backend_client.request, "urlopen", fake_urlopen)
+
+    BackendCallbackClient("http://localhost:8080", "token").report_paper_milvus_deleted(4001, 77)
+
+    assert requests[0].method == "DELETE"
+    assert requests[0].full_url.endswith(
+        "/api/v1/internal/papers/4001/milvus-delete?jobId=77"
+    )

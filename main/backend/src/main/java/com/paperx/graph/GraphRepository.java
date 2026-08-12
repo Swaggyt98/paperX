@@ -203,6 +203,25 @@ public class GraphRepository {
         return jdbcTemplate.update("delete from graph_nodes where paper_id = ?", paperId);
     }
 
+    @Transactional
+    public int deleteOrphansByKbId(Long kbId) {
+        return jdbcTemplate.update(
+                """
+                        delete n from graph_nodes n
+                        left join graph_edges outgoing on outgoing.source_id = n.id
+                        left join graph_edges incoming on incoming.target_id = n.id
+                        where n.kb_id = ? and n.paper_id is null
+                          and outgoing.id is null and incoming.id is null
+                        """,
+                kbId);
+    }
+
+    @Transactional
+    public void deleteByKbId(Long kbId) {
+        jdbcTemplate.update("delete from graph_edges where kb_id = ?", kbId);
+        jdbcTemplate.update("delete from graph_nodes where kb_id = ?", kbId);
+    }
+
     public List<RelatedPaper> findRelatedPapersForNode(Long nodeId) {
         return jdbcTemplate.query(
                 "select p.id, p.original_filename, e.edge_type, e.weight " +

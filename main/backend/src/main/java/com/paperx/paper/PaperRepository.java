@@ -335,24 +335,42 @@ public class PaperRepository {
     public Optional<FileAccess> findFileAccessById(Long paperId) {
         return jdbcTemplate.query(
                 """
-                        select id, owner_id, original_filename, object_key, content_type, file_size
+                        select id, knowledge_base_id, owner_id, original_filename, object_key, content_type, file_size
                         from papers
                         where id = ?
                         """,
-                (rs, rowNum) -> new FileAccess(
-                        rs.getLong("id"),
-                        rs.getLong("owner_id"),
-                        rs.getString("original_filename"),
-                        rs.getString("object_key"),
-                        rs.getString("content_type"),
-                        rs.getLong("file_size")
-                ),
+                this::mapFileAccess,
                 paperId
         ).stream().findFirst();
     }
 
+    public List<FileAccess> findFileAccessByIds(List<Long> paperIds) {
+        if (paperIds.isEmpty()) {
+            return List.of();
+        }
+        String placeholders = String.join(",", Collections.nCopies(paperIds.size(), "?"));
+        return jdbcTemplate.query(
+                "select id, knowledge_base_id, owner_id, original_filename, object_key, content_type, file_size " +
+                        "from papers where id in (" + placeholders + ")",
+                this::mapFileAccess,
+                paperIds.toArray());
+    }
+
+    private FileAccess mapFileAccess(java.sql.ResultSet rs, int rowNum) throws java.sql.SQLException {
+        return new FileAccess(
+                rs.getLong("id"),
+                rs.getLong("knowledge_base_id"),
+                rs.getLong("owner_id"),
+                rs.getString("original_filename"),
+                rs.getString("object_key"),
+                rs.getString("content_type"),
+                rs.getLong("file_size")
+        );
+    }
+
     public record FileAccess(
             Long paperId,
+            Long knowledgeBaseId,
             Long ownerId,
             String originalFilename,
             String objectKey,

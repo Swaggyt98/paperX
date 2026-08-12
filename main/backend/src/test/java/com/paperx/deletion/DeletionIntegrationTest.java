@@ -38,13 +38,15 @@ class DeletionIntegrationTest {
     void setUp() {
         jdbcTemplate.update("delete from deletion_checks");
         jdbcTemplate.update("delete from deletion_jobs");
+        jdbcTemplate.update("delete from retrieval_records");
         jdbcTemplate.update("delete from qa_citations");
         jdbcTemplate.update("delete from qa_messages");
         jdbcTemplate.update("delete from qa_sessions");
-        jdbcTemplate.update("delete from retrieval_records");
         jdbcTemplate.update("delete from paper_structured_cards");
         jdbcTemplate.update("delete from paper_paragraphs");
         jdbcTemplate.update("delete from paper_parse_tasks");
+        jdbcTemplate.update("delete from graph_edges");
+        jdbcTemplate.update("delete from graph_nodes");
         jdbcTemplate.update("delete from papers");
         jdbcTemplate.update("delete from knowledge_bases");
         jdbcTemplate.update("delete from user_roles");
@@ -108,16 +110,37 @@ class DeletionIntegrationTest {
     }
 
     @Test
-    void delInt004_graphCleanupMarksDeletedAsNoOp() {
+    void delInt004_graphCleanupDeletesPaperEdgesAndOnlyOrphanEntities() {
+        jdbcTemplate.update(
+                "insert into graph_nodes (id, kb_id, node_type, label, paper_id) values " +
+                        "(9101, 3001, 'PAPER', 'p1', 4001), " +
+                        "(9102, 3001, 'PAPER', 'p2', 4002), " +
+                        "(9201, 3001, 'METHOD', 'only-p1', null), " +
+                        "(9202, 3001, 'METHOD', 'shared', null)");
+        jdbcTemplate.update(
+                "insert into graph_edges (id, kb_id, source_id, target_id, edge_type, weight) values " +
+                        "(9301, 3001, 9101, 9201, 'USES_METHOD', 1), " +
+                        "(9302, 3001, 9101, 9202, 'USES_METHOD', 1), " +
+                        "(9303, 3001, 9102, 9202, 'USES_METHOD', 1)");
+
         DeletionJob job = deletionService.deletePaper(username, 4001L);
         DeletionCheck graphCheck = repository.findChecksByJobId(job.id()).stream()
                 .filter(c -> DeletionComponent.GRAPH.name().equals(c.component()))
                 .findFirst().orElseThrow();
+
         assertThat(graphCheck.deleted()).isTrue();
+        assertThat(count("select count(*) from graph_nodes where paper_id = 4001")).isZero();
+        assertThat(count("select count(*) from graph_edges where source_id = 9101 or target_id = 9101")).isZero();
+        assertThat(count("select count(*) from graph_nodes where id = 9201")).isZero();
+        assertThat(count("select count(*) from graph_nodes where id = 9202")).isOne();
     }
 
     @Test
     void delInt005_kbDeletionCascadesAllPapers() {
+        jdbcTemplate.update(
+                "insert into graph_nodes (id, kb_id, node_type, label, paper_id) values (?, ?, ?, ?, null)",
+                9401L, kbId, "TOPIC", "standalone-topic");
+
         DeletionJob job = deletionService.deleteKnowledgeBase(username, kbId);
         // All 3 papers gone
         Integer paperCount = jdbcTemplate.queryForObject("select count(*) from papers where knowledge_base_id = ?", Integer.class, kbId);
@@ -125,9 +148,28 @@ class DeletionIntegrationTest {
         // KB gone
         Integer kbCount = jdbcTemplate.queryForObject("select count(*) from knowledge_bases where id = ?", Integer.class, kbId);
         assertThat(kbCount).isZero();
+        assertThat(count("select count(*) from graph_edges where kb_id = 3001")).isZero();
+        assertThat(count("select count(*) from graph_nodes where kb_id = 3001")).isZero();
         // DeletionChecks include 4 components per paper (3 papers * 4 = 12)
         List<DeletionCheck> checks = repository.findChecksByJobId(job.id());
-        assertThat(checks.size()).isGreaterThanOrEqualTo(12);
+        assertThat(checks).hasSize(13);
+        assertThat(checks).anySatisfy(check -> {
+            assertThat(check.component()).isEqualTo(DeletionComponent.GRAPH.name());
+            assertThat(check.targetKey()).isEqualTo("knowledge-base:3001");
+            assertThat(check.deleted()).isTrue();
+        });
+        for (long pid : new long[]{4001L, 4002L, 4003L}) {
+            assertThat(checks).anySatisfy(check -> {
+                assertThat(check.component()).isEqualTo(DeletionComponent.MYSQL.name());
+                assertThat(check.targetKey()).isEqualTo("paper:" + pid);
+                assertThat(check.deleted()).isTrue();
+            });
+            assertThat(checks).anySatisfy(check -> {
+                assertThat(check.component()).isEqualTo(DeletionComponent.GRAPH.name());
+                assertThat(check.targetKey()).isEqualTo("paper:" + pid);
+                assertThat(check.deleted()).isTrue();
+            });
+        }
     }
 
     @Test
@@ -135,5 +177,9 @@ class DeletionIntegrationTest {
         DeletionJob first = deletionService.deletePaper(username, 4001L);
         DeletionJob second = deletionService.deletePaper(username, 4001L);
         assertThat(second.id()).isEqualTo(first.id());
+    }
+
+    private Integer count(String sql) {
+        return jdbcTemplate.queryForObject(sql, Integer.class);
     }
 }

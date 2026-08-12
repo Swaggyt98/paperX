@@ -25,13 +25,15 @@ class DeletionRepositoryTest {
     void setUp() {
         jdbcTemplate.update("delete from deletion_checks");
         jdbcTemplate.update("delete from deletion_jobs");
+        jdbcTemplate.update("delete from retrieval_records");
         jdbcTemplate.update("delete from qa_citations");
         jdbcTemplate.update("delete from qa_messages");
         jdbcTemplate.update("delete from qa_sessions");
-        jdbcTemplate.update("delete from retrieval_records");
         jdbcTemplate.update("delete from paper_structured_cards");
         jdbcTemplate.update("delete from paper_paragraphs");
         jdbcTemplate.update("delete from paper_parse_tasks");
+        jdbcTemplate.update("delete from graph_edges");
+        jdbcTemplate.update("delete from graph_nodes");
         jdbcTemplate.update("delete from papers");
         jdbcTemplate.update("delete from knowledge_bases");
         jdbcTemplate.update("delete from user_roles");
@@ -87,5 +89,26 @@ class DeletionRepositoryTest {
     @Test
     void findActiveJobByTargetReturnsNullWhenNone() {
         assertThat(repository.findActiveJobByTarget("PAPER", 9999L)).isEmpty();
+    }
+
+    @Test
+    void latestJobLookupIsScopedToRequester() {
+        DeletionJob job = repository.createJob("PAPER", 9001L, 1001L);
+
+        assertThat(repository.findLatestJobByTargetAndRequestedBy("PAPER", 9001L, 1001L))
+                .contains(job);
+        assertThat(repository.findLatestJobByTargetAndRequestedBy("PAPER", 9001L, 1002L))
+                .isEmpty();
+    }
+
+    @Test
+    void checkLookupMatchesComponentAndTarget() {
+        DeletionJob job = repository.createJob("KNOWLEDGE_BASE", 3001L, 1001L);
+        DeletionCheck first = repository.recordCheck(job.id(), DeletionComponent.GRAPH, "paper:4001");
+        DeletionCheck second = repository.recordCheck(job.id(), DeletionComponent.GRAPH, "paper:4002");
+
+        assertThat(repository.findCheck(job.id(), DeletionComponent.GRAPH, "paper:4002"))
+                .contains(second);
+        assertThat(second.id()).isNotEqualTo(first.id());
     }
 }

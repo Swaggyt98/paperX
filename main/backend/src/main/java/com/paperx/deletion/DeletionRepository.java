@@ -78,6 +78,25 @@ public class DeletionRepository {
         return jobs.stream().findFirst();
     }
 
+    public Optional<DeletionJob> findLatestJobByTargetAndRequestedBy(
+            String targetType, Long targetId, Long requestedBy) {
+        List<DeletionJob> jobs = jdbcTemplate.query(
+                "select id, target_type, target_id, status, requested_by, started_at, finished_at " +
+                        "from deletion_jobs where target_type = ? and target_id = ? and requested_by = ? " +
+                        "order by id desc limit 1",
+                (rs, rowNum) -> new DeletionJob(
+                        rs.getLong("id"),
+                        rs.getString("target_type"),
+                        rs.getLong("target_id"),
+                        rs.getString("status"),
+                        rs.getLong("requested_by"),
+                        rs.getTimestamp("started_at").toInstant(),
+                        rs.getTimestamp("finished_at") == null ? null : rs.getTimestamp("finished_at").toInstant()
+                ),
+                targetType, targetId, requestedBy);
+        return jobs.stream().findFirst();
+    }
+
     public Optional<DeletionJob> findActiveJobByTarget(String targetType, Long targetId) {
         List<DeletionJob> jobs = jdbcTemplate.query(
                 "select id, target_type, target_id, status, requested_by, started_at, finished_at from deletion_jobs where target_type = ? and target_id = ? and status in (?, ?) order by id desc",
@@ -137,6 +156,23 @@ public class DeletionRepository {
                         rs.getString("error_message")
                 ),
                 id);
+    }
+
+    public Optional<DeletionCheck> findCheck(
+            Long jobId, DeletionComponent component, String targetKey) {
+        return jdbcTemplate.query(
+                "select id, job_id, component, target_key, deleted, checked_at, error_message " +
+                        "from deletion_checks where job_id = ? and component = ? and target_key = ?",
+                (rs, rowNum) -> new DeletionCheck(
+                        rs.getLong("id"),
+                        rs.getLong("job_id"),
+                        rs.getString("component"),
+                        rs.getString("target_key"),
+                        rs.getBoolean("deleted"),
+                        rs.getTimestamp("checked_at") == null ? null : rs.getTimestamp("checked_at").toInstant(),
+                        rs.getString("error_message")
+                ),
+                jobId, component.name(), targetKey).stream().findFirst();
     }
 
     public List<DeletionCheck> findChecksByJobId(Long jobId) {
