@@ -1,15 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { AnswerModeSelect } from "@/components/qa/AnswerModeSelect";
 import { MessageList } from "@/components/qa/MessageList";
 import { QaSessionList } from "@/components/qa/QaSessionList";
+import { CitationPanel } from "@/components/qa/CitationPanel";
 import { apiClient, ApiClientError } from "@/lib/api";
 import type { AnswerMode, Id, QaMessage, QaSession } from "@/types";
 
 type BusyAction = "loading" | "creating" | "sending" | "deleting";
 
-export function QaWorkspace({ kbId }: { kbId: Id }) {
+export function QaWorkspace({ kbId, sidebarHeader }: { kbId: Id; sidebarHeader?: ReactNode }) {
   const [sessions, setSessions] = useState<QaSession[]>([]);
   const [selectedSessionId, setSelectedSessionId] = useState<Id | null>(null);
   const [messages, setMessages] = useState<QaMessage[]>([]);
@@ -25,6 +26,7 @@ export function QaWorkspace({ kbId }: { kbId: Id }) {
   const busyRef = useRef(false);
   const questionInput = useRef<HTMLTextAreaElement>(null);
   const busy = loading || busyAction !== null;
+  const latestAnswer = [...messages].reverse().find((message) => message.role === "ASSISTANT");
 
   function rememberSession(session: QaSession) {
     setSessions((current) => {
@@ -228,7 +230,7 @@ export function QaWorkspace({ kbId }: { kbId: Id }) {
   }
 
   return (
-    <div className="qa-layout">
+    <div className="flex flex-1 min-h-0 overflow-hidden">
       <QaSessionList
         key={kbId}
         sessions={sessions}
@@ -241,15 +243,9 @@ export function QaWorkspace({ kbId }: { kbId: Id }) {
         confirmingDelete={confirmingDelete}
         onRequestDelete={setConfirmingDelete}
         onCancelDelete={() => setConfirmingDelete(null)}
+        header={sidebarHeader}
       />
-      <section className="qa-main" aria-busy={busy}>
-        <header className="qa-main-header">
-          <div>
-            <span className="eyebrow">GROUNDED RESEARCH</span>
-            <h2>追溯到论文原文的回答</h2>
-          </div>
-          {selectedSessionId ? <span className="qa-session-id">Session {selectedSessionId}</span> : null}
-        </header>
+      <section className="flex flex-1 flex-col min-w-0 min-h-0 bg-gradient-to-b from-[#fafafa] via-[#f3f0fc]/60 to-[#fafafa]" aria-busy={busy}>
         {errorCode ? <p className="error-text qa-error" role="alert">操作未完成：{errorCode}</p> : null}
         {loading ? <p className="qa-loading">正在加载会话…</p> : null}
         {loadingMessages ? <p className="qa-loading">正在恢复历史消息…</p> : (
@@ -260,14 +256,11 @@ export function QaWorkspace({ kbId }: { kbId: Id }) {
             deleting={busyAction === "deleting"}
           />
         )}
-        <form className="qa-composer" onSubmit={handleSend}>
+        <div className="relative"><div className="absolute inset-[-24px] bg-gradient-to-br from-brand/15 to-blue-500/8 blur-[40px] rounded-[20px] pointer-events-none" /><form className="qa-composer relative z-10 border-t border-border bg-bg p-4" onSubmit={handleSend}>
           <div className="qa-composer-inner">
-            <div className="qa-composer-row">
+            <div className="qa-composer-row flex items-center gap-2">
               <label className="sr-only" htmlFor="qa-question">研究问题</label>
-              <textarea
-                id="qa-question"
-                ref={questionInput}
-                className="input"
+              <textarea id="qa-question" ref={questionInput} className="w-full resize-none rounded-2xl border border-border-strong bg-bg p-3.5 text-sm text-text shadow-md outline-none placeholder:text-[#9ca3af] leading-relaxed"
                 maxLength={4000}
                 placeholder="输入你的研究问题…"
                 value={question}
@@ -275,14 +268,14 @@ export function QaWorkspace({ kbId }: { kbId: Id }) {
                 onChange={(event) => setQuestion(event.target.value)}
               />
               <AnswerModeSelect value={answerMode} disabled={busy} onChange={setAnswerMode} />
-              <button className="button" type="submit" disabled={busy || !question.trim()}>
-                {busyAction === "sending" ? "分析中…" : "发送问题"}
+              <button type="submit" aria-label="发送问题" className="ml-auto flex h-9 w-9 items-center justify-center rounded-[10px] bg-brand text-white transition-colors hover:bg-brand-hover disabled:opacity-40" disabled={busy || !question.trim()}>
+                {busyAction === "sending" ? <svg className="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg> : <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>}
               </button>
             </div>
           </div>
           
-        </form>
-      </section>
+        </form></div></section>
+      <CitationPanel citations={latestAnswer?.citations ?? []} evidenceLevel={latestAnswer?.evidenceLevel ?? null} />
     </div>
   );
 }

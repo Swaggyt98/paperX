@@ -19,10 +19,11 @@ export function KnowledgeBaseSelector({ knowledgeBases, selectedId, onSelect }: 
   }
 
   return (
-    <section className="knowledge-selector">
-      <label htmlFor="ai-chat-kb">当前知识库</label>
+    <section className="w-full">
+      <label className="sr-only" htmlFor="ai-chat-kb">当前知识库</label>
       <select
         id="ai-chat-kb"
+        className="h-9 w-full rounded-md border border-brand bg-brand-soft px-3 text-[13px] font-medium text-brand outline-none focus:ring-2 focus:ring-brand/20"
         value={selectedId === null ? "" : String(selectedId)}
         onChange={(event) => onSelect(event.target.value)}
       >

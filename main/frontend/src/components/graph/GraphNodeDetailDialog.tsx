@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { apiClient } from "@/lib/api";
 
 type RelatedPaper = {
   paperId: number;
@@ -51,11 +52,7 @@ export function GraphNodeDetailDialog({
     let cancelled = false;
     setDetail(null);
     setError(null);
-    fetch(`/api/v1/graphs/nodes/${nodeId}`, { credentials: "include" })
-      .then(async (res) => {
-        if (!res.ok) throw new Error(`HTTP_${res.status}`);
-        return res.json();
-      })
+    apiClient.getGraphNodeDetail(nodeId)
       .then((json: GraphNodeDetail) => {
         if (!cancelled) setDetail(json);
       })

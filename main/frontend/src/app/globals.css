@@ -1,4 +1,4 @@
-﻿@import "tailwindcss";
+@import "tailwindcss";
 
 @theme {
   --color-brand: #7c3aed;
@@ -53,7 +53,11 @@ body { font-family: var(--font-sans); color: var(--color-text); -webkit-font-smo
 /* Outline icons — Heroicons-style line icons (24x24, stroke 1.5) */
 .icon { width: 1em; height: 1em; display: inline-block; vertical-align: -0.15em; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 
-/* ===== Legacy styles (do not remove until Tailwind migration completes) ===== */
+
+/* ChatPDF glow effect for QA composer */
+.chat-glow {
+  box-shadow: var(--shadow-glow), 0 0 80px rgba(124,58,237,.10);
+}/* ===== Legacy styles (do not remove until Tailwind migration completes) ===== */
 
 :root {
   --paper: #F7F8F5;
@@ -725,9 +729,9 @@ textarea.input { min-height: 88px; resize: vertical; }
 .text-button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 
 /* ---- Paper Reader ---- */
-.paper-reader-grid { display: grid; gap: 16px; grid-template-columns: 1fr 280px; height: calc(100vh - 174px); min-height: 0; }
+.paper-reader-grid { display: grid; grid-template-columns: minmax(0, 65%) minmax(320px, 35%); height: 100%; min-height: 0; }
 
-.paper-reader-main { display: flex; flex-direction: column; gap: 16px; height: 100%; min-height: 0; }
+.paper-reader-main { background: #1e293b; display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: hidden; }
 
 .paper-reader-header { padding: 8px 18px; }
 .paper-reader-header .toolbar { margin-bottom: 0; }
@@ -750,7 +754,7 @@ textarea.input { min-height: 88px; resize: vertical; }
 
 .paper-tool-primary:hover { background: rgba(47, 111, 115, 0.85); }
 
-.pdf-preview-panel { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: hidden; }
+.pdf-preview-panel { background: #1e293b; border: 0; border-radius: 0; display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: hidden; padding: 24px; }
 .pdf-preview-panel iframe { border: 0; display: block; flex: 1; height: 100%; min-height: 0; width: 100%; }
 
 .pdf-preview-empty { align-items: center; display: flex; flex-direction: column; gap: 8px; justify-content: center; padding: 60px 20px; text-align: center; }

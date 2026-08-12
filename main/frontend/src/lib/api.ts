@@ -22,6 +22,9 @@ import type {
   QaSessionDetailResponse,
   QaSessionListResponse,
   SendQaMessageRequest,
+  GraphApiEdge,
+  GraphApiNode,
+  GraphApiNodeDetail,
   Id,
 } from "@/types";
 
@@ -242,7 +245,7 @@ export const apiClient = {
 
   
 
-  getPaperRelationGraph(kbId: Id): Promise<{ nodes: any[]; edges: any[]; generated: boolean }> {
+  getPaperRelationGraph(kbId: Id): Promise<{ nodes: GraphApiNode[]; edges: GraphApiEdge[]; generated: boolean }> {
     return requestJson(`/knowledge-bases/${kbId}/graphs/paper-relations`);
   },
 

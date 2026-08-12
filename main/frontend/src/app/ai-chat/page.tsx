@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { AppShell } from "@/components/app/AppShell";
 import { KnowledgeBaseSelector } from "@/components/qa/KnowledgeBaseSelector";
 import { QaWorkspace } from "@/components/qa/QaWorkspace";
 import { apiClient, ApiClientError } from "@/lib/api";
@@ -40,45 +39,65 @@ function AiChatPageInner() {
     [knowledgeBases, selectedKbId],
   );
 
-  return (
-    <AppShell title="AI 对话区" eyebrow="Grounded chat">
-      <div className="ai-chat-page">
-        {loading ? (
-          <div className="ai-chat-welcome">
-            <p className="ai-chat-welcome-icon">...</p>
-            <h2>正在加载…</h2>
-          </div>
-        ) : errorCode ? (
-          <div className="ai-chat-welcome">
-            <p className="error-text">{errorCode === "KB_NOT_FOUND" ? "无法访问该知识库" : errorCode}</p>
-          </div>
-        ) : selectedKb ? (
-          <>
-            <KnowledgeBaseSelector knowledgeBases={knowledgeBases} selectedId={selectedKbId} onSelect={setSelectedKbId} />
-            <QaWorkspace kbId={selectedKb.id} />
-          </>
-        ) : knowledgeBases.length > 0 ? (
-          <div className="ai-chat-welcome">
-            <p className="ai-chat-welcome-icon">💬</p>
-            <h2>你想了解什么？</h2>
-            <p className="ai-chat-welcome-hint">在上方选择一个知识库，然后基于论文原文提问</p>
-            <KnowledgeBaseSelector knowledgeBases={knowledgeBases} selectedId={selectedKbId} onSelect={setSelectedKbId} />
-          </div>
-        ) : (
-          <div className="ai-chat-welcome">
-            <p className="ai-chat-welcome-icon">📖</p>
-            <h2>还没有知识库</h2>
-            <p className="ai-chat-welcome-hint">创建知识库并上传论文后，就可以在这里提问了</p>
-          </div>
-        )}
+  if (loading) {
+    return (
+      <div className="flex flex-1 items-center justify-center bg-[#fafafa]">
+        <p className="text-sm text-text-muted">正在加载 AI 对话区…</p>
       </div>
-    </AppShell>
+    );
+  }
+
+  if (errorCode) {
+    return (
+      <div className="flex flex-1 items-center justify-center bg-[#fafafa]">
+        <p className="text-sm text-danger">{errorCode === "KB_NOT_FOUND" ? "无法访问该知识库" : errorCode}</p>
+      </div>
+    );
+  }
+
+  if (!selectedKb) {
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center gap-3 bg-[#fafafa] px-4 text-center">
+        <span className="text-4xl leading-none">📖</span>
+        <h2 className="font-serif text-xl font-semibold text-text">你想了解什么？</h2>
+        <p className="max-w-md text-sm text-text-muted">在上方选择一个知识库，然后基于论文原文提问</p>
+        <KnowledgeBaseSelector knowledgeBases={knowledgeBases} selectedId={selectedKbId} onSelect={setSelectedKbId} />
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-1 min-h-0 flex-col">
+      <div className="flex flex-1 min-w-0 flex-col bg-gradient-to-b from-[#fafafa] via-[#f3f0fc]/60 to-[#fafafa]">
+        {/* Status bar */}
+        <div className="flex h-14 items-center gap-3 border-b border-border bg-white/85 px-6 backdrop-blur">
+          <span className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full border border-border bg-bg text-[13px] cursor-pointer">
+            <span className="h-1.5 w-1.5 rounded-full bg-brand" />证据 + 引用 · STRICT
+          </span>
+          <span className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full border border-border bg-bg text-[13px] cursor-pointer">温度 0</span>
+          <div className="flex-1" />
+          <span className="text-[13px] text-text-muted">知识库 · <b className="font-semibold text-text">{selectedKb.name}</b></span>
+        </div>
+
+        {/* Chat area */}
+        <div className="flex flex-1 min-h-0">
+          <QaWorkspace
+            kbId={selectedKb.id}
+            sidebarHeader={<KnowledgeBaseSelector knowledgeBases={knowledgeBases} selectedId={selectedKbId} onSelect={setSelectedKbId} />}
+          />
+        </div>
+      </div>
+    </div>
   );
 }
 
 export default function AiChatPage() {
   return (
-    <Suspense fallback={<div className="ai-chat-welcome"><h2>正在加载 AI 对话区…</h2></div>}>
+    <Suspense fallback={
+      <div className="flex flex-1 items-center justify-center bg-[#fafafa]">
+        <p className="text-sm text-text-muted">正在加载 AI 对话区…</p>
+      </div>
+    }>
       <AiChatPageInner />
     </Suspense>
   );

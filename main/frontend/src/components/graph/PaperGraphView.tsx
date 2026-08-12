@@ -2,6 +2,7 @@
 import { useMemo } from "react";
 import { ReactFlow, Background, Controls, Handle, Position } from "reactflow";
 import "reactflow/dist/style.css";
+import { layoutGraph } from "@/lib/graph-layout";
 
 const NODE_COLORS: Record<string, string> = {
   PAPER: "#2563eb",
@@ -26,95 +27,62 @@ export type GraphEdge = {
   weight: number;
 };
 
-function nodeStyle(nodeType: string | undefined): React.CSSProperties {
+function nodeStyle(nodeType: string | undefined, radius: number, selected: boolean): React.CSSProperties {
   const color = NODE_COLORS[nodeType ?? "PAPER"] ?? NODE_COLORS.PAPER;
   return {
     background: color,
     color: "#ffffff",
-    padding: "6px 10px",
-    borderRadius: 6,
-    fontSize: 12,
-    border: "1px solid rgba(0,0,0,0.2)",
-    maxWidth: 200,
+    width: radius * 2,
+    height: radius * 2,
+    borderRadius: "50%",
+    fontSize: Math.max(8, Math.min(12, radius / 2.5)),
+    border: "1px solid rgba(255,255,255,.75)",
+    boxShadow: selected ? "0 0 0 3px #fff, 0 0 0 5px #7c3aed" : "0 0 0 1px rgba(31,78,74,.2)",
     textAlign: "center" as const,
-    wordBreak: "break-word" as const,
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+    padding: 4,
   };
 }
 
-function FlowNode({ data }: { data: { label: string; nodeType: string } }) {
+function FlowNode({ data }: { data: { label: string; nodeType: string; radius: number; selected: boolean } }) {
   return (
-    <div style={nodeStyle(data.nodeType)}>
-      <Handle type="target" position={Position.Top} style={{ background: "#555" }} />
-      {data.label}
-      <Handle type="source" position={Position.Bottom} style={{ background: "#555" }} />
+    <div title={data.label} style={nodeStyle(data.nodeType, data.radius, data.selected)}>
+      <Handle type="target" position={Position.Top} style={{ opacity: 0 }} />
+      <span className="line-clamp-2">{data.label}</span>
+      <Handle type="source" position={Position.Bottom} style={{ opacity: 0 }} />
     </div>
   );
 }
 
 const nodeTypes = { paperNode: FlowNode };
 
-const NODE_RADIUS = 220;
-const RING_SPACING = 110;
-const CENTER_RADIUS = 90;
-
 type PositionedNode = {
   id: string;
   type: "paperNode";
-  data: { label: string; nodeType: string };
+  data: { label: string; nodeType: string; radius: number; selected: boolean };
   position: { x: number; y: number };
 };
-
-function layoutNodes(nodes: GraphNode[]): PositionedNode[] {
-  if (nodes.length === 0) return [];
-  const centralTypes = new Set(["TOPIC", "METHOD", "TASK", "DATASET"]);
-  const central: GraphNode[] = [];
-  const peripheral: GraphNode[] = [];
-  for (const node of nodes) {
-    if (centralTypes.has((node.nodeType ?? "PAPER").toUpperCase())) {
-      central.push(node);
-    } else {
-      peripheral.push(node);
-    }
-  }
-
-  const centralPlaced: PositionedNode[] = central.map((n, i) => {
-    const angle = central.length === 0 ? 0 : (i * 2 * Math.PI) / central.length;
-    const r = central.length > 1 ? CENTER_RADIUS : 0;
-    return {
-      id: String(n.id),
-      type: "paperNode",
-      data: { label: n.label, nodeType: n.nodeType ?? "PAPER" },
-      position: { x: Math.cos(angle) * r, y: Math.sin(angle) * r },
-    };
-  });
-
-  const peripheralRadius = central.length === 0 ? NODE_RADIUS : NODE_RADIUS + RING_SPACING;
-  const peripheralPlaced: PositionedNode[] = peripheral.map((n, i) => {
-    const angle = (i * 2 * Math.PI) / peripheral.length;
-    return {
-      id: String(n.id),
-      type: "paperNode",
-      data: { label: n.label, nodeType: n.nodeType ?? "PAPER" },
-      position: {
-        x: Math.cos(angle) * peripheralRadius,
-        y: Math.sin(angle) * peripheralRadius,
-      },
-    };
-  });
-
-  return [...centralPlaced, ...peripheralPlaced];
-}
 
 export function PaperGraphView({
   nodes,
   edges,
   onNodeClick,
+  selectedNodeId,
 }: {
   nodes: GraphNode[];
   edges: GraphEdge[];
   onNodeClick: (nodeId: number, nodeType?: string) => void;
+  selectedNodeId?: number | null;
 }) {
-  const flowNodes = useMemo(() => layoutNodes(nodes), [nodes]);
+  const flowNodes: PositionedNode[] = useMemo(() => layoutGraph(nodes, edges).map((node) => ({
+    id: String(node.id),
+    type: "paperNode",
+    data: { label: node.label, nodeType: node.nodeType ?? "PAPER", radius: node.radius, selected: node.id === selectedNodeId },
+    position: node.position,
+  })), [nodes, edges, selectedNodeId]);
   const flowEdges = useMemo(
     () =>
       edges.map((e) => ({
@@ -123,13 +91,14 @@ export function PaperGraphView({
         target: String(e.target),
         label: e.edgeType,
         animated: false,
+        style: { stroke: "#b8d4d1", strokeWidth: Math.max(1, Math.min(3, e.weight * 2)) },
       })),
     [edges]
   );
   return (
     <div
       data-testid="paper-graph-view"
-      style={{ height: 600, width: "100%" }}
+      style={{ height: "100%", width: "100%" }}
     >
       <ReactFlow
         nodes={flowNodes}
@@ -137,7 +106,9 @@ export function PaperGraphView({
         nodeTypes={nodeTypes}
         onNodeClick={(_, node) => onNodeClick(Number(node.id), (node.data as { nodeType?: string }).nodeType)}
         fitView
-        fitViewOptions={{ padding: 0.2, maxZoom: 1.2, minZoom: 0.2 }}
+        minZoom={0.35}
+        maxZoom={2}
+        fitViewOptions={{ padding: 0.25, maxZoom: 1.1, minZoom: 0.35 }}
       >
         <Background />
         <Controls />

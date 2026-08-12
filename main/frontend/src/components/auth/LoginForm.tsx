@@ -1,9 +1,10 @@
-"use client";
+﻿"use client";
 
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiClient, ApiClientError } from "@/lib/api";
 import { setAccessToken, setRefreshToken } from "@/lib/auth";
+import { Button, Input } from "@/components/design-system";
 
 export function LoginForm() {
   const router = useRouter();
@@ -30,19 +31,30 @@ export function LoginForm() {
   }
 
   return (
-    <form className="login-form" onSubmit={handleSubmit}>
-      <label>
-        用户名
-        <input className="input" value={username} onChange={(event) => setUsername(event.target.value)} />
-      </label>
-      <label>
-        密码
-        <input className="input" type="password" value={password} onChange={(event) => setPassword(event.target.value)} />
-      </label>
-      {errorCode ? <p className="error-text">登录失败：{errorCode}</p> : null}
-      <button className="button" type="submit" disabled={submitting}>
-        {submitting ? "登录中" : "登录"}
-      </button>
+    <form className="flex flex-col gap-3.5" onSubmit={handleSubmit} aria-label="登录表单">
+      <Input
+        placeholder="用户名"
+        value={username}
+        onChange={(event) => setUsername(event.target.value)}
+        autoComplete="username"
+        required
+      />
+      <Input
+        type="password"
+        placeholder="密码"
+        value={password}
+        onChange={(event) => setPassword(event.target.value)}
+        autoComplete="current-password"
+        required
+      />
+      {errorCode ? (
+        <p className="text-[12px] text-danger" role="alert">
+          登录失败：{errorCode}
+        </p>
+      ) : null}
+      <Button type="submit" loading={submitting} size="lg" className="mt-2 w-full !bg-[var(--color-accent-deep)] hover:!bg-brand-hover">
+        {submitting ? "登录中…" : "登录"}
+      </Button>
     </form>
   );
 }

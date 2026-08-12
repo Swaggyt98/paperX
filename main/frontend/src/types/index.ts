@@ -136,6 +136,24 @@ export type PaperListResponse = {
 export type PaperDetailResponse = {
   paper: Paper;
   paragraphs: PaperParagraph[];
+  card: PaperStructuredCard | null;
+};
+
+export type PaperStructuredCard = {
+  paperId: Id;
+  researchProblem: string | null;
+  method: string | null;
+  experimentSetup: string | null;
+  datasets: string | null;
+  baselines: string | null;
+  results: string | null;
+  conclusions: string | null;
+  limitations: string | null;
+  recommendedQuestions: string | null;
+  status: "PENDING" | "SUCCEEDED" | "FAILED";
+  errorCode: string | null;
+  errorMessage: string | null;
+  generatedAt: string | null;
 };
 
 export type PaperUploadResponse = {

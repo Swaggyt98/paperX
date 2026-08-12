@@ -58,7 +58,7 @@ describe("apiClient.uploadPaper", () => {
   it("rejects a non-PDF before sending the upload", async () => {
     await expect(
       apiClient.uploadPaper("kb-1", { name: "paper.docx", type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" } as File, true),
-    ).rejects.toMatchObject<ApiClientError>({
+    ).rejects.toMatchObject({
       status: 400,
       code: "PAPER_TYPE_INVALID",
       message: "只能上传 PDF 文件",
@@ -66,7 +66,7 @@ describe("apiClient.uploadPaper", () => {
   });
 
   it("requires copyright confirmation before sending the upload", async () => {
-    await expect(apiClient.uploadPaper("kb-1", pdfFile, false)).rejects.toMatchObject<ApiClientError>({
+    await expect(apiClient.uploadPaper("kb-1", pdfFile, false)).rejects.toMatchObject({
       status: 400,
       code: "PAPER_COPYRIGHT_REQUIRED",
       message: "请先确认版权声明",
@@ -74,11 +74,11 @@ describe("apiClient.uploadPaper", () => {
   });
 
   it("rejects files with conflicting PDF names and MIME types before sending the upload", async () => {
-    await expect(apiClient.uploadPaper("kb-1", { name: "payload.exe", type: "application/pdf" } as File, true)).rejects.toMatchObject<ApiClientError>({
+    await expect(apiClient.uploadPaper("kb-1", { name: "payload.exe", type: "application/pdf" } as File, true)).rejects.toMatchObject({
       status: 400,
       code: "PAPER_TYPE_INVALID",
     });
-    await expect(apiClient.uploadPaper("kb-1", { name: "notes.pdf", type: "text/plain" } as File, true)).rejects.toMatchObject<ApiClientError>({
+    await expect(apiClient.uploadPaper("kb-1", { name: "notes.pdf", type: "text/plain" } as File, true)).rejects.toMatchObject({
       status: 400,
       code: "PAPER_TYPE_INVALID",
     });
@@ -108,7 +108,7 @@ describe("apiClient.getPaperDetail", () => {
       paper: { id: 4001, pageCount: 2 },
       paragraphs: [{ pageNo: 1, text: "First parsed paragraph." }],
     });
-    expect(fetch.mock.calls[0][0]).toBe("/api/v1/papers/4001");
+    expect((fetch.mock.calls as unknown[][])[0]?.[0]).toBe("/api/v1/papers/4001");
   });
 });
 
@@ -222,7 +222,7 @@ describe("apiClient authentication", () => {
       vi.fn(async () => new Response(JSON.stringify({ code: "AUTH_UNAUTHORIZED" }), { status: 401 })),
     );
 
-    await expect(apiClient.listKnowledgeBases()).rejects.toMatchObject<ApiClientError>({
+    await expect(apiClient.listKnowledgeBases()).rejects.toMatchObject({
       status: 401,
       code: "AUTH_UNAUTHORIZED",
     });
@@ -255,7 +255,7 @@ describe("apiClient authentication", () => {
     await expect(request).resolves.toEqual({ list: [], total: 0 });
     expect(getAccessToken(storage)).toBe("new-token");
     expect(fetch).toHaveBeenCalledTimes(2);
-    expect(fetch.mock.calls[1][1]?.headers.get("Authorization")).toBe("Bearer new-token");
+    expect(new Headers(((fetch.mock.calls as unknown[][])[1]?.[1] as RequestInit | undefined)?.headers).get("Authorization")).toBe("Bearer new-token");
     expect(dispatchEvent).not.toHaveBeenCalled();
   });
 });
@@ -289,7 +289,7 @@ describe("apiClient.getKnowledgeBaseStats", () => {
       retrievalHits7d: 17,
       citationHitRate7d: 0.6,
     });
-    expect(fetch.mock.calls[0][0]).toBe("/api/v1/knowledge-bases/3001/stats");
+    expect((fetch.mock.calls as unknown[][])[0]?.[0]).toBe("/api/v1/knowledge-bases/3001/stats");
   });
 
   it("surfaces backend errors with the original status code", async () => {
@@ -298,7 +298,7 @@ describe("apiClient.getKnowledgeBaseStats", () => {
     );
     vi.stubGlobal("fetch", fetch);
 
-    await expect(apiClient.getKnowledgeBaseStats(3001)).rejects.toMatchObject<ApiClientError>({
+    await expect(apiClient.getKnowledgeBaseStats(3001)).rejects.toMatchObject({
       status: 403,
       code: "KB_FORBIDDEN",
     });

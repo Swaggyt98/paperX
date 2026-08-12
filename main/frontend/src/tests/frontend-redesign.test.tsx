@@ -45,7 +45,7 @@ describe("paper PDF preview", () => {
     const blob = await apiClient.getPaperFileBlob(4001);
     expect(blob.size).toBeGreaterThan(0);
     expect(blob.type).toBe("application/pdf");
-    expect(fetch.mock.calls[0][0]).toBe("/api/v1/papers/4001/file");
+    expect((fetch.mock.calls as unknown[][])[0]?.[0]).toBe("/api/v1/papers/4001/file");
   });
 
 

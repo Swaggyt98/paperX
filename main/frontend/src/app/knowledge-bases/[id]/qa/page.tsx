@@ -13,5 +13,5 @@ export default function KnowledgeBaseQaPage() {
     router.replace("/ai-chat?kbId=" + kbId);
   }, [kbId, router]);
 
-  return <p>正在进入 AI 对话区</p>;
+  return <p className="flex flex-1 items-center justify-center text-sm text-text-muted">正在进入 AI 对话区…</p>;
 }
