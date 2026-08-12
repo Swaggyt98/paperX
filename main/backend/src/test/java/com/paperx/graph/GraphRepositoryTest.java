@@ -95,6 +95,29 @@ class GraphRepositoryTest {
     }
 
     @Test
+    void returnsThePaperAtTheOtherEndOfEachEdge() {
+        jdbcTemplate.update(
+                """
+                        insert into papers
+                        (id, knowledge_base_id, owner_id, original_filename, object_key, content_type, file_size, status, page_count, created_at)
+                        values (?, ?, ?, ?, ?, ?, ?, ?, ?, current_timestamp)
+                        """,
+                4003L, 3001L, 1001L, "charlie.pdf",
+                "knowledge-bases/3001/papers/test/p4003.pdf",
+                "application/pdf", 100L, "PARSED", 1);
+
+        GraphNode nodeA = repository.createPaperNode(3001L, 4001L, "alice.pdf");
+        GraphNode nodeB = repository.createPaperNode(3001L, 4002L, "bob.pdf");
+        GraphNode nodeC = repository.createPaperNode(3001L, 4003L, "charlie.pdf");
+        repository.createEdge(nodeA.id(), nodeB.id(), "SHARES_DATASET", 1.0);
+        repository.createEdge(nodeA.id(), nodeC.id(), "SHARES_DATASET", 1.0);
+
+        assertThat(repository.findRelatedPapersForNode(nodeA.id()))
+                .extracting(RelatedPaper::paperId)
+                .containsExactly(4002L, 4003L);
+    }
+
+    @Test
     void returnsEmptyForKbWithoutGraph() {
         assertThat(repository.findNodesByKbId(9999L)).isEmpty();
         assertThat(repository.findEdgesByKbId(9999L)).isEmpty();

@@ -126,8 +126,8 @@ export function GraphNodeDetailDialog({
                 <p className="meta">暂无关联论文</p>
               ) : (
                 <ul>
-                  {detail.relatedPapers.map((p) => (
-                    <li key={`${p.paperId}-${p.edgeType}`}>
+                  {detail.relatedPapers.map((p, index) => (
+                    <li key={`${p.paperId}-${p.edgeType}-${index}`}>
                       <a
                         href="#"
                         onClick={(e) => {

@@ -228,7 +228,7 @@ public class GraphRepository {
                         "from graph_edges e " +
                         "join graph_nodes s on s.id = e.source_id " +
                         "join graph_nodes t on t.id = e.target_id " +
-                        "left join papers p on p.id = case when s.node_type = 'PAPER' then s.paper_id else t.paper_id end " +
+                        "left join papers p on p.id = case when e.source_id = ? then t.paper_id else s.paper_id end " +
                         "where (e.source_id = ? or e.target_id = ?) and p.id is not null " +
                         "order by e.id",
                 (rs, rowNum) -> new RelatedPaper(
@@ -237,7 +237,7 @@ public class GraphRepository {
                         rs.getString("edge_type"),
                         rs.getDouble("weight")
                 ),
-                nodeId, nodeId);
+                nodeId, nodeId, nodeId);
     }
 
     public List<RelatedParagraph> findRelatedParagraphsForNode(Long nodeId, int limit) {

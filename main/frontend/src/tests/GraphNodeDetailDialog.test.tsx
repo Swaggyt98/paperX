@@ -78,3 +78,31 @@ it("invokes onPaperClick when related paper link is clicked", async () => {
   link.click();
   expect(onPaperClick).toHaveBeenCalledWith(7);
 });
+
+it("renders duplicate relationship rows without duplicate key warnings", async () => {
+  const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+  const fetchMock = vi.fn(async () => ({
+    ok: true,
+    json: async () => ({
+      id: 42,
+      kbId: 3001,
+      nodeType: "PAPER",
+      label: "source.pdf",
+      paperId: 4149,
+      propertiesJson: null,
+      relatedPapers: [
+        { paperId: 4149, label: "source.pdf", edgeType: "SHARES_DATASET", weight: 1 },
+        { paperId: 4149, label: "source.pdf", edgeType: "SHARES_DATASET", weight: 2 },
+      ],
+      relatedParagraphs: [],
+    }),
+  }));
+  globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+  render(
+    <GraphNodeDetailDialog nodeId={42} kbId="3001" onClose={() => {}} onPaperClick={() => {}} />
+  );
+
+  await waitFor(() => expect(screen.getAllByRole("link", { name: /source.pdf/ })).toHaveLength(2));
+  expect(consoleError.mock.calls.flat().join(" ")).not.toContain("same key");
+});
