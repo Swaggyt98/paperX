@@ -41,6 +41,14 @@ test("FE-E2E-003 知识库详情展示论文列表、上传、统计和问答入
   await expect(page.getByText("已解析", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("解析中", { exact: true }).first()).toBeVisible();
   await expect(page.getByRole("button", { name: "用这个知识库提问" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "论文", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "统计", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "问答", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "图谱", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "PDF 在线预览" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /PDF 翻译.*即将上线/ })).toBeDisabled();
+  await expect(page.getByRole("button", { name: /AI 精读.*即将上线/ })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "用此知识库提问" })).toHaveCount(0);
 });
 
 test("PAPER-E2E-001 uploads, polls to a terminal status, and does not overlap requests", async ({ page }) => {

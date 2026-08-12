@@ -10,13 +10,11 @@ import { apiClient, ApiClientError } from "@/lib/api";
 import { hasAccessToken } from "@/lib/auth";
 import type { Id, KnowledgeBase, KnowledgeBaseStats, Paper } from "@/types";
 
-type Tab = "papers" | "qa" | "graph" | "stats";
-const TABS: { id: Tab; label: string }[] = [
+type Tab = "papers" | "stats";
+const TABS = [
   { id: "papers", label: "论文" },
-  { id: "qa", label: "问答" },
-  { id: "graph", label: "图谱" },
   { id: "stats", label: "统计" },
-];
+] satisfies { id: Tab; label: string }[];
 
 export default function KnowledgeBaseWorkbenchPage() {
   const params = useParams<{ id: string }>();
@@ -184,7 +182,7 @@ export default function KnowledgeBaseWorkbenchPage() {
               <button
                 key={t.id}
                 type="button"
-                onClick={() => { if (t.id === "graph") { router.push("/knowledge-bases/" + kbId + "/graph"); return; } if (t.id === "qa") { router.push("/ai-chat?kbId=" + kbId); return; } setTab(t.id); }}
+                onClick={() => setTab(t.id)}
                 className={"text-sm font-medium pb-3.5 pt-3 border-b-2 transition-colors " + (tab === t.id ? "border-brand text-text" : "border-transparent text-text-muted hover:text-text")}
               >{t.label}</button>
             ))}
@@ -222,20 +220,23 @@ export default function KnowledgeBaseWorkbenchPage() {
               {activePaper ? <><PaperStatusBadge status={activePaper.status} /> <span className="ml-1">{activePaper.pageCount ?? "—"} 页</span></> : <><span className="inline-flex h-[22px] items-center rounded-full bg-[#d1fae5] px-2 text-[11px] font-medium text-success">已解析</span>&nbsp; {parsedCount} 篇<br/>共 {papers.length} 篇论文 · {processingCount} 篇解析中 · {failedCount} 篇失败</>}
             </div>
           </div>
-          <div>
+          {activePaper ? <div>
             <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-text-muted mb-2">快捷操作</p>
             <div className="flex flex-col gap-2">
-              {activePaper ? <button onClick={() => router.push("/papers/" + activePaper.id)} className="flex w-full items-center gap-1.5 rounded-md border border-border-strong bg-bg px-3 py-2 text-[13px] text-text transition-colors hover:bg-brand-soft hover:text-brand">在阅读器中打开</button> : null}
-              <button onClick={() => router.push("/ai-chat?kbId=" + kbId)} className="flex w-full items-center gap-1.5 rounded-md border border-border-strong bg-bg px-3 py-2 text-[13px] text-text transition-colors hover:bg-brand-soft hover:text-brand">
-                <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M21 12c0 4.418-4.03 8-9 8a9.86 9.86 0 0 1-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/></svg>
-                用此知识库提问
+              <button onClick={() => router.push("/papers/" + activePaper.id)} className="flex w-full items-center gap-2 rounded-md border border-border-strong bg-bg px-3 py-2 text-[13px] text-text transition-colors hover:bg-brand-soft hover:text-brand">
+                <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+                PDF 在线预览
               </button>
-              <button onClick={() => router.push("/knowledge-bases/" + kbId + "/graph")} className="flex w-full items-center gap-1.5 rounded-md border border-border-strong bg-bg px-3 py-2 text-[13px] text-text transition-colors hover:bg-brand-soft hover:text-brand">
-                <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="12" cy="18" r="3"/><line x1="8.5" y1="7.5" x2="15.5" y2="16.5"/><line x1="15.5" y1="7.5" x2="8.5" y2="16.5"/></svg>
-                查看关系图
+              <button type="button" disabled className="flex w-full cursor-not-allowed items-center gap-2 rounded-md border border-border bg-bg-subtle px-3 py-2 text-[13px] text-text-muted opacity-70">
+                <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg>
+                PDF 翻译 <span className="ml-auto text-[11px]">即将上线</span>
+              </button>
+              <button type="button" disabled className="flex w-full cursor-not-allowed items-center gap-2 rounded-md border border-border bg-bg-subtle px-3 py-2 text-[13px] text-text-muted opacity-70">
+                <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="m12 3-1.5 4.5L6 9l4.5 1.5L12 15l1.5-4.5L18 9l-4.5-1.5L12 3Z"/><path d="m19 15-.75 2.25L16 18l2.25.75L19 21l.75-2.25L22 18l-2.25-.75L19 15Z"/></svg>
+                AI 精读 <span className="ml-auto text-[11px]">即将上线</span>
               </button>
             </div>
-          </div>
+          </div> : null}
         </aside>
       </div>
     </div>

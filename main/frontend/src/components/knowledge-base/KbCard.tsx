@@ -9,7 +9,11 @@ export function KbCard({
   stats?: KnowledgeBaseStats | null;
 }) {
   return (
-    <article className="group flex min-h-60 flex-col rounded-[var(--radius-lg)] border border-border bg-bg p-6 transition-all hover:-translate-y-0.5 hover:border-brand hover:shadow-md">
+    <Link
+      href={`/knowledge-bases/${knowledgeBase.id}`}
+      className="group block rounded-[var(--radius-lg)] focus:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
+    >
+    <article className="flex min-h-60 flex-col rounded-[var(--radius-lg)] border border-border bg-bg p-6 transition-all group-hover:-translate-y-0.5 group-hover:border-brand group-hover:shadow-md">
       <h2 className="font-serif text-[22px] font-semibold leading-snug text-[var(--color-accent-deep)]">
         {knowledgeBase.name}
       </h2>
@@ -31,10 +35,9 @@ export function KbCard({
           <span><b className="font-semibold text-text">{stats?.papersTotal ?? "—"}</b> 论文</span>
           <span><b className="font-semibold text-text">{stats?.papersParsed ?? "—"}</b> 已解析</span>
         </div>
-        <Link className="font-medium text-brand" href={`/knowledge-bases/${knowledgeBase.id}`}>
-          进入 →
-        </Link>
+        <span className="font-medium text-brand">进入 →</span>
       </div>
     </article>
+    </Link>
   );
 }

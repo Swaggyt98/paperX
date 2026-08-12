@@ -38,7 +38,7 @@ describe("frontend redesign core pages", () => {
 
     expect(screen.getByText("42")).toBeInTheDocument();
     expect(screen.getByText("40")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /进入/ })).toHaveAttribute("href", "/knowledge-bases/3001");
+    expect(screen.getByRole("link", { name: /注意力机制.*进入/ })).toHaveAttribute("href", "/knowledge-bases/3001");
   });
 
   it("renders the latest answer citations in the evidence panel", () => {
