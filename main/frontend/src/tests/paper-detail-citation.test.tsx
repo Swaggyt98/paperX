@@ -67,9 +67,11 @@ it("clears the previous citation location while a different citation loads", asy
     citationLocation: expect.objectContaining({ pageNo: 3 }),
   })));
 
+  const callsBeforeSwitch = layoutProps.mock.calls.length;
   citationId = "6302";
   rerender(<PaperDetailPage />);
 
+  expect(layoutProps.mock.calls[callsBeforeSwitch]?.[0]).toEqual(expect.objectContaining({ citationLocation: null }));
   await waitFor(() => expect(apiClient.getCitation).toHaveBeenCalledWith("6302"));
   expect(layoutProps).toHaveBeenLastCalledWith(expect.objectContaining({ citationLocation: null }));
 });

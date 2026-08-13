@@ -86,6 +86,41 @@ function triggerResize(width: number) {
   observer.callback([{ contentRect: { width } } as ResizeObserverEntry], observer as never);
 }
 
+function controllableAnimationFrames() {
+  let nextId = 1;
+  const callbacks = new Map<number, FrameRequestCallback>();
+  const cancel = vi.fn((id: number) => callbacks.delete(id));
+  vi.stubGlobal("requestAnimationFrame", vi.fn((callback: FrameRequestCallback) => {
+    const id = nextId++;
+    callbacks.set(id, callback);
+    return id;
+  }));
+  vi.stubGlobal("cancelAnimationFrame", cancel);
+  return {
+    callbacks,
+    cancel,
+    flush() {
+      const pending = [...callbacks.entries()];
+      callbacks.clear();
+      act(() => pending.forEach(([, callback]) => callback(0)));
+    },
+  };
+}
+
+function rect(top: number, bottom: number, width = 600): DOMRect {
+  return {
+    x: 0,
+    y: top,
+    top,
+    bottom,
+    left: 0,
+    right: width,
+    width,
+    height: bottom - top,
+    toJSON: () => ({}),
+  };
+}
+
 const location: PdfLocation = {
   pageNo: 3,
   pageWidth: 600,
@@ -161,9 +196,58 @@ describe("PdfDocumentViewer", () => {
 
     triggerResize(548);
     fireEvent.click(screen.getByRole("button", { name: "适合宽度" }));
-    await waitFor(() => expect(screen.getByTestId("pdf-page-1")).toHaveAttribute("data-scale", "0.6097560975609756"));
+    await waitFor(() => expect(screen.getByTestId("pdf-page-1")).toHaveAttribute("data-scale", "0.6682926829268293"));
     triggerResize(338);
     await waitFor(() => expect(screen.getByTestId("pdf-page-1")).toHaveAttribute("data-scale", "0.5"));
+  });
+
+  it("updates the current page from scroll geometry when IO thresholds do not fire", async () => {
+    const frames = controllableAnimationFrames();
+    createDocument();
+    render(<PdfDocumentViewer paperId={4001} filename="attention.pdf" />);
+    await screen.findByText("第 1 页 / 3 页");
+    const scrollContainer = document.querySelector(".pdf-scroll-container") as HTMLDivElement;
+    vi.spyOn(scrollContainer, "getBoundingClientRect").mockReturnValue(rect(0, 600));
+    vi.spyOn(screen.getByTestId("pdf-page-slot-1"), "getBoundingClientRect").mockReturnValue(rect(-300, 100));
+    vi.spyOn(screen.getByTestId("pdf-page-slot-2"), "getBoundingClientRect").mockReturnValue(rect(100, 600));
+    vi.spyOn(screen.getByTestId("pdf-page-slot-3"), "getBoundingClientRect").mockReturnValue(rect(620, 1480));
+
+    fireEvent.scroll(scrollContainer);
+    frames.flush();
+
+    expect(screen.getByText("第 2 页 / 3 页")).toBeInTheDocument();
+  });
+
+  it("cancels pending fit-width work when manual zoom leaves fit mode", async () => {
+    const frames = controllableAnimationFrames();
+    createDocument();
+    render(<PdfDocumentViewer paperId={4001} filename="attention.pdf" />);
+    await screen.findByTestId("pdf-page-1");
+    triggerResize(580);
+
+    fireEvent.click(screen.getByRole("button", { name: "适合宽度" }));
+    expect(frames.callbacks.size).toBe(1);
+    fireEvent.click(screen.getByRole("button", { name: "放大" }));
+    frames.flush();
+
+    expect(screen.getByTestId("pdf-page-1")).toHaveAttribute("data-scale", "1.25");
+    expect(frames.cancel).toHaveBeenCalled();
+  });
+
+  it("cancels pending fit-width work when a different paper resets the viewer", async () => {
+    const frames = controllableAnimationFrames();
+    createDocument();
+    const { rerender } = render(<PdfDocumentViewer paperId={4001} filename="first.pdf" />);
+    await screen.findByTestId("pdf-page-1");
+    triggerResize(580);
+    fireEvent.click(screen.getByRole("button", { name: "适合宽度" }));
+    expect(frames.callbacks.size).toBe(1);
+
+    rerender(<PdfDocumentViewer paperId={4002} filename="second.pdf" />);
+    frames.flush();
+
+    expect(await screen.findByTestId("pdf-page-1")).toHaveAttribute("data-scale", "1");
+    expect(frames.cancel).toHaveBeenCalled();
   });
 
   it("activates a citation target before scrolling its first highlight", async () => {
@@ -202,6 +286,58 @@ describe("PdfDocumentViewer", () => {
     expect(await screen.findByText("该引用暂无精确位置")).toBeInTheDocument();
     await waitFor(() => expect(scrollIntoView).toHaveBeenCalledWith({ block: "center" }));
     expect(screen.getByTestId("pdf-page-3")).toHaveAttribute("data-active", "true");
+  });
+
+  it("cancels a pending page-only jump when its target is cleared", async () => {
+    const frames = controllableAnimationFrames();
+    createDocument();
+    const scrollIntoView = vi.mocked(HTMLElement.prototype.scrollIntoView);
+    const { rerender } = render(
+      <PdfDocumentViewer paperId={4001} filename="attention.pdf" targetPageNo={3} citationLocation={null} />,
+    );
+    await waitFor(() => expect(frames.callbacks.size).toBe(1));
+
+    rerender(<PdfDocumentViewer paperId={4001} filename="attention.pdf" targetPageNo={null} citationLocation={null} />);
+    frames.flush();
+
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    expect(frames.cancel).toHaveBeenCalled();
+  });
+
+  it("cancels an obsolete page-only jump when its target changes", async () => {
+    const frames = controllableAnimationFrames();
+    createDocument();
+    const { rerender } = render(
+      <PdfDocumentViewer paperId={4001} filename="attention.pdf" targetPageNo={3} citationLocation={null} />,
+    );
+    await waitFor(() => expect(frames.callbacks.size).toBe(1));
+    const oldTargetScroll = vi.fn();
+    const nextTargetScroll = vi.fn();
+    Object.defineProperty(screen.getByTestId("pdf-page-slot-3"), "scrollIntoView", { configurable: true, value: oldTargetScroll });
+    Object.defineProperty(screen.getByTestId("pdf-page-slot-2"), "scrollIntoView", { configurable: true, value: nextTargetScroll });
+
+    rerender(<PdfDocumentViewer paperId={4001} filename="attention.pdf" targetPageNo={2} citationLocation={null} />);
+    await waitFor(() => expect(frames.callbacks.size).toBe(1));
+    frames.flush();
+
+    expect(oldTargetScroll).not.toHaveBeenCalled();
+    expect(nextTargetScroll).toHaveBeenCalledWith({ block: "center" });
+  });
+
+  it("cancels a pending page-only jump when the viewer unmounts", async () => {
+    const frames = controllableAnimationFrames();
+    createDocument();
+    const scrollIntoView = vi.mocked(HTMLElement.prototype.scrollIntoView);
+    const { unmount } = render(
+      <PdfDocumentViewer paperId={4001} filename="attention.pdf" targetPageNo={3} citationLocation={null} />,
+    );
+    await waitFor(() => expect(frames.callbacks.size).toBe(1));
+
+    unmount();
+    frames.flush();
+
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    expect(frames.cancel).toHaveBeenCalled();
   });
 
   it("shows a document-level retry without a secondary renderer", async () => {

@@ -7,6 +7,8 @@ import { apiClient } from "@/lib/api";
 import { hasAccessToken } from "@/lib/auth";
 import type { CitationDetail, Id, PaperDetailResponse } from "@/types";
 
+type CitationState = { citationId: string; detail: CitationDetail };
+
 function positivePage(value: string | null): number | null {
   if (!value) return null;
   const parsed = Number(value);
@@ -24,7 +26,7 @@ export default function PaperDetailPage() {
   const [detail, setDetail] = useState<PaperDetailResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorCode, setErrorCode] = useState<string | null>(null);
-  const [citationDetail, setCitationDetail] = useState<CitationDetail | null>(null);
+  const [citationState, setCitationState] = useState<CitationState | null>(null);
 
   useEffect(() => {
     if (!hasAccessToken()) { router.replace("/login"); return; }
@@ -37,17 +39,16 @@ export default function PaperDetailPage() {
   }, [paperId, router]);
 
   useEffect(() => {
-    if (!citationId) { setCitationDetail(null); return; }
-    setCitationDetail(null);
+    if (!citationId) { setCitationState(null); return; }
     let cancelled = false;
     apiClient.getCitation(citationId)
-      .then((next) => { if (cancelled) return; setCitationDetail(next); })
-      .catch(() => { if (!cancelled) setCitationDetail(null); });
+      .then((detail) => { if (!cancelled) setCitationState({ citationId, detail }); })
+      .catch(() => { if (!cancelled) setCitationState(null); });
     return () => { cancelled = true; };
   }, [citationId]);
 
-  const citationLocation = citationDetail && samePaper(citationDetail.paperId, paperId)
-    ? citationDetail.location ?? null
+  const citationLocation = citationState?.citationId === citationId && samePaper(citationState.detail.paperId, paperId)
+    ? citationState.detail.location
     : null;
 
   if (loading) return <div className="flex flex-1 items-center justify-center bg-[#fafafa]"><p className="text-sm text-text-muted">正在加载论文详情</p></div>;

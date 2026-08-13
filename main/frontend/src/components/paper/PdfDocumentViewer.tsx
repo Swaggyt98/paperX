@@ -55,6 +55,8 @@ export function PdfDocumentViewer({
   const pageSlotsRef = useRef(new Map<number, HTMLDivElement>());
   const containerWidthRef = useRef(0);
   const fitFrameRef = useRef<number | null>(null);
+  const scrollFrameRef = useRef<number | null>(null);
+  const jumpFrameRef = useRef<number | null>(null);
   const fitWidthRef = useRef(false);
   const jumpKeyRef = useRef<string | null>(null);
   const [loaded, setLoaded] = useState<LoadedDocument | null>(null);
@@ -68,11 +70,35 @@ export function PdfDocumentViewer({
   const [userRotation, setUserRotation] = useState(0);
   const [exactPositionUnavailable, setExactPositionUnavailable] = useState(false);
 
+  const cancelFitFrame = useCallback(() => {
+    if (fitFrameRef.current !== null) {
+      cancelAnimationFrame(fitFrameRef.current);
+      fitFrameRef.current = null;
+    }
+  }, []);
+
+  const cancelScrollFrame = useCallback(() => {
+    if (scrollFrameRef.current !== null) {
+      cancelAnimationFrame(scrollFrameRef.current);
+      scrollFrameRef.current = null;
+    }
+  }, []);
+
+  const cancelJumpFrame = useCallback(() => {
+    if (jumpFrameRef.current !== null) {
+      cancelAnimationFrame(jumpFrameRef.current);
+      jumpFrameRef.current = null;
+    }
+  }, []);
+
   useEffect(() => {
     let disposed = false;
     let loadingTask: PDFDocumentLoadingTask | null = null;
     let document: PDFDocumentProxy | null = null;
 
+    cancelFitFrame();
+    cancelScrollFrame();
+    cancelJumpFrame();
     setLoaded(null);
     setLoading(true);
     setLoadError(false);
@@ -117,7 +143,7 @@ export function PdfDocumentViewer({
       disposed = true;
       if (loadingTask) void loadingTask.destroy();
     };
-  }, [paperId, retryGeneration]);
+  }, [cancelFitFrame, cancelJumpFrame, cancelScrollFrame, paperId, retryGeneration]);
 
   const pageLayouts = useMemo(() => loaded?.pages.map((metadata) => {
     const rotation = normalizeRotation(metadata.intrinsicRotation + userRotation);
@@ -137,14 +163,15 @@ export function PdfDocumentViewer({
   }, [forcedPage, pageLayouts.length, visiblePages]);
 
   const scheduleFitWidth = useCallback(() => {
-    if (fitFrameRef.current !== null) cancelAnimationFrame(fitFrameRef.current);
+    cancelFitFrame();
     fitFrameRef.current = requestAnimationFrame(() => {
       fitFrameRef.current = null;
+      if (!fitWidthRef.current) return;
       const page = pageLayouts[currentPage - 1] ?? pageLayouts[0];
-      if (!page || containerWidthRef.current <= HORIZONTAL_PADDING) return;
-      setScale(clampScale((containerWidthRef.current - HORIZONTAL_PADDING) / page.width));
+      if (!page || containerWidthRef.current <= 0) return;
+      setScale(clampScale(containerWidthRef.current / page.width));
     });
-  }, [currentPage, pageLayouts]);
+  }, [cancelFitFrame, currentPage, pageLayouts]);
 
   useEffect(() => {
     const container = scrollRef.current;
@@ -154,7 +181,7 @@ export function PdfDocumentViewer({
       if (fitWidthRef.current) scheduleFitWidth();
     });
     observer.observe(container);
-    containerWidthRef.current = container.clientWidth;
+    containerWidthRef.current = Math.max(0, container.clientWidth - HORIZONTAL_PADDING);
     return () => observer.disconnect();
   }, [scheduleFitWidth]);
 
@@ -163,8 +190,10 @@ export function PdfDocumentViewer({
   }, [scheduleFitWidth, userRotation]);
 
   useEffect(() => () => {
-    if (fitFrameRef.current !== null) cancelAnimationFrame(fitFrameRef.current);
-  }, []);
+    cancelFitFrame();
+    cancelScrollFrame();
+    cancelJumpFrame();
+  }, [cancelFitFrame, cancelJumpFrame, cancelScrollFrame]);
 
   useEffect(() => {
     const root = scrollRef.current;
@@ -193,11 +222,40 @@ export function PdfDocumentViewer({
     return () => observer.disconnect();
   }, [pageLayouts.length]);
 
+  const measureCurrentPage = useCallback(() => {
+    const root = scrollRef.current;
+    if (!root) return;
+    const rootRect = root.getBoundingClientRect();
+    let bestPage: number | null = null;
+    let bestRatio = 0;
+    for (const [pageNumber, slot] of pageSlotsRef.current) {
+      const slotRect = slot.getBoundingClientRect();
+      if (slotRect.height <= 0) continue;
+      const overlap = Math.max(0, Math.min(slotRect.bottom, rootRect.bottom) - Math.max(slotRect.top, rootRect.top));
+      const ratio = overlap / slotRect.height;
+      if (ratio > bestRatio) {
+        bestRatio = ratio;
+        bestPage = pageNumber;
+      }
+    }
+    if (bestPage !== null) setCurrentPage(bestPage);
+  }, []);
+
+  const handleScroll = useCallback(() => {
+    if (scrollFrameRef.current !== null) return;
+    scrollFrameRef.current = requestAnimationFrame(() => {
+      scrollFrameRef.current = null;
+      measureCurrentPage();
+    });
+  }, [measureCurrentPage]);
+
   useEffect(() => {
+    cancelJumpFrame();
     const pageNumber = citationLocation?.pageNo ?? targetPageNo;
     if (!loaded || pageNumber == null || pageNumber < 1 || pageNumber > loaded.pages.length) {
       setExactPositionUnavailable(false);
       setForcedPage(null);
+      jumpKeyRef.current = null;
       return;
     }
     setForcedPage(pageNumber);
@@ -206,11 +264,16 @@ export function PdfDocumentViewer({
     const key = `${paperId}:${pageNumber}:${exact ? "exact" : "page"}`;
     jumpKeyRef.current = key;
     if (!exact) {
-      requestAnimationFrame(() => {
+      jumpFrameRef.current = requestAnimationFrame(() => {
+        jumpFrameRef.current = null;
         if (jumpKeyRef.current === key) pageSlotsRef.current.get(pageNumber)?.scrollIntoView({ block: "center" });
       });
     }
-  }, [citationLocation, loaded, paperId, targetPageNo]);
+    return () => {
+      if (jumpKeyRef.current === key) jumpKeyRef.current = null;
+      cancelJumpFrame();
+    };
+  }, [cancelJumpFrame, citationLocation, loaded, paperId, targetPageNo]);
 
   const handleFirstHighlight = useCallback((element: HTMLDivElement | null) => {
     if (!element || !citationLocation) return;
@@ -222,8 +285,9 @@ export function PdfDocumentViewer({
 
   const changeScale = useCallback((nextScale: number) => {
     fitWidthRef.current = false;
+    cancelFitFrame();
     setScale(nextScale);
-  }, []);
+  }, [cancelFitFrame]);
 
   const fitWidth = useCallback(() => {
     fitWidthRef.current = true;
@@ -253,7 +317,7 @@ export function PdfDocumentViewer({
         onRotate={(delta) => setUserRotation((rotation) => normalizeRotation(rotation + delta))}
       />
       {exactPositionUnavailable ? <p className="pdf-location-notice" role="status">该引用暂无精确位置</p> : null}
-      <div ref={scrollRef} className="pdf-scroll-container">
+      <div ref={scrollRef} className="pdf-scroll-container" onScroll={handleScroll}>
         {pageLayouts.map((page) => {
           const slotStyle: CSSProperties = { width: page.width * scale, height: page.height * scale };
           return (
