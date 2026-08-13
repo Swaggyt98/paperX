@@ -3,6 +3,67 @@ from types import SimpleNamespace
 from app.deletion import consumer as consumer_module
 
 
+class Channel:
+    def __init__(self) -> None:
+        self.acks = []
+        self.nacks = []
+
+    def basic_ack(self, delivery_tag) -> None:
+        self.acks.append(delivery_tag)
+
+    def basic_nack(self, delivery_tag, requeue) -> None:
+        self.nacks.append((delivery_tag, requeue))
+
+
+class Worker:
+    def __init__(self, error: Exception | None = None) -> None:
+        self.messages = []
+        self.error = error
+
+    def handle(self, message) -> None:
+        self.messages.append(message)
+        if self.error is not None:
+            raise self.error
+
+
+def test_handle_message_acks_only_after_success() -> None:
+    channel = Channel()
+    worker = Worker()
+
+    consumer_module.handle_delete_delivery(
+        channel, 12, b'{"paperId":4001,"jobId":77}', worker
+    )
+
+    assert worker.messages == [
+        consumer_module.PaperDeleteTaskMessage(paper_id=4001, job_id=77)
+    ]
+    assert channel.acks == [12]
+    assert channel.nacks == []
+
+
+def test_handle_message_requeues_worker_failure() -> None:
+    channel = Channel()
+
+    consumer_module.handle_delete_delivery(
+        channel,
+        13,
+        b'{"paperId":4001,"jobId":77}',
+        Worker(RuntimeError("milvus unavailable")),
+    )
+
+    assert channel.acks == []
+    assert channel.nacks == [(13, True)]
+
+
+def test_handle_message_rejects_invalid_payload_without_requeue() -> None:
+    channel = Channel()
+
+    consumer_module.handle_delete_delivery(channel, 14, b'{"paperId":4001}', Worker())
+
+    assert channel.acks == []
+    assert channel.nacks == [(14, False)]
+
+
 def test_build_worker_uses_configured_milvus_store_and_backend(monkeypatch) -> None:
     settings = SimpleNamespace(
         milvus_host="milvus.test",

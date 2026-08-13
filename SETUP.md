@@ -217,6 +217,14 @@ cd E:\paperX\main\ai-service
 python -m app.core.embedding_worker
 ```
 
+### 删除 Worker
+
+```powershell
+conda activate paperx-ai
+cd E:\paperX\main\ai-service
+python -m app.deletion.consumer
+```
+
 ### 前端
 
 ```powershell

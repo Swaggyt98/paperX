@@ -17,6 +17,26 @@ def decode_delete_message(body):
     )
 
 
+def handle_delete_delivery(channel, delivery_tag, body, worker) -> None:
+    try:
+        message = decode_delete_message(body)
+    except (UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError) as exc:
+        logger.error("paper delete message rejected delivery_tag=%s: %s", delivery_tag, exc)
+        channel.basic_nack(delivery_tag=delivery_tag, requeue=False)
+        return
+    try:
+        worker.handle(message)
+    except Exception:
+        logger.exception(
+            "paper delete delivery failed paper_id=%s job_id=%s",
+            message.paper_id,
+            message.job_id,
+        )
+        channel.basic_nack(delivery_tag=delivery_tag, requeue=True)
+        return
+    channel.basic_ack(delivery_tag=delivery_tag)
+
+
 class RabbitMqDeleteConsumer:
     EXCHANGE = "paperx.paper.delete"
     QUEUE = "paperx.ai.delete"
@@ -49,8 +69,7 @@ class RabbitMqDeleteConsumer:
 
         def on_message(ch, method, properties, body):
             del properties
-            worker.handle(decode_delete_message(body))
-            ch.basic_ack(delivery_tag=method.delivery_tag)
+            handle_delete_delivery(ch, method.delivery_tag, body, worker)
 
         channel.basic_consume(queue=self.QUEUE, on_message_callback=on_message)
         logger.info("listening rabbitmq queue=%s", self.QUEUE)
