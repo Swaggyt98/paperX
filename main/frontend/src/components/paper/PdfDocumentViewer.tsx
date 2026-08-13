@@ -51,6 +51,15 @@ export function PdfDocumentViewer({
   targetPageNo,
   citationLocation = null,
 }: PdfDocumentViewerProps) {
+  const identity = JSON.stringify([
+    paperId,
+    targetPageNo ?? null,
+    citationLocation
+      ? [citationLocation.pageNo, citationLocation.pageWidth, citationLocation.pageHeight, citationLocation.sourceRotation, citationLocation.lineRects]
+      : null,
+  ]);
+  const identityRef = useRef(identity);
+  identityRef.current = identity;
   const scrollRef = useRef<HTMLDivElement>(null);
   const pageSlotsRef = useRef(new Map<number, HTMLDivElement>());
   const containerWidthRef = useRef(0);
@@ -164,14 +173,16 @@ export function PdfDocumentViewer({
 
   const scheduleFitWidth = useCallback(() => {
     cancelFitFrame();
+    const scheduledIdentity = identity;
     fitFrameRef.current = requestAnimationFrame(() => {
       fitFrameRef.current = null;
+      if (identityRef.current !== scheduledIdentity) return;
       if (!fitWidthRef.current) return;
       const page = pageLayouts[currentPage - 1] ?? pageLayouts[0];
       if (!page || containerWidthRef.current <= 0) return;
       setScale(clampScale(containerWidthRef.current / page.width));
     });
-  }, [cancelFitFrame, currentPage, pageLayouts]);
+  }, [cancelFitFrame, currentPage, identity, pageLayouts]);
 
   useEffect(() => {
     const container = scrollRef.current;
@@ -230,9 +241,10 @@ export function PdfDocumentViewer({
     let bestRatio = 0;
     for (const [pageNumber, slot] of pageSlotsRef.current) {
       const slotRect = slot.getBoundingClientRect();
-      if (slotRect.height <= 0) continue;
-      const overlap = Math.max(0, Math.min(slotRect.bottom, rootRect.bottom) - Math.max(slotRect.top, rootRect.top));
-      const ratio = overlap / slotRect.height;
+      if (slotRect.width <= 0 || slotRect.height <= 0) continue;
+      const horizontalOverlap = Math.max(0, Math.min(slotRect.right, rootRect.right) - Math.max(slotRect.left, rootRect.left));
+      const verticalOverlap = Math.max(0, Math.min(slotRect.bottom, rootRect.bottom) - Math.max(slotRect.top, rootRect.top));
+      const ratio = (horizontalOverlap * verticalOverlap) / (slotRect.width * slotRect.height);
       if (ratio > bestRatio) {
         bestRatio = ratio;
         bestPage = pageNumber;
@@ -262,18 +274,21 @@ export function PdfDocumentViewer({
     const exact = citationLocation?.pageNo === pageNumber && citationLocation.lineRects.length > 0;
     setExactPositionUnavailable(!exact);
     const key = `${paperId}:${pageNumber}:${exact ? "exact" : "page"}`;
+    const scheduledIdentity = identity;
     jumpKeyRef.current = key;
     if (!exact) {
       jumpFrameRef.current = requestAnimationFrame(() => {
         jumpFrameRef.current = null;
-        if (jumpKeyRef.current === key) pageSlotsRef.current.get(pageNumber)?.scrollIntoView({ block: "center" });
+        if (identityRef.current === scheduledIdentity && jumpKeyRef.current === key) {
+          pageSlotsRef.current.get(pageNumber)?.scrollIntoView({ block: "center" });
+        }
       });
     }
     return () => {
       if (jumpKeyRef.current === key) jumpKeyRef.current = null;
       cancelJumpFrame();
     };
-  }, [cancelJumpFrame, citationLocation, loaded, paperId, targetPageNo]);
+  }, [cancelJumpFrame, citationLocation, identity, loaded, paperId, targetPageNo]);
 
   const handleFirstHighlight = useCallback((element: HTMLDivElement | null) => {
     if (!element || !citationLocation) return;
