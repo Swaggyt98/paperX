@@ -45,10 +45,7 @@ class RabbitMqDeleteConsumer:
         channel.exchange_declare(exchange=self.EXCHANGE, exchange_type="topic", durable=True)
         channel.queue_declare(queue=self.QUEUE, durable=True)
         channel.queue_bind(queue=self.QUEUE, exchange=self.EXCHANGE, routing_key=self.ROUTING_KEY)
-        worker = PaperDeleteWorker(
-            MilvusEmbeddingStore(self._settings),
-            BackendCallbackClient(self._settings.backend_base_url, self._settings.internal_token),
-        )
+        worker = self._build_worker()
 
         def on_message(ch, method, properties, body):
             del properties
@@ -58,3 +55,26 @@ class RabbitMqDeleteConsumer:
         channel.basic_consume(queue=self.QUEUE, on_message_callback=on_message)
         logger.info("listening rabbitmq queue=%s", self.QUEUE)
         channel.start_consuming()
+
+    def _build_worker(self):
+        store = MilvusChunkStore(
+            self._settings.milvus_host,
+            self._settings.milvus_port,
+            self._settings.milvus_collection,
+            self._settings.embedding_dimension,
+        )
+        backend = BackendCallbackClient(
+            self._settings.backend_base_url,
+            self._settings.internal_token,
+        )
+        return PaperDeleteWorker(store, backend)
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    logger.info("starting paperx deletion worker")
+    RabbitMqDeleteConsumer(Settings()).start()
+
+
+if __name__ == "__main__":
+    main()
