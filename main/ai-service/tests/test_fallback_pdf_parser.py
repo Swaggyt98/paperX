@@ -1,4 +1,4 @@
-from app.parser.provider import FallbackPdfParser
+from app.parser.provider import PyMuPDFParser
 
 
 def make_text_pdf(text: str) -> bytes:
@@ -35,8 +35,8 @@ def make_text_pdf(text: str) -> bytes:
     return bytes(output)
 
 
-def test_fallback_pdf_parser_extracts_page_text_and_paragraph_count() -> None:
-    result = FallbackPdfParser().parse(make_text_pdf("Edge perception sample paragraph."))
+def test_pymupdf_parser_extracts_page_text_and_paragraph_count() -> None:
+    result = PyMuPDFParser().parse(make_text_pdf("Edge perception sample paragraph."))
 
     assert result.page_count == 1
     assert result.paragraph_count == 1

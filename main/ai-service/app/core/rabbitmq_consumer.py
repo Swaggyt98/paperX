@@ -4,7 +4,7 @@ import logging
 from app.core.backend_client import BackendCallbackClient
 from app.core.settings import Settings
 from app.core.storage import MinioPaperStorage
-from app.parser.provider import FallbackPdfParser
+from app.parser.provider import PyMuPDFParser
 from app.parser.worker import PaperParseMessage, ParseWorker
 
 logger = logging.getLogger(__name__)
@@ -56,7 +56,7 @@ class RabbitMqParseConsumer:
         )
         worker = ParseWorker(
             MinioPaperStorage(self._settings),
-            FallbackPdfParser(),
+            PyMuPDFParser(),
             BackendCallbackClient(
                 self._settings.backend_base_url,
                 self._settings.internal_token,

@@ -4,7 +4,7 @@ pydantic
 python-dotenv
 minio
 pika
-pypdf
+PyMuPDF==1.28.0
 numpy>=1.26,<2
 pymilvus>=2.4,<2.5
 torch==2.11.0
