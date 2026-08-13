@@ -7,13 +7,14 @@ from app.embedding.store import MilvusChunkStore
 from app.core.backend_client import BackendCallbackClient
 
 logger = logging.getLogger(__name__)
+INT64_MAX = 2**63 - 1
 
 
 def decode_delete_message(body):
     payload = json.loads(body.decode("utf-8"))
     for field in ("paperId", "jobId"):
         value = payload[field]
-        if type(value) is not int or value <= 0:
+        if type(value) is not int or value <= 0 or value > INT64_MAX:
             raise ValueError(f"{field} must be a positive integer")
     return PaperDeleteTaskMessage(
         paper_id=payload["paperId"],

@@ -68,7 +68,7 @@ def test_handle_message_rejects_invalid_payload_without_requeue() -> None:
 
 
 @pytest.mark.parametrize("field", ["paperId", "jobId"])
-@pytest.mark.parametrize("invalid_value", [None, "1", [], True, False, 0, -1])
+@pytest.mark.parametrize("invalid_value", [None, "1", [], True, False, 0, -1, 2**63])
 def test_decode_delete_message_rejects_invalid_ids(field, invalid_value) -> None:
     payload = {"paperId": 4001, "jobId": 77, field: invalid_value}
 
@@ -77,7 +77,7 @@ def test_decode_delete_message_rejects_invalid_ids(field, invalid_value) -> None
 
 
 @pytest.mark.parametrize("field", ["paperId", "jobId"])
-@pytest.mark.parametrize("invalid_value", [None, "1", [], True, False, 0, -1])
+@pytest.mark.parametrize("invalid_value", [None, "1", [], True, False, 0, -1, 2**63])
 def test_handle_message_rejects_invalid_ids_without_requeue(field, invalid_value) -> None:
     channel = Channel()
     payload = {"paperId": 4001, "jobId": 77, field: invalid_value}
@@ -88,6 +88,14 @@ def test_handle_message_rejects_invalid_ids_without_requeue(field, invalid_value
 
     assert channel.acks == []
     assert channel.nacks == [(15, False)]
+
+
+def test_decode_delete_message_accepts_int64_max_ids() -> None:
+    maximum = 2**63 - 1
+
+    assert consumer_module.decode_delete_message(
+        json.dumps({"paperId": maximum, "jobId": maximum}).encode("utf-8")
+    ) == consumer_module.PaperDeleteTaskMessage(paper_id=maximum, job_id=maximum)
 
 
 def test_build_worker_uses_configured_milvus_store_and_backend(monkeypatch) -> None:
