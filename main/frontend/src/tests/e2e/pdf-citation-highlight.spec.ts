@@ -1,4 +1,6 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 
 const ACTIVE_ACCESS_TOKEN = [
   "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9",
@@ -6,39 +8,59 @@ const ACTIVE_ACCESS_TOKEN = [
   "signature",
 ].join(".");
 
-const PAGE_WIDTH = 600;
-const PAGE_HEIGHT = 800;
-const TARGET_PAGE = 3;
-const TARGET_LINES = ["TARGET LINE ONE", "TARGET LINE TWO"];
-const TARGET_LOCATION = {
-  pageNo: TARGET_PAGE,
+type BrowserFixture = {
+  pageCount: number;
+  pageWidth: number;
+  pageHeight: number;
+  targetPage: number;
+  targetLines: [string, string];
+  fontSize: number;
+  textOrigin: [number, number];
+  lineGap: number;
+  expectedLocation: {
+    pageNo: number;
+    pageWidth: number;
+    pageHeight: number;
+    sourceRotation: number;
+    lineRects: [[number, number, number, number], [number, number, number, number]];
+  };
+};
+
+const FIXTURE = JSON.parse(readFileSync(resolve(
+  process.cwd(),
+  "../ai-service/fixtures/pdf-citation-highlight.json",
+), "utf8")) as BrowserFixture;
+const {
   pageWidth: PAGE_WIDTH,
   pageHeight: PAGE_HEIGHT,
-  sourceRotation: 0,
-  lineRects: [
-    [72, 695.52, 235.69, 715.52],
-    [72, 665.52, 235.69, 685.52],
-  ],
-} as const;
+  targetPage: TARGET_PAGE,
+  targetLines: TARGET_LINES,
+  expectedLocation: TARGET_LOCATION,
+} = FIXTURE;
 
 test.setTimeout(180_000);
 
 function createPdf(pageCount: number) {
   const objects: string[] = [];
   const setObject = (id: number, value: string) => { objects[id] = value; };
-  const pageIds = Array.from({ length: pageCount }, (_, index) => 4 + index * 2);
+  const glyphNames = { " ": "space", A: "A", E: "E", G: "G", I: "I", L: "L", N: "N", O: "O", R: "R", T: "T", W: "W" };
+  const differences = Object.entries(glyphNames).map(([character, name]) => `${character.charCodeAt(0)} /${name}`).join(" ");
+  const charProcs = Object.values(glyphNames).map((name) => `/${name} 4 0 R`).join(" ");
+  const widths = Array.from({ length: 58 }, () => "500").join(" ");
+  const pageIds = Array.from({ length: pageCount }, (_, index) => 5 + index * 2);
 
   setObject(1, "<< /Type /Catalog /Pages 2 0 R >>");
   setObject(2, `<< /Type /Pages /Count ${pageCount} /Kids [${pageIds.map((id) => `${id} 0 R`).join(" ")}] >>`);
-  setObject(3, "<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>");
+  setObject(3, `<< /Type /Font /Subtype /Type3 /Name /F1 /FontBBox [0 -200 500 800] /FontMatrix [0.001 0 0 0.001 0 0] /CharProcs << ${charProcs} >> /Encoding << /Type /Encoding /Differences [${differences}] >> /FirstChar 32 /LastChar 89 /Widths [${widths}] /Resources << >> >>`);
+  setObject(4, "<< /Length 8 >>\nstream\n500 0 d0\nendstream");
 
   for (let index = 0; index < pageCount; index += 1) {
     const pageNumber = index + 1;
     const pageId = pageIds[index];
     const contentId = pageId + 1;
     const content = pageNumber === TARGET_PAGE
-      ? "BT /F1 20 Tf 72 700 Td (TARGET LINE ONE) Tj 0 -30 Td (TARGET LINE TWO) Tj ET"
-      : `BT /F1 12 Tf 72 720 Td (PAGE ${pageNumber}) Tj ET`;
+      ? `BT /F1 ${FIXTURE.fontSize} Tf ${FIXTURE.textOrigin[0]} ${FIXTURE.textOrigin[1]} Td (${TARGET_LINES[0]}) Tj 0 -${FIXTURE.lineGap} Td (${TARGET_LINES[1]}) Tj ET`
+      : "";
     setObject(pageId, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE_WIDTH} ${PAGE_HEIGHT}] /Resources << /Font << /F1 3 0 R >> >> /Contents ${contentId} 0 R >>`);
     setObject(contentId, `<< /Length ${Buffer.byteLength(content, "ascii")} >>\nstream\n${content}\nendstream`);
   }
@@ -184,7 +206,7 @@ test("CITE-E2E-001/002 jumps to the cited page and highlights only its two targe
   await expect(page.getByTestId("pdf-page-2").getByTestId("pdf-citation-highlight")).toHaveCount(0);
 });
 
-test("citation lines remain aligned within 3px through zoom, rotation, and release/re-render", async ({ page }) => {
+test("citation lines remain aligned within 3px through zoom, rotation, and scrolling", async ({ page }) => {
   await mockPaper(page, 4001, 5, true);
   await page.goto("/papers/4001?page=3&paragraphId=7001&citationId=6301");
   await expect(page.getByTestId("pdf-page-3")).toBeInViewport();
@@ -193,6 +215,8 @@ test("citation lines remain aligned within 3px through zoom, rotation, and relea
     await setScale(page, scale);
     for (const rotation of [0, 90, 180, 270] as const) {
       await setRotation(page, rotation);
+      await page.getByTestId(`pdf-page-slot-${TARGET_PAGE}`).scrollIntoViewIfNeeded();
+      await expect(page.getByTestId(`pdf-page-${TARGET_PAGE}`)).toBeInViewport();
       await expectHighlightsAligned(page);
     }
   }
@@ -212,6 +236,9 @@ test("a 100-page document keeps stable slots and heavy canvas pixels only near v
   await page.goto("/papers/4100");
   await expect(page.getByTestId("pdf-page-slot-100")).toBeAttached();
   await expect(page.getByTestId(/pdf-page-slot-/)).toHaveCount(100);
+  await expect.poll(() => page.getByTestId("pdf-page-1").getByTestId("pdf-page-canvas").evaluate(
+    (canvas: HTMLCanvasElement) => canvas.width > 0 && canvas.height > 0,
+  )).toBe(true);
 
   const middleSlot = page.getByTestId("pdf-page-slot-50");
   const heightBefore = await middleSlot.evaluate((element) => element.getBoundingClientRect().height);
@@ -220,8 +247,11 @@ test("a 100-page document keeps stable slots and heavy canvas pixels only near v
   await expect.poll(() => page.getByTestId("pdf-page-50").getByTestId("pdf-page-canvas").evaluate(
     (canvas: HTMLCanvasElement) => canvas.width > 0 && canvas.height > 0,
   )).toBe(true);
+  await expect.poll(() => page.getByTestId("pdf-page-1").getByTestId("pdf-page-canvas").evaluate(
+    (canvas: HTMLCanvasElement) => canvas.width === 0 && canvas.height === 0,
+  )).toBe(true);
 
-  const resources = await page.locator(".pdf-scroll-container").evaluate((container) => {
+  await expect.poll(() => page.locator(".pdf-scroll-container").evaluate((container) => {
     const root = container.getBoundingClientRect();
     const visible = [...container.querySelectorAll<HTMLElement>(".pdf-page-slot")]
       .filter((slot) => {
@@ -229,13 +259,11 @@ test("a 100-page document keeps stable slots and heavy canvas pixels only near v
         return rect.bottom > root.top && rect.top < root.bottom && rect.right > root.left && rect.left < root.right;
       })
       .map((slot) => Number(slot.dataset.pageNumber));
+    const allowed = new Set(visible.flatMap((pageNumber) => [pageNumber - 1, pageNumber, pageNumber + 1]));
     const canvases = [...container.querySelectorAll<HTMLCanvasElement>(".pdf-page-canvas")]
       .filter((canvas) => canvas.width > 0 && canvas.height > 0)
       .map((canvas) => Number(canvas.closest<HTMLElement>(".pdf-page-slot")?.dataset.pageNumber));
-    return { visible, canvases };
-  });
-  const allowed = new Set(resources.visible.flatMap((pageNumber) => [pageNumber - 1, pageNumber, pageNumber + 1]));
-  expect(resources.canvases.length).toBeGreaterThan(0);
-  expect(resources.canvases.every((pageNumber) => allowed.has(pageNumber))).toBe(true);
+    return canvases.length > 0 && canvases.every((pageNumber) => allowed.has(pageNumber));
+  })).toBe(true);
   expect(await middleSlot.evaluate((element) => element.getBoundingClientRect().height)).toBe(heightBefore);
 });

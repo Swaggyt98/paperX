@@ -1,8 +1,70 @@
+import json
+from pathlib import Path
+
 import pymupdf as fitz
 import pytest
 
 from app.parser.models import ParsedParagraph, PdfLocation
 from app.parser.provider import PyMuPDFParser
+
+
+def make_browser_contract_pdf(fixture: dict) -> bytes:
+    objects: list[str | None] = [None]
+
+    def set_object(object_id: int, value: str) -> None:
+        while len(objects) <= object_id:
+            objects.append(None)
+        objects[object_id] = value
+
+    glyph_names = {" ": "space", "A": "A", "E": "E", "G": "G", "I": "I", "L": "L", "N": "N", "O": "O", "R": "R", "T": "T", "W": "W"}
+    differences = " ".join(f"{ord(character)} /{name}" for character, name in glyph_names.items())
+    char_procs = " ".join(f"/{name} 4 0 R" for name in glyph_names.values())
+    widths = " ".join("500" for _ in range(58))
+    page_ids = [5 + index * 2 for index in range(fixture["pageCount"])]
+    set_object(1, "<< /Type /Catalog /Pages 2 0 R >>")
+    set_object(2, f"<< /Type /Pages /Count {fixture['pageCount']} /Kids [{' '.join(f'{page_id} 0 R' for page_id in page_ids)}] >>")
+    set_object(3, (
+        "<< /Type /Font /Subtype /Type3 /Name /F1 /FontBBox [0 -200 500 800] "
+        "/FontMatrix [0.001 0 0 0.001 0 0] "
+        f"/CharProcs << {char_procs} >> /Encoding << /Type /Encoding /Differences [{differences}] >> "
+        f"/FirstChar 32 /LastChar 89 /Widths [{widths}] /Resources << >> >>"
+    ))
+    set_object(4, "<< /Length 8 >>\nstream\n500 0 d0\nendstream")
+    for index, page_id in enumerate(page_ids):
+        page_number = index + 1
+        content_id = page_id + 1
+        if page_number == fixture["targetPage"]:
+            x, y = fixture["textOrigin"]
+            first, second = fixture["targetLines"]
+            content = (
+                f"BT /F1 {fixture['fontSize']} Tf {x} {y} Td "
+                f"({first}) Tj 0 -{fixture['lineGap']} Td ({second}) Tj ET"
+            )
+        else:
+            content = ""
+        set_object(
+            page_id,
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {fixture['pageWidth']} {fixture['pageHeight']}] "
+            f"/Resources << /Font << /F1 3 0 R >> >> /Contents {content_id} 0 R >>",
+        )
+        set_object(content_id, f"<< /Length {len(content.encode('ascii'))} >>\nstream\n{content}\nendstream")
+    chunks = [b"%PDF-1.7\n%PaperX\n"]
+    offsets = [0]
+    size = len(chunks[0])
+    for object_id, value in enumerate(objects[1:], start=1):
+        offsets.append(size)
+        chunk = f"{object_id} 0 obj\n{value}\nendobj\n".encode("ascii")
+        chunks.append(chunk)
+        size += len(chunk)
+    chunks.append(
+        (
+            f"xref\n0 {len(objects)}\n"
+            "0000000000 65535 f \n"
+            + "".join(f"{offset:010d} 00000 n \n" for offset in offsets[1:])
+            + f"trailer\n<< /Size {len(objects)} /Root 1 0 R >>\nstartxref\n{size}\n%%EOF\n"
+        ).encode("ascii")
+    )
+    return b"".join(chunks)
 
 
 def make_pdf(
@@ -48,6 +110,28 @@ def test_parser_returns_one_rect_per_text_line() -> None:
     assert location.page_width == pytest.approx(612.0)
     assert location.page_height == pytest.approx(792.0)
     assert all(x1 > x0 and y1 > y0 for x0, y0, x1, y1 in location.line_rects)
+
+
+def test_browser_fixture_location_is_produced_by_pymupdf_parser() -> None:
+    fixture = json.loads(
+        (Path(__file__).parents[1] / "fixtures" / "pdf-citation-highlight.json").read_text(encoding="utf-8")
+    )
+
+    paragraph = next(
+        paragraph
+        for paragraph in PyMuPDFParser().parse(make_browser_contract_pdf(fixture)).paragraphs
+        if paragraph.page_no == fixture["targetPage"]
+    )
+    expected = fixture["expectedLocation"]
+
+    assert paragraph.text.splitlines() == fixture["targetLines"]
+    assert paragraph.location is not None
+    assert paragraph.location.page_no == expected["pageNo"]
+    assert paragraph.location.page_width == pytest.approx(expected["pageWidth"])
+    assert paragraph.location.page_height == pytest.approx(expected["pageHeight"])
+    assert paragraph.location.source_rotation == expected["sourceRotation"]
+    for actual_rect, expected_rect in zip(paragraph.location.line_rects, expected["lineRects"], strict=True):
+        assert actual_rect == pytest.approx(expected_rect, abs=0.001)
 
 
 def test_parser_preserves_source_rotation_and_landscape_geometry() -> None:

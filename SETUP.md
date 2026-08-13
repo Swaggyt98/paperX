@@ -259,14 +259,15 @@ PowerShell 的单引号 here-string 会保留 BCrypt hash 中的 `$`，不会将
 ```powershell
 cd E:\paperX\main
 $sql = @'
-INSERT INTO users (username, password_hash, status, paid_enabled)
+INSERT INTO users (username, password_hash, status, paid_enabled, whitelist_enabled)
 VALUES
-  ('paperx_qa_owner', '$2a$10$HQynbzlY48ogtBdQ2jlheOvQ8H6hf8CxlzAGNUQwxl7LXQY1cvylm', 'ENABLED', TRUE),
-  ('paperx_qa_other', '$2a$10$HQynbzlY48ogtBdQ2jlheOvQ8H6hf8CxlzAGNUQwxl7LXQY1cvylm', 'ENABLED', TRUE)
+  ('paperx_qa_owner', '$2a$10$HQynbzlY48ogtBdQ2jlheOvQ8H6hf8CxlzAGNUQwxl7LXQY1cvylm', 'ENABLED', TRUE, TRUE),
+  ('paperx_qa_other', '$2a$10$HQynbzlY48ogtBdQ2jlheOvQ8H6hf8CxlzAGNUQwxl7LXQY1cvylm', 'ENABLED', TRUE, TRUE)
 ON DUPLICATE KEY UPDATE
   password_hash = VALUES(password_hash),
   status = VALUES(status),
-  paid_enabled = VALUES(paid_enabled);
+  paid_enabled = VALUES(paid_enabled),
+  whitelist_enabled = VALUES(whitelist_enabled);
 '@
 $sql | docker compose exec -T mysql sh -lc 'mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE"'
 cd ..

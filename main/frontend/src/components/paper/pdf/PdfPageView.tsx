@@ -198,6 +198,8 @@ export function PdfPageView({
         ref={canvasRef}
         className="pdf-page-canvas"
         data-testid="pdf-page-canvas"
+        width={0}
+        height={0}
         style={{ visibility: renderedViewport ? "visible" : "hidden" }}
       />
       {active && renderedViewport ? (

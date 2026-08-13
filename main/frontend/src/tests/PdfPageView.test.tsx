@@ -151,6 +151,27 @@ describe("PdfPageView", () => {
     expect(page.cleanup).toHaveBeenCalled();
   });
 
+  it("does not allocate default canvas pixels for a page that starts inactive", async () => {
+    const { page } = createPage();
+    const document = { getPage: vi.fn().mockResolvedValue(page) };
+
+    render(
+      <PdfPageView
+        document={document as never}
+        pageNumber={3}
+        active={false}
+        scale={1}
+        rotation={0}
+        location={location}
+      />,
+    );
+
+    await waitFor(() => expect(page.cleanup).toHaveBeenCalled());
+    expect(screen.getByTestId("pdf-page-canvas")).toHaveAttribute("width", "0");
+    expect(screen.getByTestId("pdf-page-canvas")).toHaveAttribute("height", "0");
+    expect(page.render).not.toHaveBeenCalled();
+  });
+
   it("shows a page-only retry for a render failure", async () => {
     const { page } = createPage({ renderPromise: Promise.reject(new Error("broken page")) });
     const document = { getPage: vi.fn().mockResolvedValue(page) };

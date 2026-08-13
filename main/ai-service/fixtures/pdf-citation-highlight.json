@@ -1,0 +1,20 @@
+{
+  "pageCount": 5,
+  "pageWidth": 600,
+  "pageHeight": 800,
+  "targetPage": 3,
+  "targetLines": ["T", "W"],
+  "fontSize": 20,
+  "textOrigin": [72, 700],
+  "lineGap": 30,
+  "expectedLocation": {
+    "pageNo": 3,
+    "pageWidth": 600,
+    "pageHeight": 800,
+    "sourceRotation": 0,
+    "lineRects": [
+      [72, 696, 82, 716],
+      [72, 666, 82, 686]
+    ]
+  }
+}

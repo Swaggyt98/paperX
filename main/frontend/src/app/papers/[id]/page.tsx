@@ -58,7 +58,7 @@ export default function PaperDetailPage() {
   const paper = detail.paper;
 
   return (
-    <div className="flex flex-1 flex-col min-h-0 bg-[#fafafa]">
+    <div className="flex h-[calc(100dvh-3.5rem)] min-h-0 flex-none flex-col bg-[#fafafa]">
       {/* Paper header bar */}
       <div className="flex items-center gap-3.5 border-b border-border bg-bg px-6 py-2.5">
         <div>
