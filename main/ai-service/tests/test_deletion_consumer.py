@@ -1,4 +1,7 @@
+import json
 from types import SimpleNamespace
+
+import pytest
 
 from app.deletion import consumer as consumer_module
 
@@ -62,6 +65,29 @@ def test_handle_message_rejects_invalid_payload_without_requeue() -> None:
 
     assert channel.acks == []
     assert channel.nacks == [(14, False)]
+
+
+@pytest.mark.parametrize("field", ["paperId", "jobId"])
+@pytest.mark.parametrize("invalid_value", [None, "1", [], True, False, 0, -1])
+def test_decode_delete_message_rejects_invalid_ids(field, invalid_value) -> None:
+    payload = {"paperId": 4001, "jobId": 77, field: invalid_value}
+
+    with pytest.raises(ValueError, match=f"{field} must be a positive integer"):
+        consumer_module.decode_delete_message(json.dumps(payload).encode("utf-8"))
+
+
+@pytest.mark.parametrize("field", ["paperId", "jobId"])
+@pytest.mark.parametrize("invalid_value", [None, "1", [], True, False, 0, -1])
+def test_handle_message_rejects_invalid_ids_without_requeue(field, invalid_value) -> None:
+    channel = Channel()
+    payload = {"paperId": 4001, "jobId": 77, field: invalid_value}
+
+    consumer_module.handle_delete_delivery(
+        channel, 15, json.dumps(payload).encode("utf-8"), Worker()
+    )
+
+    assert channel.acks == []
+    assert channel.nacks == [(15, False)]
 
 
 def test_build_worker_uses_configured_milvus_store_and_backend(monkeypatch) -> None:

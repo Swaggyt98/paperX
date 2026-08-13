@@ -11,6 +11,10 @@ logger = logging.getLogger(__name__)
 
 def decode_delete_message(body):
     payload = json.loads(body.decode("utf-8"))
+    for field in ("paperId", "jobId"):
+        value = payload[field]
+        if type(value) is not int or value <= 0:
+            raise ValueError(f"{field} must be a positive integer")
     return PaperDeleteTaskMessage(
         paper_id=payload["paperId"],
         job_id=payload["jobId"],
@@ -20,7 +24,7 @@ def decode_delete_message(body):
 def handle_delete_delivery(channel, delivery_tag, body, worker) -> None:
     try:
         message = decode_delete_message(body)
-    except (UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError) as exc:
+    except (UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
         logger.error("paper delete message rejected delivery_tag=%s: %s", delivery_tag, exc)
         channel.basic_nack(delivery_tag=delivery_tag, requeue=False)
         return
