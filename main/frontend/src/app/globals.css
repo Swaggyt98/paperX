@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "pdfjs-dist/web/pdf_viewer.css";
 
 @theme {
   --color-brand: #7c3aed;
@@ -765,6 +766,15 @@ textarea.input { min-height: 88px; resize: vertical; }
 .highlighted-pdf-canvas { position: relative; display: inline-block; max-width: 100%; }
 .highlighted-pdf-image { display: block; height: auto; max-width: 100%; width: 100%; }
 .highlighted-pdf-rect { background: rgba(255, 220, 60, 0.35); border: 1px solid rgba(255, 165, 0, 0.7); box-sizing: border-box; pointer-events: none; position: absolute; }
+
+/* PDF.js page layers: the text layer stays above the citation overlay for native selection. */
+.pdf-page-view { background: #FFFFFF; position: relative; }
+.pdf-page-canvas { display: block; inset: 0; position: absolute; z-index: 0; }
+.pdf-citation-highlight { background: rgb(250 204 21 / 32%); border-radius: 2px; pointer-events: none; position: absolute; z-index: 1; }
+.pdf-text-layer { inset: 0; line-height: 1; overflow: hidden; position: absolute; z-index: 2; }
+.pdf-text-layer span { color: transparent; cursor: text; position: absolute; transform-origin: 0 0; }
+.pdf-page-error { align-items: center; background: rgb(255 255 255 / 92%); display: flex; flex-direction: column; gap: 10px; inset: 0; justify-content: center; position: absolute; text-align: center; z-index: 3; }
+.pdf-page-error p { color: var(--muted); margin: 0; }
 
 
 .paragraph-item { border-top: 1px solid var(--line); padding-top: 12px; }
