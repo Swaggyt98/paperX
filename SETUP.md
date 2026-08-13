@@ -10,7 +10,7 @@
 | Docker Desktop | 稳定版，启用 WSL 2 | 运行 MySQL、RabbitMQ、MinIO 和 Milvus |
 | Java JDK | 21 | 运行 Spring Boot 后端 |
 | Maven | 3.9+ | 安装后端依赖并运行测试 |
-| Node.js | 22 LTS | 运行 Next.js 前端 |
+| Node.js | 22.13+（Node 22 LTS） | 运行 Next.js 前端与 `pdfjs-dist@6.1.200` |
 | Conda | Anaconda 或 Miniconda | 隔离 AI 服务 Python 环境 |
 | NVIDIA 驱动 | 支持 CUDA 13 | 本地 GPU 推理 |
 
@@ -111,21 +111,22 @@ QA 工作区新增以下前端依赖：
 
 - `react-markdown`：安全渲染回答 Markdown（不启用原始 HTML）。
 - `remark-gfm`：支持回答中的 GFM 表格。
-- `jsdom@^26.1.0`：Vitest 组件测试环境。项目当前支持的工作区 Node.js 是 `22.11`；jsdom 29 要求 Node.js `^22.13.0` 且在当前环境无法运行，因此固定使用兼容的 jsdom 26，不要单独升级到 29。
-- 论文 PDF 内联渲染和高亮依赖未启用。Next.js 15 dev 下 `react-pdf@10.4.1` + `pdfjs-dist@5.4.296` 与 PDF.js legacy 构建都会触发 `Object.defineProperty called on non-object`，按计划回退路径实现：`PdfPreviewPanel` 通过 `getPaperFileBlob` + `<iframe src="#page=N">` 渲染，引用段落高亮改用 `PaperReaderLayout` 显示「已定位到第 N 页引用位置」并附 `citationBbox` 坐标提示。`next.config.ts` 不需要 `transpilePackages` 与 `webpack.alias`，不引入 `react-pdf` 与 `pdfjs-dist`。
-- 后端 PDFBox 依赖：`org.apache.pdfbox:pdfbox:3.0.3`（阶段 2 引入；若 3.x 与 Java 21 不兼容，回退 `2.0.x`）：论文按页渲染为 PNG，供前端叠加高亮。Mac/Linux/Windows 三端通过 Maven Central 自动下载，无需额外源。首次拉取或升级依赖时执行：
-
-```powershell
-cd main/backend
-mvn -DskipTests dependency:resolve
-cd ../..
-```
+- `jsdom@^26.1.0`：Vitest 组件测试环境。
+- `pdfjs-dist@6.1.200`：PDF.js 连续阅读与行级引用高亮。Worker 必须由本地依赖加载，禁止使用 CDN；文档加载使用带 Bearer Token 的鉴权 Range source，不回退 iframe、`react-pdf` 或 PDFBox 单页 PNG。
 
 首次安装或 `package-lock.json` 更新后执行：
 
 ```powershell
 cd main/frontend
 npm install
+cd ../..
+```
+
+如需在未同步依赖的前端环境中安装锁定版本：
+
+```powershell
+cd main/frontend
+npm install pdfjs-dist@6.1.200 --save-exact
 cd ../..
 ```
 

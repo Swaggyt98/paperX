@@ -29,6 +29,7 @@ describe("CitationHighlightLayer", () => {
 
     const highlights = screen.getAllByTestId("pdf-citation-highlight");
     expect(highlights).toHaveLength(2);
+    expect(highlights[0]).toHaveClass("pdf-citation-highlight");
     expect(highlights[0]).toHaveStyle({ left: "72px", top: "100px", width: "228px", height: "14px" });
     expect(highlights[1]).toHaveStyle({ left: "72px", top: "118px", width: "178px", height: "14px" });
     expect(viewport.convertToViewportPoint).toHaveBeenNthCalledWith(1, 72, 700);

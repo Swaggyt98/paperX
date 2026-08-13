@@ -38,6 +38,7 @@ export function CitationHighlightLayer({
           <div
             key={`${rect.join("-")}-${index}`}
             aria-hidden="true"
+            className="pdf-citation-highlight"
             data-testid="pdf-citation-highlight"
             ref={index === 0 ? onFirstRect : undefined}
             style={style}
