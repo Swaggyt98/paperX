@@ -133,6 +133,18 @@ class PaperParseCallbackLocationTest {
     }
 
     @Test
+    void successCallbackRejectsMissingParagraphPageWithLocation() throws Exception {
+        callback(null, validLocation())
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("REQUEST_INVALID"));
+
+        Integer paragraphCount = jdbcTemplate.queryForObject(
+                "select count(*) from paper_paragraphs where paper_id = 4001",
+                Integer.class);
+        assertThat(paragraphCount).isZero();
+    }
+
+    @Test
     void blankSchemaContainsOnlyLocationJsonColumns() {
         Integer locationColumns = jdbcTemplate.queryForObject(
                 """
@@ -159,7 +171,7 @@ class PaperParseCallbackLocationTest {
         return callback(1, location);
     }
 
-    private org.springframework.test.web.servlet.ResultActions callback(int pageNo, Map<String, Object> location) throws Exception {
+    private org.springframework.test.web.servlet.ResultActions callback(Integer pageNo, Map<String, Object> location) throws Exception {
         Map<String, Object> paragraph = new HashMap<>();
         paragraph.put("pageNo", pageNo);
         paragraph.put("paragraphIndex", 0);

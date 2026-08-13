@@ -9,11 +9,12 @@ public final class PdfLocationValidator {
     private PdfLocationValidator() {
     }
 
-    public static void validate(PdfLocation location, int paragraphPageNo) {
+    public static void validate(PdfLocation location, Integer paragraphPageNo) {
         if (location == null) {
             return;
         }
-        require(paragraphPageNo >= 1 && location.pageNo() != null && location.pageNo() == paragraphPageNo);
+        require(paragraphPageNo != null && paragraphPageNo >= 1
+                && location.pageNo() != null && location.pageNo().equals(paragraphPageNo));
         require(finitePositive(location.pageWidth()) && finitePositive(location.pageHeight()));
         require(location.sourceRotation() != null && VALID_ROTATIONS.contains(location.sourceRotation()));
         require(location.lineRects() != null && !location.lineRects().isEmpty());
