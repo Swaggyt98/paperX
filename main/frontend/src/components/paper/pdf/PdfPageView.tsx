@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useReducer, useRef, useState } from "react";
+import type { CSSProperties } from "react";
 import { TextLayer } from "pdfjs-dist";
 import type { PageViewport, PDFDocumentProxy, PDFPageProxy, RenderTask } from "pdfjs-dist";
 import { CitationHighlightLayer } from "@/components/paper/pdf/CitationHighlightLayer";
@@ -17,8 +18,21 @@ export type PdfPageViewProps = {
 };
 
 type PageSize = { width: number; height: number };
-type ViewportState = { value: PageViewport; pageNumber: number; scale: number; rotation: number };
-type PageError = { message: string; pageNumber: number; scale: number; rotation: number };
+type ViewportState = {
+  document: PDFDocumentProxy;
+  value: PageViewport;
+  pageNumber: number;
+  scale: number;
+  rotation: number;
+};
+type PageError = {
+  document: PDFDocumentProxy;
+  message: string;
+  pageNumber: number;
+  scale: number;
+  rotation: number;
+};
+type PageStyle = CSSProperties & { "--total-scale-factor"?: string };
 
 function isRenderingCancellation(error: unknown) {
   return typeof error === "object" && error !== null
@@ -74,7 +88,7 @@ export function PdfPageView({
 
         const viewport = page.getViewport({ scale, rotation });
         setSize({ width: viewport.width, height: viewport.height });
-        setViewportState({ value: viewport, pageNumber, scale, rotation });
+        setViewportState({ document, value: viewport, pageNumber, scale, rotation });
 
         if (!active) {
           page.cleanup();
@@ -115,7 +129,7 @@ export function PdfPageView({
 
         releaseLayers();
         page?.cleanup();
-        setError({ message: "此页无法渲染。", pageNumber, scale, rotation });
+        setError({ document, message: "此页无法渲染。", pageNumber, scale, rotation });
       }
     };
 
@@ -128,6 +142,26 @@ export function PdfPageView({
     };
   }, [active, document, pageNumber, retryGeneration, rotation, scale]);
 
+  const renderedViewport = viewportState?.document === document
+    && viewportState.pageNumber === pageNumber
+    && viewportState.scale === scale
+    && viewportState.rotation === rotation
+    ? viewportState.value
+    : null;
+  const pageStyle: PageStyle | undefined = size
+    ? {
+      width: `${size.width}px`,
+      height: `${size.height}px`,
+      ...(renderedViewport ? { "--total-scale-factor": `${renderedViewport.scale}` } : {}),
+    }
+    : undefined;
+  const currentError = error?.document === document
+    && error.pageNumber === pageNumber
+    && error.scale === scale
+    && error.rotation === rotation
+    ? error
+    : null;
+
   return (
     <section
       className="pdf-page-view"
@@ -135,22 +169,32 @@ export function PdfPageView({
       data-rotation={rotation}
       data-scale={scale}
       data-testid={`pdf-page-${pageNumber}`}
-      style={size ? { width: `${size.width}px`, height: `${size.height}px` } : undefined}
+      style={pageStyle}
       aria-label={`PDF 第 ${pageNumber} 页`}
     >
-      <canvas ref={canvasRef} className="pdf-page-canvas" data-testid="pdf-page-canvas" />
-      {active && viewportState?.pageNumber === pageNumber && viewportState.scale === scale && viewportState.rotation === rotation ? (
+      <canvas
+        ref={canvasRef}
+        className="pdf-page-canvas"
+        data-testid="pdf-page-canvas"
+        style={{ visibility: renderedViewport ? "visible" : "hidden" }}
+      />
+      {active && renderedViewport ? (
         <CitationHighlightLayer
           pageNumber={pageNumber}
           location={location}
-          viewport={viewportState.value}
+          viewport={renderedViewport}
           onFirstRect={onFirstHighlight}
         />
       ) : null}
-      <div ref={textLayerRef} className="textLayer pdf-text-layer" data-testid="pdf-text-layer" />
-      {active && error?.pageNumber === pageNumber && error.scale === scale && error.rotation === rotation ? (
+      <div
+        ref={textLayerRef}
+        className="textLayer pdf-text-layer"
+        data-testid="pdf-text-layer"
+        hidden={!renderedViewport}
+      />
+      {active && currentError ? (
         <div className="pdf-page-error" role="alert">
-          <p>{error.message}</p>
+          <p>{currentError.message}</p>
           <button type="button" className="button button-small" onClick={() => { setError(null); retry(); }}>
             重试此页
           </button>

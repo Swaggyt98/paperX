@@ -45,6 +45,7 @@ function createPage(renderPromise = new Promise<void>(() => undefined)) {
   const viewport = {
     width: 600,
     height: 800,
+    scale: 1.25,
     convertToViewportPoint: (x: number, y: number) => [x, 800 - y] as [number, number],
   };
   const page = {
@@ -90,8 +91,11 @@ describe("PdfPageView", () => {
     expect(textLayerMocks.render).toHaveBeenCalledTimes(1);
     expect(screen.getAllByTestId("pdf-citation-highlight")).toHaveLength(2);
     expect(screen.getByTestId("pdf-page-3")).toHaveStyle({ width: "600px", height: "800px" });
+    expect(screen.getByTestId("pdf-page-3").style.getPropertyValue("--total-scale-factor")).toBe("1.25");
     expect(screen.getByTestId("pdf-page-canvas")).toHaveAttribute("width", "1200");
     expect(screen.getByTestId("pdf-page-canvas")).toHaveAttribute("height", "1600");
+    expect(screen.getByTestId("pdf-text-layer")).toHaveClass("textLayer", "pdf-text-layer");
+    expect(screen.getByTestId("pdf-text-layer")).not.toHaveAttribute("hidden");
     expect(screen.getByTestId("pdf-text-layer").childElementCount).toBe(1);
   });
 
@@ -123,6 +127,7 @@ describe("PdfPageView", () => {
 
     await waitFor(() => expect(renderTask.cancel).toHaveBeenCalledTimes(1));
 
+    expect(textLayerMocks.cancel).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("pdf-page-canvas")).toHaveAttribute("width", "0");
     expect(screen.getByTestId("pdf-page-canvas")).toHaveAttribute("height", "0");
     expect(screen.getByTestId("pdf-text-layer").childElementCount).toBe(0);
@@ -171,5 +176,49 @@ describe("PdfPageView", () => {
     await waitFor(() => expect(page.render).toHaveBeenCalledTimes(1));
     await Promise.resolve();
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("hides stale layers while a replacement document page is still loading", async () => {
+    const first = createPage();
+    const second = createPage();
+    let resolveSecondPage: (page: typeof second.page) => void;
+    const delayedSecondPage = new Promise<typeof second.page>((resolve) => {
+      resolveSecondPage = resolve;
+    });
+    const firstDocument = { getPage: vi.fn().mockResolvedValue(first.page) };
+    const secondDocument = { getPage: vi.fn().mockReturnValue(delayedSecondPage) };
+    const { rerender } = render(
+      <PdfPageView
+        document={firstDocument as never}
+        pageNumber={3}
+        active
+        scale={1}
+        rotation={0}
+        location={location}
+      />,
+    );
+
+    await waitFor(() => expect(first.page.render).toHaveBeenCalledTimes(1));
+    rerender(
+      <PdfPageView
+        document={secondDocument as never}
+        pageNumber={3}
+        active
+        scale={1}
+        rotation={0}
+        location={location}
+      />,
+    );
+
+    expect(screen.queryByTestId("pdf-citation-highlight")).toBeNull();
+    expect(screen.getByTestId("pdf-page-canvas")).toHaveStyle({ visibility: "hidden" });
+    expect(screen.getByTestId("pdf-text-layer")).toHaveAttribute("hidden");
+
+    resolveSecondPage!(second.page);
+    await waitFor(() => expect(second.page.render).toHaveBeenCalledTimes(1));
+
+    expect(screen.getAllByTestId("pdf-citation-highlight")).toHaveLength(2);
+    expect(screen.getByTestId("pdf-page-canvas")).toHaveStyle({ visibility: "visible" });
+    expect(screen.getByTestId("pdf-text-layer")).not.toHaveAttribute("hidden");
   });
 });
