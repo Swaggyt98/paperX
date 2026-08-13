@@ -34,6 +34,18 @@ type PageError = {
 };
 type PageStyle = CSSProperties & { "--total-scale-factor"?: string };
 
+const documentIds = new WeakMap<object, number>();
+let nextDocumentId = 1;
+
+function getDocumentId(document: PDFDocumentProxy) {
+  let id = documentIds.get(document);
+  if (!id) {
+    id = nextDocumentId++;
+    documentIds.set(document, id);
+  }
+  return id;
+}
+
 function isRenderingCancellation(error: unknown) {
   return typeof error === "object" && error !== null
     && (error as { name?: unknown }).name === "RenderingCancelledException";
@@ -62,6 +74,7 @@ export function PdfPageView({
     let page: PDFPageProxy | null = null;
     let renderTask: RenderTask | null = null;
     let textLayer: TextLayer | null = null;
+    let textLayerElement: HTMLDivElement | null = null;
 
     const isCurrent = () => !disposed && generation === generationRef.current;
     const releaseLayers = () => {
@@ -75,7 +88,7 @@ export function PdfPageView({
         canvas.style.width = "";
         canvas.style.height = "";
       }
-      textLayerRef.current?.replaceChildren();
+      textLayerElement?.replaceChildren();
     };
 
     const renderPage = async () => {
@@ -96,7 +109,7 @@ export function PdfPageView({
         }
 
         const canvas = canvasRef.current;
-        const textLayerElement = textLayerRef.current;
+        textLayerElement = textLayerRef.current;
         const context = canvas?.getContext("2d");
         if (!canvas || !textLayerElement || !context) {
           throw new Error("PDF 页面画布不可用");
@@ -152,7 +165,9 @@ export function PdfPageView({
     ? {
       width: `${size.width}px`,
       height: `${size.height}px`,
-      ...(renderedViewport ? { "--total-scale-factor": `${renderedViewport.scale}` } : {}),
+      ...(renderedViewport ? {
+        "--total-scale-factor": `${renderedViewport.scale * renderedViewport.userUnit}`,
+      } : {}),
     }
     : undefined;
   const currentError = error?.document === document
@@ -161,6 +176,7 @@ export function PdfPageView({
     && error.rotation === rotation
     ? error
     : null;
+  const textLayerKey = `${getDocumentId(document)}:${pageNumber}:${scale}:${rotation}:${active}:${retryGeneration}`;
 
   return (
     <section
@@ -188,6 +204,7 @@ export function PdfPageView({
       ) : null}
       <div
         ref={textLayerRef}
+        key={textLayerKey}
         className="textLayer pdf-text-layer"
         data-testid="pdf-text-layer"
         hidden={!renderedViewport}

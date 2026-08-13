@@ -7,6 +7,7 @@ import type { PdfLocation } from "@/types";
 const textLayerMocks = vi.hoisted(() => ({
   render: vi.fn(),
   cancel: vi.fn(),
+  containers: [] as HTMLElement[],
 }));
 
 vi.mock("pdfjs-dist", () => ({
@@ -15,12 +16,11 @@ vi.mock("pdfjs-dist", () => ({
 
     constructor({ container }: { container: HTMLElement }) {
       this.container = container;
+      textLayerMocks.containers.push(container);
     }
 
     render() {
-      textLayerMocks.render();
-      this.container.append(document.createElement("span"));
-      return Promise.resolve();
+      return textLayerMocks.render(this.container);
     }
 
     cancel() {
@@ -37,7 +37,15 @@ const location: PdfLocation = {
   lineRects: [[72, 700, 300, 714], [72, 682, 250, 696]],
 };
 
-function createPage(renderPromise = new Promise<void>(() => undefined)) {
+function createPage({
+  renderPromise = new Promise<void>(() => undefined),
+  viewportScale = 1.25,
+  userUnit = 1,
+}: {
+  renderPromise?: Promise<void>;
+  viewportScale?: number;
+  userUnit?: number;
+} = {}) {
   const renderTask = {
     cancel: vi.fn(),
     promise: renderPromise,
@@ -45,7 +53,8 @@ function createPage(renderPromise = new Promise<void>(() => undefined)) {
   const viewport = {
     width: 600,
     height: 800,
-    scale: 1.25,
+    scale: viewportScale,
+    userUnit,
     convertToViewportPoint: (x: number, y: number) => [x, 800 - y] as [number, number],
   };
   const page = {
@@ -61,6 +70,11 @@ function createPage(renderPromise = new Promise<void>(() => undefined)) {
 beforeEach(() => {
   textLayerMocks.render.mockReset();
   textLayerMocks.cancel.mockReset();
+  textLayerMocks.containers.length = 0;
+  textLayerMocks.render.mockImplementation((container: HTMLElement) => {
+    container.append(document.createElement("span"));
+    return Promise.resolve();
+  });
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({} as CanvasRenderingContext2D);
   Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: 2 });
 });
@@ -136,7 +150,7 @@ describe("PdfPageView", () => {
   });
 
   it("shows a page-only retry for a render failure", async () => {
-    const { page } = createPage(Promise.reject(new Error("broken page")));
+    const { page } = createPage({ renderPromise: Promise.reject(new Error("broken page")) });
     const document = { getPage: vi.fn().mockResolvedValue(page) };
 
     render(
@@ -159,7 +173,7 @@ describe("PdfPageView", () => {
 
   it("does not turn a cancelled render into a page error", async () => {
     const cancelled = Object.assign(new Error("cancelled"), { name: "RenderingCancelledException" });
-    const { page } = createPage(Promise.reject(cancelled));
+    const { page } = createPage({ renderPromise: Promise.reject(cancelled) });
     const document = { getPage: vi.fn().mockResolvedValue(page) };
 
     render(
@@ -220,5 +234,70 @@ describe("PdfPageView", () => {
     expect(screen.getAllByTestId("pdf-citation-highlight")).toHaveLength(2);
     expect(screen.getByTestId("pdf-page-canvas")).toHaveStyle({ visibility: "visible" });
     expect(screen.getByTestId("pdf-text-layer")).not.toHaveAttribute("hidden");
+  });
+
+  it("uses the runtime viewport user unit exactly once for the standard text-layer scale", async () => {
+    const { page } = createPage({ viewportScale: 1.25, userUnit: 2 });
+    const document = { getPage: vi.fn().mockResolvedValue(page) };
+
+    render(
+      <PdfPageView
+        document={document as never}
+        pageNumber={3}
+        active
+        scale={1}
+        rotation={0}
+        location={location}
+      />,
+    );
+
+    await waitFor(() => expect(page.render).toHaveBeenCalledTimes(1));
+
+    expect(screen.getByTestId("pdf-page-3").style.getPropertyValue("--total-scale-factor")).toBe("2.5");
+  });
+
+  it("keeps a cancelled text layer's late DOM write out of the replacement layer", async () => {
+    const first = createPage();
+    const second = createPage();
+    let appendStaleText = () => undefined;
+    textLayerMocks.render.mockImplementationOnce((container: HTMLElement) => {
+      appendStaleText = () => {
+        const stale = document.createElement("span");
+        stale.textContent = "stale text";
+        container.append(stale);
+      };
+      return new Promise<void>(() => undefined);
+    });
+    const firstDocument = { getPage: vi.fn().mockResolvedValue(first.page) };
+    const secondDocument = { getPage: vi.fn().mockResolvedValue(second.page) };
+    const { rerender } = render(
+      <PdfPageView
+        document={firstDocument as never}
+        pageNumber={3}
+        active
+        scale={1}
+        rotation={0}
+        location={location}
+      />,
+    );
+
+    await waitFor(() => expect(first.page.render).toHaveBeenCalledTimes(1));
+    rerender(
+      <PdfPageView
+        document={secondDocument as never}
+        pageNumber={3}
+        active
+        scale={1}
+        rotation={0}
+        location={location}
+      />,
+    );
+    await waitFor(() => expect(second.page.render).toHaveBeenCalledTimes(1));
+
+    appendStaleText();
+
+    expect(textLayerMocks.containers).toHaveLength(2);
+    expect(textLayerMocks.containers[0]).not.toBe(textLayerMocks.containers[1]);
+    expect(screen.getByTestId("pdf-text-layer")).not.toHaveTextContent("stale text");
   });
 });
