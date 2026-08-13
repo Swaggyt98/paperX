@@ -145,19 +145,15 @@ function shouldRefreshBeforeRequest(token: string): boolean {
   }
 }
 
-
 async function requestBlob(path: string): Promise<Blob> {
   const token = getAccessToken();
   const headers = new Headers();
-  if (token) {
-    headers.set("Authorization", "Bearer " + token);
-  }
+  if (token) headers.set("Authorization", "Bearer " + token);
   const response = await fetch(API_BASE_URL + path, { headers });
-  if (!response.ok) {
-    throw await parseError(response);
-  }
+  if (!response.ok) throw await parseError(response);
   return response.blob();
 }
+
 async function requestJson<T>(path: string, init: RequestInit = {}, retryOnUnauthorized = true): Promise<T> {
   const token = getAccessToken();
   if (token && retryOnUnauthorized && path !== "/auth/login" && path !== "/auth/refresh" && shouldRefreshBeforeRequest(token) && (await refreshAccessToken())) {
@@ -229,6 +225,15 @@ export const apiClient = {
 
   listPapers(kbId: Id): Promise<PaperListResponse> {
     return requestJson<PaperListResponse>(`/knowledge-bases/${kbId}/papers`);
+  },
+
+  getPaperPdfSource(paperId: Id) {
+    const token = getAccessToken();
+    return {
+      url: `${API_BASE_URL}/papers/${paperId}/file`,
+      httpHeaders: token ? { Authorization: `Bearer ${token}` } : {},
+      withCredentials: false,
+    };
   },
 
   getPaperFileBlob(paperId: Id): Promise<Blob> {
