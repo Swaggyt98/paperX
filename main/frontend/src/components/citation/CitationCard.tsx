@@ -50,7 +50,7 @@ export function CitationCard({ citation }: { citation: QaCitation }) {
         <button className="text-button citation-detail-button" type="button" disabled={loadingDetail} onClick={loadDetail}>
           {loadingDetail ? "正在加载定位…" : "加载完整定位"}
         </button>
-        {detail ? <p className="meta">定位坐标：{detail.bbox?.join(", ") || "暂无 bbox"}</p> : null}
+        {detail ? <p className="meta">{detail.location ? "已获取原文定位" : "该引用暂无精确位置"}</p> : null}
         {errorCode ? <p className="error-text" role="alert">{errorCode}</p> : null}
       </div>
     </article>

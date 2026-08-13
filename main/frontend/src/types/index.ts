@@ -241,8 +241,7 @@ export type CitationDetail = {
   paperTitle: string;
   paragraphId: Id;
   pageNo: number;
-  location?: PdfLocation | null;
-  bbox: number[] | null;
+  location: PdfLocation | null;
 };
 
 export type PdfLocation = {

@@ -20,7 +20,6 @@ export default function PaperDetailPage() {
   const searchParams = useSearchParams();
   const paperId = params.id as Id;
   const targetPageNo = positivePage(searchParams.get("page"));
-  const targetParagraphId = searchParams.get("paragraphId");
   const citationId = searchParams.get("citationId");
   const [detail, setDetail] = useState<PaperDetailResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -39,6 +38,7 @@ export default function PaperDetailPage() {
 
   useEffect(() => {
     if (!citationId) { setCitationDetail(null); return; }
+    setCitationDetail(null);
     let cancelled = false;
     apiClient.getCitation(citationId)
       .then((next) => { if (cancelled) return; setCitationDetail(next); })
@@ -46,8 +46,9 @@ export default function PaperDetailPage() {
     return () => { cancelled = true; };
   }, [citationId]);
 
-  const citationBbox = citationDetail && citationDetail.bbox && samePaper(citationDetail.paperId, paperId)
-    ? { pageNo: citationDetail.pageNo, bbox: citationDetail.bbox } : null;
+  const citationLocation = citationDetail && samePaper(citationDetail.paperId, paperId)
+    ? citationDetail.location ?? null
+    : null;
 
   if (loading) return <div className="flex flex-1 items-center justify-center bg-[#fafafa]"><p className="text-sm text-text-muted">正在加载论文详情</p></div>;
   if (errorCode) return <div className="flex flex-1 items-center justify-center bg-[#fafafa]"><p className="text-sm text-danger">加载论文详情失败：{errorCode}</p></div>;
@@ -80,8 +81,7 @@ export default function PaperDetailPage() {
         <PaperReaderLayout
           detail={detail}
           targetPageNo={targetPageNo}
-          targetParagraphId={targetParagraphId}
-          citationBbox={citationBbox}
+          citationLocation={citationLocation}
         />
       </div>
     </div>

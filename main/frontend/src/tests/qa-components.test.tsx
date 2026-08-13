@@ -56,7 +56,7 @@ describe("CitationCard", () => {
     );
   });
 
-  it("loads bbox only on request and keeps ownership errors visible", async () => {
+  it("loads citation location only on request and keeps ownership errors visible", async () => {
     vi.spyOn(apiClient, "getCitation").mockRejectedValueOnce({ code: "CITE_FORBIDDEN" });
     render(<CitationCard citation={citation} />);
 
@@ -65,7 +65,7 @@ describe("CitationCard", () => {
     expect(await screen.findByText("CITE_FORBIDDEN")).toBeTruthy();
   });
 
-  it("renders a nullable bbox as unavailable instead of crashing", async () => {
+  it("renders a nullable location as unavailable instead of crashing", async () => {
     vi.spyOn(apiClient, "getCitation").mockResolvedValueOnce({
       citationId: 6301,
       quoteText: citation.quoteText,
@@ -73,12 +73,35 @@ describe("CitationCard", () => {
       paperTitle: "attention.pdf",
       paragraphId: 7001,
       pageNo: 3,
-      bbox: null,
+      location: null,
     });
     render(<CitationCard citation={citation} />);
 
     fireEvent.click(screen.getByRole("button", { name: "加载完整定位" }));
-    expect(await screen.findByText("定位坐标：暂无 bbox")).toBeTruthy();
+    expect(await screen.findByText("该引用暂无精确位置")).toBeTruthy();
+  });
+
+  it("reports an available location without exposing raw coordinates", async () => {
+    vi.spyOn(apiClient, "getCitation").mockResolvedValueOnce({
+      citationId: 6301,
+      quoteText: citation.quoteText,
+      paperId: 4001,
+      paperTitle: "attention.pdf",
+      paragraphId: 7001,
+      pageNo: 3,
+      location: {
+        pageNo: 3,
+        pageWidth: 600,
+        pageHeight: 840,
+        sourceRotation: 0,
+        lineRects: [[72, 700, 320, 716]],
+      },
+    });
+    render(<CitationCard citation={citation} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "加载完整定位" }));
+    expect(await screen.findByText("已获取原文定位")).toBeTruthy();
+    expect(screen.queryByText(/72, 700/)).toBeNull();
   });
 });
 

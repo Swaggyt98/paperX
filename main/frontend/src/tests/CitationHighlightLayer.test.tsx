@@ -6,8 +6,8 @@ import type { PdfLocation } from "@/types";
 
 const location: PdfLocation = {
   pageNo: 3,
-  pageWidth: 612,
-  pageHeight: 792,
+  pageWidth: 601,
+  pageHeight: 839,
   sourceRotation: 0,
   lineRects: [[72, 700, 300, 714], [72, 682, 250, 696]],
 };
