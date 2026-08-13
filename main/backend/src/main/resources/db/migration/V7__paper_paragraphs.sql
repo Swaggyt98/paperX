@@ -4,7 +4,7 @@ create table paper_paragraphs (
     page_no int not null,
     paragraph_index int not null,
     text text not null,
-    bbox_json json null,
+    location_json json null,
     token_count int null,
     chunk_id varchar(120) null,
     created_at timestamp not null default current_timestamp,

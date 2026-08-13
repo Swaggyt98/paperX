@@ -16,6 +16,6 @@ record PaperParseParagraphRequest(
         Integer pageNo,
         Integer paragraphIndex,
         String text,
-        List<Double> bbox
+        PdfLocation location
 ) {
 }

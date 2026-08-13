@@ -284,7 +284,7 @@
 |---|---|---|---|---|---|---|
 | PARSER-UNIT-001 | ParserProvider 接口稳定 | mock MinerU 输出 | 调用 parse | 返回 DocumentParseResult | Unit | P0 |
 | PARSER-INT-001 | MinerU 解析正常论文 | 英文 AI 论文 fixture | 运行解析 | 输出 pages, blocks, paragraphs, tables, formulas | Integration | P0 |
-| PARSER-INT-002 | 段落保留页码和 bbox | fixture 含多段落 | 解析 | 每个 paragraph 有 page_no 和 bbox | Integration | P0 |
+| PARSER-INT-002 | 段落保留页码和 location.lineRects | fixture 含多段落 | 解析 | 每个 paragraph 有 page_no 和 location.lineRects | Integration | P0 |
 | PARSER-INT-003 | 扫描版 PDF 识别 | 扫描版 fixture | 解析 | parse_quality 标记 OCR_REQUIRED 或 LOW | Integration | P0 |
 | PARSER-INT-004 | MinerU 失败进入 fallback | 模拟 MinerU 异常 | 解析 | PyMuPDF/pdfplumber fallback 执行 | Integration | P1 |
 | PARSER-INT-005 | 表格和公式提取 | 含实验表格和公式 PDF | 解析 | 保存 table html 和 formula latex | Integration | P1 |
@@ -318,11 +318,11 @@
 
 | 编号 | 目标 | 前置条件 | 步骤 | 预期结果 | 类型 | 优先级 |
 |---|---|---|---|---|---|---|
-| CITE-API-001 | 引用详情展开 | 已有回答引用 | GET citation | 返回论文标题、页码、段落、bbox | API | P0 |
+| CITE-API-001 | 引用详情展开 | 已有回答引用 | GET citation | 返回论文标题、页码、段落、location.lineRects | API | P0 |
 | CITE-UNIT-001 | 关键结论必须绑定引用 | 构造回答结构 | 校验 | 无引用的关键结论校验失败 | Unit | P0 |
 | CITE-INT-001 | citation 关联 paragraph | 已有 qa_citations | 查询关联 | paragraph_id 存在且归属同论文 | Integration | P0 |
-| CITE-E2E-001 | 点击引用跳转 PDF | 前端回答含引用 | 点击引用 | PDF 打开对应页并高亮 bbox | E2E | P0 |
-| CITE-E2E-002 | 引用高亮不串页 | 多页 PDF | 点击第 3 页引用 | 只在第 3 页高亮 | E2E | P0 |
+| CITE-E2E-001 | 点击引用跳转 PDF | 前端回答含引用 | 点击引用 | PDF 打开对应页并高亮 location.lineRects | E2E | P0 |
+| CITE-E2E-002 | 引用高亮不串页 | 多页 PDF | 点击第 3 页引用 | 只在第 3 页高亮 location.lineRects | E2E | P0 |
 | EVAL-CITE-001 | 引用命中率评测 | 50 个专家问题 | 跑 Eval | 引用命中率 >= 85% | Eval | P0 |
 
 ### 9.9 知识图谱

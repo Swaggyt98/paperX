@@ -11,7 +11,6 @@ import java.sql.PreparedStatement;
 import java.sql.Statement;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.sql.Types;
-import java.sql.Types;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -401,9 +400,10 @@ public class PaperRepository {
     }
 
     private void replaceParagraphs(Long paperId, List<PaperParseParagraphRequest> paragraphs) {
+        paragraphs.forEach(paragraph -> PdfLocationValidator.validate(paragraph.location(), paragraph.pageNo()));
         jdbcTemplate.update("delete from paper_paragraphs where paper_id = ?", paperId);
         jdbcTemplate.batchUpdate(
-                "insert into paper_paragraphs (paper_id, page_no, paragraph_index, text, bbox_json, created_at) values (?, ?, ?, ?, ?, current_timestamp)",
+                "insert into paper_paragraphs (paper_id, page_no, paragraph_index, text, location_json, created_at) values (?, ?, ?, ?, ?, current_timestamp)",
                 paragraphs,
                 100,
                 (statement, paragraph) -> {
@@ -411,13 +411,13 @@ public class PaperRepository {
                     statement.setInt(2, paragraph.pageNo());
                     statement.setInt(3, paragraph.paragraphIndex());
                     statement.setString(4, paragraph.text());
-                    if (paragraph.bbox() == null) {
+                    if (paragraph.location() == null) {
                         statement.setNull(5, Types.OTHER);
                     } else {
                         try {
-                            statement.setString(5, objectMapper.writeValueAsString(paragraph.bbox()));
+                            statement.setString(5, objectMapper.writeValueAsString(paragraph.location()));
                         } catch (com.fasterxml.jackson.core.JsonProcessingException ex) {
-                            throw new IllegalStateException("Failed to serialize bbox for paragraph.", ex);
+                            throw new IllegalStateException("Failed to serialize location for paragraph.", ex);
                         }
                     }
                 }
