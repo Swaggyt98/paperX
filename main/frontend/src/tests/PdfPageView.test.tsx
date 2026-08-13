@@ -31,6 +31,7 @@ vi.mock("pdfjs-dist", () => ({
 
 const location: PdfLocation = {
   pageNo: 3,
+  pageBox: [0, 0, 600, 800],
   pageWidth: 600,
   pageHeight: 800,
   sourceRotation: 0,

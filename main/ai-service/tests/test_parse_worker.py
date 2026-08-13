@@ -22,7 +22,7 @@ class FakeParser:
                     page_no=1,
                     paragraph_index=0,
                     text="sample paragraph",
-                    location=PdfLocation(1, 612.0, 792.0, 0, ((72.0, 700.0, 240.0, 714.0),)),
+                    location=PdfLocation(1, (0.0, 0.0, 612.0, 792.0), 612.0, 792.0, 0, ((72.0, 700.0, 240.0, 714.0),)),
                 ),
             ],
             parse_quality="OK",

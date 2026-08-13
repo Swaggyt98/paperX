@@ -38,6 +38,7 @@ class PyMuPDFParser:
                         continue
                     location = PdfLocation(
                         page_no=page_no,
+                        page_box=_page_box(page),
                         page_width=float(page.cropbox.width),
                         page_height=float(page.cropbox.height),
                         source_rotation=int(page.rotation),
@@ -62,5 +63,22 @@ def _line_text(line: dict) -> str:
 
 
 def _to_pdf_rect(page: fitz.Page, bbox: tuple[float, float, float, float]) -> PdfRect:
-    rect = fitz.Rect(bbox) * ~page.transformation_matrix
-    return (float(rect.x0), float(rect.y0), float(rect.x1), float(rect.y1))
+    page_x0, _, _, page_y1 = _page_box(page)
+    rect = fitz.Rect(bbox)
+    return (
+        float(page_x0 + rect.x0),
+        float(page_y1 - rect.y1),
+        float(page_x0 + rect.x1),
+        float(page_y1 - rect.y0),
+    )
+
+
+def _page_box(page: fitz.Page) -> PdfRect:
+    crop_box = page.cropbox
+    media_box = page.mediabox
+    return (
+        float(crop_box.x0),
+        float(media_box.y1 - crop_box.y1),
+        float(crop_box.x1),
+        float(media_box.y1 - crop_box.y0),
+    )

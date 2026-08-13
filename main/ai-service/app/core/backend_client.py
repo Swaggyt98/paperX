@@ -11,6 +11,7 @@ def _location_payload(location: PdfLocation | None) -> dict[str, object] | None:
         return None
     return {
         "pageNo": location.page_no,
+        "pageBox": list(location.page_box),
         "pageWidth": location.page_width,
         "pageHeight": location.page_height,
         "sourceRotation": location.source_rotation,

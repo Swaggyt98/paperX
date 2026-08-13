@@ -36,6 +36,7 @@ describe("apiClient.getPaperPdfSource", () => {
   it("provides the authenticated PDF.js document source", () => {
     const location: PdfLocation = {
       pageNo: 3,
+      pageBox: [0, 0, 601, 839],
       pageWidth: 601,
       pageHeight: 839,
       sourceRotation: 0,

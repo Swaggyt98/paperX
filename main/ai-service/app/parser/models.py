@@ -7,6 +7,7 @@ PdfRect = tuple[float, float, float, float]
 @dataclass(frozen=True)
 class PdfLocation:
     page_no: int
+    page_box: PdfRect
     page_width: float
     page_height: float
     source_rotation: int

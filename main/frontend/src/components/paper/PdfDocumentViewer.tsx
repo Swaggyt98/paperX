@@ -55,7 +55,7 @@ export function PdfDocumentViewer({
     paperId,
     targetPageNo ?? null,
     citationLocation
-      ? [citationLocation.pageNo, citationLocation.pageWidth, citationLocation.pageHeight, citationLocation.sourceRotation, citationLocation.lineRects]
+      ? [citationLocation.pageNo, citationLocation.pageBox, citationLocation.pageWidth, citationLocation.pageHeight, citationLocation.sourceRotation, citationLocation.lineRects]
       : null,
   ]);
   const identityRef = useRef(identity);

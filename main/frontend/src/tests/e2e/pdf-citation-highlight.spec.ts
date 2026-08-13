@@ -10,6 +10,8 @@ const ACTIVE_ACCESS_TOKEN = [
 
 type BrowserFixture = {
   pageCount: number;
+  mediaBox: [number, number, number, number];
+  pageBox: [number, number, number, number];
   pageWidth: number;
   pageHeight: number;
   targetPage: number;
@@ -19,6 +21,7 @@ type BrowserFixture = {
   lineGap: number;
   expectedLocation: {
     pageNo: number;
+    pageBox: [number, number, number, number];
     pageWidth: number;
     pageHeight: number;
     sourceRotation: number;
@@ -61,7 +64,7 @@ function createPdf(pageCount: number) {
     const content = pageNumber === TARGET_PAGE
       ? `BT /F1 ${FIXTURE.fontSize} Tf ${FIXTURE.textOrigin[0]} ${FIXTURE.textOrigin[1]} Td (${TARGET_LINES[0]}) Tj 0 -${FIXTURE.lineGap} Td (${TARGET_LINES[1]}) Tj ET`
       : "";
-    setObject(pageId, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE_WIDTH} ${PAGE_HEIGHT}] /Resources << /Font << /F1 3 0 R >> >> /Contents ${contentId} 0 R >>`);
+    setObject(pageId, `<< /Type /Page /Parent 2 0 R /MediaBox [${FIXTURE.mediaBox.join(" ")}] /CropBox [${FIXTURE.pageBox.join(" ")}] /Resources << /Font << /F1 3 0 R >> >> /Contents ${contentId} 0 R >>`);
     setObject(contentId, `<< /Length ${Buffer.byteLength(content, "ascii")} >>\nstream\n${content}\nendstream`);
   }
 

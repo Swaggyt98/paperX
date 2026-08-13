@@ -131,6 +131,7 @@ function BeforePassiveEffects({ callback }: { callback: FrameRequestCallback | n
 
 const location: PdfLocation = {
   pageNo: 3,
+  pageBox: [0, 0, 600, 840],
   pageWidth: 600,
   pageHeight: 840,
   sourceRotation: 0,

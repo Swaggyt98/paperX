@@ -6,10 +6,11 @@ import type { PdfLocation } from "@/types";
 
 const location: PdfLocation = {
   pageNo: 3,
+  pageBox: [50, 60, 651, 899],
   pageWidth: 601,
   pageHeight: 839,
   sourceRotation: 0,
-  lineRects: [[72, 700, 300, 714], [72, 682, 250, 696]],
+  lineRects: [[72, 650, 300, 664], [72, 632, 250, 646]],
 };
 
 afterEach(cleanup);
@@ -32,8 +33,8 @@ describe("CitationHighlightLayer", () => {
     expect(highlights[0]).toHaveClass("pdf-citation-highlight");
     expect(highlights[0]).toHaveStyle({ left: "72px", top: "100px", width: "228px", height: "14px" });
     expect(highlights[1]).toHaveStyle({ left: "72px", top: "118px", width: "178px", height: "14px" });
-    expect(viewport.convertToViewportPoint).toHaveBeenNthCalledWith(1, 72, 700);
-    expect(viewport.convertToViewportPoint).toHaveBeenNthCalledWith(2, 300, 714);
+    expect(viewport.convertToViewportPoint).toHaveBeenNthCalledWith(1, 72, 650);
+    expect(viewport.convertToViewportPoint).toHaveBeenNthCalledWith(2, 300, 664);
   });
 
   it("does not render a citation location on another page", () => {

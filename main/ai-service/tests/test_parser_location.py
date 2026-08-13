@@ -44,7 +44,8 @@ def make_browser_contract_pdf(fixture: dict) -> bytes:
             content = ""
         set_object(
             page_id,
-            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {fixture['pageWidth']} {fixture['pageHeight']}] "
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [{' '.join(map(str, fixture['mediaBox']))}] "
+            f"/CropBox [{' '.join(map(str, fixture['pageBox']))}] "
             f"/Resources << /Font << /F1 3 0 R >> >> /Contents {content_id} 0 R >>",
         )
         set_object(content_id, f"<< /Length {len(content.encode('ascii'))} >>\nstream\n{content}\nendstream")
@@ -85,6 +86,7 @@ def make_pdf(
 def test_parsed_paragraph_exposes_parser_independent_location() -> None:
     location = PdfLocation(
         page_no=1,
+        page_box=(0.0, 0.0, 612.0, 792.0),
         page_width=612.0,
         page_height=792.0,
         source_rotation=0,
@@ -127,6 +129,7 @@ def test_browser_fixture_location_is_produced_by_pymupdf_parser() -> None:
     assert paragraph.text.splitlines() == fixture["targetLines"]
     assert paragraph.location is not None
     assert paragraph.location.page_no == expected["pageNo"]
+    assert paragraph.location.page_box == pytest.approx(expected["pageBox"])
     assert paragraph.location.page_width == pytest.approx(expected["pageWidth"])
     assert paragraph.location.page_height == pytest.approx(expected["pageHeight"])
     assert paragraph.location.source_rotation == expected["sourceRotation"]
@@ -148,6 +151,28 @@ def test_parser_preserves_source_rotation_and_landscape_geometry() -> None:
     assert location.source_rotation == 90
     assert location.page_width == pytest.approx(792.0)
     assert location.page_height == pytest.approx(612.0)
+
+
+def test_parser_uses_absolute_crop_box_coordinates_for_nonzero_origin() -> None:
+    with fitz.open() as document:
+        page = document.new_page(width=600.0, height=800.0)
+        page.set_cropbox(fitz.Rect(50.0, 60.0, 550.0, 740.0))
+        page.insert_textbox(fitz.Rect(72.0, 72.0, 300.0, 100.0), "cropped text", fontname="helv", fontsize=12)
+        page.set_rotation(270)
+        content = document.tobytes()
+
+    location = PyMuPDFParser().parse(content).paragraphs[0].location
+
+    assert location is not None
+    assert location.page_box == pytest.approx((50.0, 60.0, 550.0, 740.0))
+    assert location.page_width == pytest.approx(500.0)
+    assert location.page_height == pytest.approx(680.0)
+    assert location.source_rotation == 270
+    assert all(
+        location.page_box[0] <= x0 < x1 <= location.page_box[2]
+        and location.page_box[1] <= y0 < y1 <= location.page_box[3]
+        for x0, y0, x1, y1 in location.line_rects
+    )
 
 
 def test_parser_orders_left_column_blocks_before_right_column_blocks() -> None:

@@ -1,20 +1,23 @@
 {
   "pageCount": 5,
-  "pageWidth": 600,
-  "pageHeight": 800,
+  "mediaBox": [10, 20, 610, 820],
+  "pageBox": [50, 80, 550, 720],
+  "pageWidth": 500,
+  "pageHeight": 640,
   "targetPage": 3,
   "targetLines": ["T", "W"],
   "fontSize": 20,
-  "textOrigin": [72, 700],
+  "textOrigin": [122, 650],
   "lineGap": 30,
   "expectedLocation": {
     "pageNo": 3,
-    "pageWidth": 600,
-    "pageHeight": 800,
+    "pageBox": [50, 80, 550, 720],
+    "pageWidth": 500,
+    "pageHeight": 640,
     "sourceRotation": 0,
     "lineRects": [
-      [72, 696, 82, 716],
-      [72, 666, 82, 686]
+      [122, 646, 132, 666],
+      [122, 616, 132, 636]
     ]
   }
 }

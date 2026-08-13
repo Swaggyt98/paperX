@@ -39,7 +39,7 @@ def test_success_callback_payload_includes_paragraphs(monkeypatch) -> None:
                 page_no=1,
                 paragraph_index=0,
                 text="sample paragraph",
-                location=PdfLocation(1, 612.0, 792.0, 0, ((72.0, 700.0, 240.0, 714.0),)),
+                location=PdfLocation(1, (10.0, 20.0, 622.0, 812.0), 612.0, 792.0, 0, ((72.0, 700.0, 240.0, 714.0),)),
             )
         ],
         parse_quality="OK",
@@ -54,6 +54,7 @@ def test_success_callback_payload_includes_paragraphs(monkeypatch) -> None:
     assert body["paragraphs"][0]["text"] == "sample paragraph"
     assert body["paragraphs"][0]["location"] == {
         "pageNo": 1,
+        "pageBox": [10.0, 20.0, 622.0, 812.0],
         "pageWidth": 612.0,
         "pageHeight": 792.0,
         "sourceRotation": 0,

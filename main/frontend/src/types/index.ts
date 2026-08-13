@@ -246,6 +246,7 @@ export type CitationDetail = {
 
 export type PdfLocation = {
   pageNo: number;
+  pageBox: [number, number, number, number];
   pageWidth: number;
   pageHeight: number;
   sourceRotation: 0 | 90 | 180 | 270;

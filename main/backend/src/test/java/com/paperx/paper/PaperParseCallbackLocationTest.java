@@ -192,6 +192,9 @@ class PaperParseCallbackLocationTest {
     private static Stream<Arguments> invalidLocations() {
         return Stream.of(
                 Arguments.of("page mismatch", locationWith("pageNo", 2)),
+                Arguments.of("missing page box", locationWith("pageBox", null)),
+                Arguments.of("reverse page box", locationWith("pageBox", List.of(550.0, 60.0, 50.0, 740.0))),
+                Arguments.of("page width inconsistent with box", locationWith("pageWidth", 499.0)),
                 Arguments.of("non-positive page width", locationWith("pageWidth", 0.0)),
                 Arguments.of("non-positive page height", locationWith("pageHeight", -1.0)),
                 Arguments.of("unsupported rotation", locationWith("sourceRotation", 45)),
@@ -199,21 +202,22 @@ class PaperParseCallbackLocationTest {
                 Arguments.of("infinite coordinate", locationWithRectValue(1, Double.POSITIVE_INFINITY)),
                 Arguments.of("rectangle length other than four", locationWith("lineRects", List.of(List.of(72.0, 700.0, 300.0)))),
                 Arguments.of("reverse edges", locationWith("lineRects", List.of(List.of(300.0, 700.0, 72.0, 714.0)))),
-                Arguments.of("negative coordinate", locationWith("lineRects", List.of(List.of(-1.0, 700.0, 300.0, 714.0)))),
-                Arguments.of("x beyond page width", locationWith("lineRects", List.of(List.of(72.0, 700.0, 613.0, 714.0)))),
-                Arguments.of("y beyond page height", locationWith("lineRects", List.of(List.of(72.0, 700.0, 300.0, 793.0))))
+                Arguments.of("x before page box", locationWith("lineRects", List.of(List.of(49.0, 650.0, 300.0, 664.0)))),
+                Arguments.of("x beyond page box", locationWith("lineRects", List.of(List.of(72.0, 650.0, 551.0, 664.0)))),
+                Arguments.of("y beyond page box", locationWith("lineRects", List.of(List.of(72.0, 650.0, 300.0, 741.0))))
         );
     }
 
     private static Map<String, Object> validLocation() {
         Map<String, Object> location = new HashMap<>();
         location.put("pageNo", 1);
-        location.put("pageWidth", 612.0);
-        location.put("pageHeight", 792.0);
+        location.put("pageBox", List.of(50.0, 60.0, 550.0, 740.0));
+        location.put("pageWidth", 500.0);
+        location.put("pageHeight", 680.0);
         location.put("sourceRotation", 0);
         location.put("lineRects", List.of(
-                List.of(72.0, 700.0, 300.0, 714.0),
-                List.of(72.0, 682.0, 250.0, 696.0)));
+                List.of(72.0, 650.0, 300.0, 664.0),
+                List.of(72.0, 632.0, 250.0, 646.0)));
         return location;
     }
 
@@ -225,7 +229,7 @@ class PaperParseCallbackLocationTest {
 
     private static Map<String, Object> locationWithRectValue(int index, double value) {
         Map<String, Object> location = validLocation();
-        List<Double> rect = new ArrayList<>(List.of(72.0, 700.0, 300.0, 714.0));
+        List<Double> rect = new ArrayList<>(List.of(72.0, 650.0, 300.0, 664.0));
         rect.set(index, value);
         location.put("lineRects", List.of(rect));
         return location;
