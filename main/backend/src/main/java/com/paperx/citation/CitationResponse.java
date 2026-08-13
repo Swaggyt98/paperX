@@ -1,6 +1,6 @@
 package com.paperx.citation;
 
-import java.util.List;
+import com.paperx.paper.PdfLocation;
 
 public record CitationResponse(
         Long citationId,
@@ -9,6 +9,6 @@ public record CitationResponse(
         String paperTitle,
         Long paragraphId,
         Integer pageNo,
-        List<Double> bbox
+        PdfLocation location
 ) {
 }

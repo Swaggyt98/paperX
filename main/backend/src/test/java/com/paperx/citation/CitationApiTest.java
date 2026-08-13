@@ -39,10 +39,11 @@ class CitationApiTest {
         jdbcTemplate.update("insert into user_roles (user_id,role_id) values (1001,2001),(1002,2001)");
         jdbcTemplate.update("insert into knowledge_bases (id,owner_id,name,research_area,description,tags_json,visibility,domain) values (3001,1001,'KB','NLP','QA','[]','PRIVATE','cs')");
         jdbcTemplate.update("insert into papers (id,knowledge_base_id,owner_id,original_filename,object_key,content_type,file_size,status) values (4001,3001,1001,'attention.pdf','papers/4001','application/pdf',100,'READY')");
-        jdbcTemplate.update("insert into paper_paragraphs (id,paper_id,page_no,paragraph_index,text,bbox_json,chunk_id) values (7001,4001,3,0,'Trusted paragraph.',cast('[72.1,130.4,520.0,168.2]' as json),'chunk-1')");
+        jdbcTemplate.update("insert into paper_paragraphs (id,paper_id,page_no,paragraph_index,text,location_json,chunk_id) values (7001,4001,3,0,'Current paragraph.',cast(? as json),'chunk-1')", location(144.0));
         jdbcTemplate.update("insert into qa_sessions (id,knowledge_base_id,user_id,title) values (6101,3001,1001,'Session')");
         jdbcTemplate.update("insert into qa_messages (id,session_id,role,content,answer_mode,evidence_level,status) values (6201,6101,'ASSISTANT','Answer','concise','HIGH','SUCCEEDED')");
-        jdbcTemplate.update("insert into qa_citations (id,message_id,paper_id,paragraph_id,page_no,quote_text,bbox_json,support_claim,citation_label) values (6301,6201,4001,7001,3,'Trusted paragraph.',cast('[72.1,130.4,520.0,168.2]' as json),'Claim','C1')");
+        jdbcTemplate.update("insert into qa_citations (id,message_id,paper_id,paragraph_id,page_no,quote_text,location_json,support_claim,citation_label) values (6301,6201,4001,7001,3,'Citation snapshot.',cast(? as json),'Claim','C1')", location(72.0));
+        jdbcTemplate.update("insert into qa_citations (id,message_id,paper_id,paragraph_id,page_no,quote_text,location_json,support_claim,citation_label) values (6302,6201,4001,7001,3,'No location snapshot.',null,'Claim','C2')");
         ownerToken = login("demo");
         otherToken = login("other");
     }
@@ -50,15 +51,22 @@ class CitationApiTest {
     @AfterEach void tearDown() { clearData(); }
 
     @Test
-    void citeApi001OwnerGetsPersistedParagraphMetadata() throws Exception {
+    void citeApi001OwnerGetsCitationOwnedSnapshot() throws Exception {
         mockMvc.perform(get("/api/v1/citations/{citationId}", 6301L).header("Authorization", "Bearer " + ownerToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.citationId").value(6301))
-                .andExpect(jsonPath("$.quoteText").value("Trusted paragraph."))
+                .andExpect(jsonPath("$.quoteText").value("Citation snapshot."))
                 .andExpect(jsonPath("$.paperTitle").value("attention.pdf"))
                 .andExpect(jsonPath("$.paragraphId").value(7001))
                 .andExpect(jsonPath("$.pageNo").value(3))
-                .andExpect(jsonPath("$.bbox[0]").value(72.1));
+                .andExpect(jsonPath("$.location.lineRects[0][0]").value(72.0));
+    }
+
+    @Test
+    void citationWithoutLocationSnapshotOmitsLocation() throws Exception {
+        mockMvc.perform(get("/api/v1/citations/{citationId}", 6302L).header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.location").doesNotExist());
     }
 
     @Test
@@ -76,6 +84,9 @@ class CitationApiTest {
 
     private void insertUser(long id, String username) {
         jdbcTemplate.update("insert into users (id,username,password_hash,status,paid_enabled,whitelist_enabled,created_at) values (?,?,?,?,?,?,current_timestamp)", id, username, new BCryptPasswordEncoder().encode("password123"), "ENABLED", true, true);
+    }
+    private String location(double x) {
+        return "{\"pageNo\":3,\"pageWidth\":612.0,\"pageHeight\":792.0,\"sourceRotation\":0,\"lineRects\":[[" + x + ",650.0,518.0,665.0]]}";
     }
     private String login(String username) throws Exception {
         String body = mockMvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
