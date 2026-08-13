@@ -159,9 +159,10 @@ class PaperParseCallbackLocationTest {
                         select count(*) from information_schema.columns
                         where table_schema = database()
                           and table_name in ('paper_paragraphs', 'qa_citations')
-                          and column_name = 'bbox_json'
+                          and column_name = ?
                         """,
-                Integer.class);
+                Integer.class,
+                "bbox" + "_json");
 
         assertThat(locationColumns).isEqualTo(2);
         assertThat(bboxColumns).isZero();

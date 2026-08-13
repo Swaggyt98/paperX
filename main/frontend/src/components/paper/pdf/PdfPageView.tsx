@@ -32,7 +32,11 @@ type PageError = {
   scale: number;
   rotation: number;
 };
-type PageStyle = CSSProperties & { "--total-scale-factor"?: string };
+type PageStyle = CSSProperties & {
+  "--scale-round-x"?: string;
+  "--scale-round-y"?: string;
+  "--total-scale-factor"?: string;
+};
 
 const documentIds = new WeakMap<object, number>();
 let nextDocumentId = 1;
@@ -166,6 +170,8 @@ export function PdfPageView({
       width: `${size.width}px`,
       height: `${size.height}px`,
       ...(renderedViewport ? {
+        "--scale-round-x": "1px",
+        "--scale-round-y": "1px",
         "--total-scale-factor": `${renderedViewport.scale * renderedViewport.userUnit}`,
       } : {}),
     }

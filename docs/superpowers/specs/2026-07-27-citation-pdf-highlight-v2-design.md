@@ -1,5 +1,7 @@
 # PaperX 引用定位与 PDF 高亮（v2）设计
 
+> 已被 `docs/superpowers/specs/2026-08-13-dynamic-pdf-citation-highlight-design.md` 取代；本文仅保留用于历史决策追溯，不再作为当前实现依据。
+
 日期：2026-07-27
 
 ## 背景

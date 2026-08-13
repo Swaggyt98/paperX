@@ -106,6 +106,8 @@ describe("PdfPageView", () => {
     expect(screen.getAllByTestId("pdf-citation-highlight")).toHaveLength(2);
     expect(screen.getByTestId("pdf-page-3")).toHaveStyle({ width: "600px", height: "800px" });
     expect(screen.getByTestId("pdf-page-3").style.getPropertyValue("--total-scale-factor")).toBe("1.25");
+    expect(screen.getByTestId("pdf-page-3").style.getPropertyValue("--scale-round-x")).toBe("1px");
+    expect(screen.getByTestId("pdf-page-3").style.getPropertyValue("--scale-round-y")).toBe("1px");
     expect(screen.getByTestId("pdf-page-canvas")).toHaveAttribute("width", "1200");
     expect(screen.getByTestId("pdf-page-canvas")).toHaveAttribute("height", "1600");
     expect(screen.getByTestId("pdf-text-layer")).toHaveClass("textLayer", "pdf-text-layer");

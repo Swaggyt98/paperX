@@ -78,10 +78,13 @@ python -m pip install torch==2.11.0 --index-url https://download.pytorch.org/whl
 ```powershell
 cd main/ai-service
 python -m pip install -e .
+python -c "import pymupdf; print(pymupdf.__doc__)"
 cd ../..
 ```
 
 `main/ai-service/requirements.txt` 是 AI 依赖的唯一清单，`pyproject.toml` 会读取该文件，因此不要在两处重复维护依赖。
+
+PDF 行级位置解析固定使用 `PyMuPDF==1.28.0`。它输出标准 PDF 用户空间中的逐行矩形，供 Backend 保存引用快照和前端动态高亮使用。
 
 依赖清单包含 `socksio`，用于支持 HTTPX 继承 `ALL_PROXY=socks5://...` 的本机代理环境；缺少该依赖时，模型客户端会在初始化阶段失败，尚未发出模型请求。
 
@@ -112,13 +115,16 @@ QA 工作区新增以下前端依赖：
 - `react-markdown`：安全渲染回答 Markdown（不启用原始 HTML）。
 - `remark-gfm`：支持回答中的 GFM 表格。
 - `jsdom@^26.1.0`：Vitest 组件测试环境。
-- `pdfjs-dist@6.1.200`：PDF.js 连续阅读与行级引用高亮。Worker 必须由本地依赖加载，禁止使用 CDN；文档加载使用带 Bearer Token 的鉴权 Range source，不回退 iframe、`react-pdf` 或 PDFBox 单页 PNG。
+- `pdfjs-dist@6.1.200`：PDF.js 连续阅读与行级引用高亮。
+
+PDF.js 主包与 Worker 必须来自同一份本地 `pdfjs-dist@6.1.200`。论文文件请求由 Backend 完成所有权校验，并支持完整 `200` 与单区间 `206` Range 响应；不可满足或多区间请求返回 `416`。不要把访问令牌写进 URL、日志或测试 fixture。
 
 首次安装或 `package-lock.json` 更新后执行：
 
 ```powershell
 cd main/frontend
 npm install
+npm run build
 cd ../..
 ```
 
@@ -222,6 +228,20 @@ npm run dev
 
 ## 7. 浏览器人工验收
 
+### PDF.js 动态引用高亮
+
+先按第 6 节启动 Backend、Frontend、PDF 解析 Worker 和 Embedding Worker，使用本地验收账号上传一篇包含多行正文、横向页和至少 100 页的合法测试 PDF。完成解析和向量化后，提问并点击引用中的“跳转到 PDF”，逐项检查：
+
+1. 阅读器为连续滚动，目标引用自动滚动到对应页和第一条高亮；滚动离开再返回时，高亮仍贴合且占位高度不跳变。
+2. 鼠标可以在 PDF Text Layer 中选择和复制正文；多行引用显示为逐行高亮，不合并成段落大矩形。
+3. 依次检查 `50%`、`100%`、`150%`、`200%`，每档高亮都与原文行贴合。
+4. 每个缩放档依次检查 `0°`、`90°`、`180°`、`270°`，并单独检查横向页。
+5. 目标页之外不得出现引用高亮；翻到相邻页和远端页确认没有串页。
+6. 在 100 页文档中从首页滚到中部再返回，确认只有可见页及相邻页保留有效 Canvas/Text Layer，离屏页释放后滚动高度不变。
+7. 在浏览器 Network 面板确认 PDF Worker 从当前本地站点加载、没有 CDN 请求；论文文件请求携带鉴权头，并在按需读取时返回 `206`、准确的 `Content-Range` 和 `Accept-Ranges: bytes`。
+
+确定性 Playwright 只证明路由、几何和资源生命周期，不等同于上述真实 PDF 人工视觉验收。截图和测试 PDF 只放在 Git 已忽略的 `test-results*` 目录，不提交用户论文或验收截图。
+
 ### 仅本地 QA 双用户准备
 
 当前项目没有注册 API。仅在专用的本地开发数据库中，可用以下幂等 SQL 创建验收用的两个普通用户。两个账号的密码均为 `paperx-local-qa`；账号和密码只供 `local` 验收，不得复用到生产或共享环境。
@@ -270,55 +290,39 @@ cd ..
 
 ### 本地 QA 验收数据清理
 
-当前项目尚未实现论文/知识库删除编排，MySQL、MinIO 和 Milvus 之间也没有可供本节调用的完整产品级联动清理链路。一旦上述账号已经创建知识库、论文或 QA 会话，不要单独执行 SQL 删除用户，也不要手工拼接跨存储清理命令。
-
-推荐在专用临时本地环境中执行 QA 验收。确认该环境不包含任何需要保留的 PaperX 数据后，由用户主动选择：
-
-> **警告：** 以下命令会删除当前 Compose 项目的全部 PaperX 本地数据卷，包括 MySQL、MinIO 和 Milvus 中的所有已有数据，不能只删除 QA 验收记录。
+先通过产品删除链清理知识库、论文及其 MySQL、MinIO、Milvus、图谱和问答关联数据，不要用 SQL 或存储控制台绕过删除任务。执行任何删除前，先做只读清点：
 
 ```powershell
 cd E:\paperX\main
-docker compose down -v
-cd ..
-```
-
-如果两个本地账号尚未创建任何归属数据，可先运行以下只读检查。该检查假定 Backend 已至少成功启动一次并完成 Flyway V1-V11 迁移；如果 MySQL 报 `qa_sessions` 不存在，先按第 6 节启动 Backend 完成迁移，再重试。只有两行的 `knowledge_bases`、`papers` 和 `qa_sessions` 均为 `0` 时，才可继续执行后面的“仅空账号”清理 SQL：
-
-```powershell
-cd E:\paperX\main
-$checkSql = @'
-SELECT
-  u.username,
-  (SELECT COUNT(*) FROM knowledge_bases kb WHERE kb.owner_id = u.id) AS knowledge_bases,
-  (SELECT COUNT(*) FROM papers p WHERE p.owner_id = u.id) AS papers,
-  (SELECT COUNT(*) FROM qa_sessions qs WHERE qs.user_id = u.id) AS qa_sessions
+$inventorySql = @'
+SELECT u.id, u.username, GROUP_CONCAT(r.code ORDER BY r.code) AS roles,
+       COUNT(DISTINCT kb.id) AS knowledge_bases,
+       COUNT(DISTINCT p.id) AS papers
 FROM users u
-WHERE u.username IN ('paperx_qa_owner', 'paperx_qa_other')
-ORDER BY u.username;
+LEFT JOIN user_roles ur ON ur.user_id = u.id
+LEFT JOIN roles r ON r.id = ur.role_id
+LEFT JOIN knowledge_bases kb ON kb.owner_id = u.id
+LEFT JOIN papers p ON p.owner_id = u.id
+GROUP BY u.id, u.username
+ORDER BY u.id;
 '@
-$checkSql | docker compose exec -T mysql sh -lc 'mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE"'
+$inventorySql | docker compose exec -T mysql sh -lc 'mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE"'
 ```
 
-确认两个账号都是空账号后，按外键顺序清理登录会话、可能为空的角色关系和用户：
+仅记录需要重建的用户名和角色；不要复制密码哈希、访问令牌或 API Key。随后通过 `POST /api/v1/auth/login` 登录，列出当前账号拥有的知识库，对每个知识库调用 `DELETE /api/v1/knowledge-bases/{id}`，并轮询返回的 `/api/v1/deletion-jobs/{jobId}`。只有任务为 `COMPLETED`、每个检查项 `deleted=true` 且 `errorMessage=null`，并确认 MySQL 业务计数为零、MinIO/Milvus 删除检查成功后，才进入卷重建。
+
+> **警告：** 以下命令只允许用于已经清点且确认无需保留数据的 PaperX 本地测试 Compose 项目，会不可恢复地删除该项目的 MySQL、MinIO 和 Milvus 具名卷。执行前必须由用户明确确认目标。
 
 ```powershell
-$cleanupSql = @'
-START TRANSACTION;
-DELETE ls
-FROM login_sessions ls
-JOIN users u ON u.id = ls.user_id
-WHERE u.username IN ('paperx_qa_owner', 'paperx_qa_other');
-DELETE ur
-FROM user_roles ur
-JOIN users u ON u.id = ur.user_id
-WHERE u.username IN ('paperx_qa_owner', 'paperx_qa_other');
-DELETE FROM users
-WHERE username IN ('paperx_qa_owner', 'paperx_qa_other');
-COMMIT;
-'@
-$cleanupSql | docker compose exec -T mysql sh -lc 'mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE"'
+docker compose ls
+docker compose config --services
+docker compose down -v
+docker compose up -d
+docker compose ps
 cd ..
 ```
+
+Backend 启动并由 Flyway 重建空 schema 后，重新执行“仅本地 QA 双用户准备”中的 BCrypt SQL，并按清点结果恢复角色。最后通过正常登录 API 验证 `paperx_qa_owner` 返回非空访问/刷新令牌，但不得在终端报告或 Git 中保存令牌值。
 
 本地服务入口：
 
@@ -374,7 +378,9 @@ python -m pytest -q
 ```powershell
 cd E:\paperX\main\frontend
 npx vitest run
+npx tsc --noEmit
 npm run build
+npx playwright test src/tests/e2e/pdf-citation-highlight.spec.ts
 npm run test:e2e
 ```
 
