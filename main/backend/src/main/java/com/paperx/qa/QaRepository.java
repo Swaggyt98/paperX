@@ -536,7 +536,7 @@ public class QaRepository {
                         """,
                 (rs, rowNum) -> new QaAnswerResponse.Citation(
                         rs.getLong("id"), rs.getString("citation_label"), rs.getLong("paper_id"),
-                        rs.getString("original_filename"), rs.getLong("paragraph_id"), rs.getInt("page_no"),
+                        rs.getString("original_filename"), rs.getObject("paragraph_id", Long.class), rs.getInt("page_no"),
                         rs.getString("quote_text"), rs.getString("support_claim")),
                 messageId);
     }

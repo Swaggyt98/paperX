@@ -25,13 +25,12 @@ public class CitationRepository {
                         join users u on u.id = s.user_id
                         join papers p on p.id = c.paper_id
                         join knowledge_bases kb on kb.id = p.knowledge_base_id and kb.id = s.knowledge_base_id
-                        join paper_paragraphs pp on pp.id = c.paragraph_id and pp.paper_id = p.id
                         where c.id = ?
                         """,
                 (rs, rowNum) -> new CitationAccess(
                         rs.getLong("id"), rs.getLong("user_id"), rs.getLong("knowledge_base_owner_id"),
                         rs.getLong("paper_owner_id"), rs.getLong("paper_id"),
-                        rs.getString("original_filename"), rs.getLong("paragraph_id"),
+                        rs.getString("original_filename"), rs.getObject("paragraph_id", Long.class),
                         rs.getInt("page_no"), rs.getString("quote_text"), rs.getString("location_json")),
                 citationId
         ).stream().findFirst();
