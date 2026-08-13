@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -118,6 +119,19 @@ class PaperParseCallbackLocationTest {
         assertThat(paragraphCount).isZero();
     }
 
+    @ParameterizedTest(name = "rejects matching non-positive page {0}")
+    @ValueSource(ints = {0, -1})
+    void successCallbackRejectsNonPositiveMatchingParagraphPage(int pageNo) throws Exception {
+        callback(pageNo, locationWith("pageNo", pageNo))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("REQUEST_INVALID"));
+
+        Integer paragraphCount = jdbcTemplate.queryForObject(
+                "select count(*) from paper_paragraphs where paper_id = 4001",
+                Integer.class);
+        assertThat(paragraphCount).isZero();
+    }
+
     @Test
     void blankSchemaContainsOnlyLocationJsonColumns() {
         Integer locationColumns = jdbcTemplate.queryForObject(
@@ -142,8 +156,12 @@ class PaperParseCallbackLocationTest {
     }
 
     private org.springframework.test.web.servlet.ResultActions callback(Map<String, Object> location) throws Exception {
+        return callback(1, location);
+    }
+
+    private org.springframework.test.web.servlet.ResultActions callback(int pageNo, Map<String, Object> location) throws Exception {
         Map<String, Object> paragraph = new HashMap<>();
-        paragraph.put("pageNo", 1);
+        paragraph.put("pageNo", pageNo);
         paragraph.put("paragraphIndex", 0);
         paragraph.put("text", "First paragraph.");
         paragraph.put("location", location);

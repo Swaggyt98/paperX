@@ -13,7 +13,7 @@ public final class PdfLocationValidator {
         if (location == null) {
             return;
         }
-        require(location.pageNo() != null && location.pageNo() == paragraphPageNo);
+        require(paragraphPageNo >= 1 && location.pageNo() != null && location.pageNo() == paragraphPageNo);
         require(finitePositive(location.pageWidth()) && finitePositive(location.pageHeight()));
         require(location.sourceRotation() != null && VALID_ROTATIONS.contains(location.sourceRotation()));
         require(location.lineRects() != null && !location.lineRects().isEmpty());
