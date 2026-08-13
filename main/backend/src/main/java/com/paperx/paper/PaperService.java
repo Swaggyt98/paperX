@@ -169,7 +169,7 @@ public class PaperService {
         return new PaperDetailResponse(paper, paperRepository.findParagraphsByPaperId(paperId), card);
     }
 
-    public OpenPaperFile openFile(Long paperId, String username) {
+    public OpenPaperFile openFile(Long paperId, String username, String rangeHeader) {
         UserAccount user = userAccountRepository.findByUsername(username)
                 .orElseThrow(() -> new UsernameNotFoundException(username));
         PaperRepository.FileAccess file = paperRepository.findFileAccessById(paperId)
@@ -177,20 +177,27 @@ public class PaperService {
         if (!file.ownerId().equals(user.id())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Paper forbidden.");
         }
+        HttpByteRange range = rangeHeader == null ? null : HttpByteRange.parse(rangeHeader, file.fileSize());
         return new OpenPaperFile(
                 file.originalFilename(),
                 file.contentType() == null ? "application/pdf" : file.contentType(),
                 file.fileSize(),
-                paperObjectStorage.open(file.objectKey())
+                range == null ? paperObjectStorage.open(file.objectKey())
+                        : paperObjectStorage.openRange(file.objectKey(), range.start(), range.length()),
+                range
         );
     }
 
     public record OpenPaperFile(
             String filename,
             String contentType,
-            Long fileSize,
-            java.io.InputStream stream
+            long fileSize,
+            java.io.InputStream stream,
+            HttpByteRange range
     ) {
+        public long responseLength() {
+            return range == null ? fileSize : range.length();
+        }
     }
 
     public Map<String, Object> batchDelete(List<Long> paperIds, String username) {

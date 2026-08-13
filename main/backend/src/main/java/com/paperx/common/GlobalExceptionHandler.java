@@ -12,6 +12,7 @@ import com.paperx.paper.PaperForbiddenException;
 import com.paperx.paper.PaperStructuredCardInvalidStatusException;
 import com.paperx.paper.PaperDuplicateException;
 import com.paperx.paper.PaperPageRenderer;
+import com.paperx.paper.PaperRangeNotSatisfiableException;
 import com.paperx.paper.PaperTooLargeException;
 import com.paperx.paper.PaperTypeInvalidException;
 import com.paperx.qa.QaAccessDeniedException;
@@ -20,6 +21,7 @@ import com.paperx.qa.QaResponseInvalidException;
 import com.paperx.qa.QaSessionNotFoundException;
 import com.paperx.deletion.DeletionForbiddenException;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -31,6 +33,14 @@ import java.util.Map;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+    @ExceptionHandler(PaperRangeNotSatisfiableException.class)
+    ResponseEntity<Void> handleRangeNotSatisfiable(PaperRangeNotSatisfiableException ex) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.set(HttpHeaders.ACCEPT_RANGES, "bytes");
+        headers.set(HttpHeaders.CONTENT_RANGE, "bytes */%d".formatted(ex.fileSize()));
+        return new ResponseEntity<>(headers, HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE);
+    }
+
     @ExceptionHandler(InvalidCredentialsException.class)
     ResponseEntity<ApiError> handleInvalidCredentials() {
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
