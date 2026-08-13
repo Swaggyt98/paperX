@@ -8,6 +8,8 @@ from app.core.backend_client import BackendCallbackClient
 
 logger = logging.getLogger(__name__)
 INT64_MAX = 2**63 - 1
+MAX_RETRIES = 3
+RETRY_DELAY_MS = 5_000
 
 
 def decode_delete_message(body):
@@ -22,7 +24,26 @@ def decode_delete_message(body):
     )
 
 
-def handle_delete_delivery(channel, delivery_tag, body, worker) -> None:
+def _retry_count(properties) -> int:
+    value = (getattr(properties, "headers", None) or {}).get("x-paperx-delete-retry", 0)
+    return value if type(value) is int and value >= 0 else 0
+
+
+def _publish_persistent(channel, routing_key, body, headers) -> None:
+    import pika
+
+    confirmed = channel.basic_publish(
+        exchange="",
+        routing_key=routing_key,
+        body=body,
+        properties=pika.BasicProperties(headers=headers, delivery_mode=2),
+        mandatory=True,
+    )
+    if confirmed is False:
+        raise RuntimeError("RabbitMQ did not confirm paper delete republish")
+
+
+def handle_delete_delivery(channel, delivery_tag, body, worker, properties=None) -> None:
     try:
         message = decode_delete_message(body)
     except (UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
@@ -37,15 +58,63 @@ def handle_delete_delivery(channel, delivery_tag, body, worker) -> None:
             message.paper_id,
             message.job_id,
         )
-        channel.basic_nack(delivery_tag=delivery_tag, requeue=True)
+        retries = _retry_count(properties)
+        if retries >= MAX_RETRIES:
+            routing_key = RabbitMqDeleteConsumer.DLQ
+            headers = {
+                "x-paperx-delete-retry": retries,
+                "x-paperx-delete-terminal": "retries-exhausted",
+            }
+        else:
+            routing_key = RabbitMqDeleteConsumer.RETRY_QUEUE
+            headers = {"x-paperx-delete-retry": retries + 1}
+        try:
+            _publish_persistent(channel, routing_key, body, headers)
+        except Exception:
+            logger.exception(
+                "paper delete republish failed delivery_tag=%s routing_key=%s",
+                delivery_tag,
+                routing_key,
+            )
+            channel.basic_nack(delivery_tag=delivery_tag, requeue=True)
+            return
+        channel.basic_ack(delivery_tag=delivery_tag)
         return
     channel.basic_ack(delivery_tag=delivery_tag)
+
+
+def configure_delete_channel(channel) -> None:
+    channel.exchange_declare(
+        exchange=RabbitMqDeleteConsumer.EXCHANGE,
+        exchange_type="topic",
+        durable=True,
+    )
+    channel.queue_declare(queue=RabbitMqDeleteConsumer.QUEUE, durable=True)
+    channel.queue_bind(
+        queue=RabbitMqDeleteConsumer.QUEUE,
+        exchange=RabbitMqDeleteConsumer.EXCHANGE,
+        routing_key=RabbitMqDeleteConsumer.ROUTING_KEY,
+    )
+    channel.queue_declare(
+        queue=RabbitMqDeleteConsumer.RETRY_QUEUE,
+        durable=True,
+        arguments={
+            "x-message-ttl": RETRY_DELAY_MS,
+            "x-dead-letter-exchange": RabbitMqDeleteConsumer.EXCHANGE,
+            "x-dead-letter-routing-key": RabbitMqDeleteConsumer.ROUTING_KEY,
+        },
+    )
+    channel.queue_declare(queue=RabbitMqDeleteConsumer.DLQ, durable=True)
+    channel.basic_qos(prefetch_count=1)
+    channel.confirm_delivery()
 
 
 class RabbitMqDeleteConsumer:
     EXCHANGE = "paperx.paper.delete"
     QUEUE = "paperx.ai.delete"
     ROUTING_KEY = "paper.delete.requested"
+    RETRY_QUEUE = "paperx.ai.delete.retry"
+    DLQ = "paperx.ai.delete.dlq"
 
     def __init__(self, settings):
         import pika
@@ -67,14 +136,11 @@ class RabbitMqDeleteConsumer:
         )
         connection = pika.BlockingConnection(self._parameters)
         channel = connection.channel()
-        channel.exchange_declare(exchange=self.EXCHANGE, exchange_type="topic", durable=True)
-        channel.queue_declare(queue=self.QUEUE, durable=True)
-        channel.queue_bind(queue=self.QUEUE, exchange=self.EXCHANGE, routing_key=self.ROUTING_KEY)
+        configure_delete_channel(channel)
         worker = self._build_worker()
 
         def on_message(ch, method, properties, body):
-            del properties
-            handle_delete_delivery(ch, method.delivery_tag, body, worker)
+            handle_delete_delivery(ch, method.delivery_tag, body, worker, properties)
 
         channel.basic_consume(queue=self.QUEUE, on_message_callback=on_message)
         logger.info("listening rabbitmq queue=%s", self.QUEUE)
