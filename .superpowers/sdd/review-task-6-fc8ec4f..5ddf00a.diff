@@ -1,0 +1,756 @@
+# Review package: fc8ec4f40..5ddf00a81
+
+## Commits
+5ddf00a81 docs(setup): document PDF.js runtime requirements
+f2deead73 feat(frontend): add PDF.js line highlight primitives
+
+## Files changed
+ SETUP.md                                           |  17 +-
+ main/frontend/package-lock.json                    | 263 +++++++++++++++++++++
+ main/frontend/package.json                         |   1 +
+ .../paper/pdf/CitationHighlightLayer.tsx           |  50 ++++
+ main/frontend/src/lib/api.ts                       |  19 +-
+ main/frontend/src/lib/pdfjs.ts                     |  17 ++
+ .../src/tests/CitationHighlightLayer.test.tsx      |  56 +++++
+ main/frontend/src/tests/api.test.ts                |  23 ++
+ main/frontend/src/types/index.ts                   |   9 +
+ 9 files changed, 440 insertions(+), 15 deletions(-)
+
+## Diff
+diff --git a/SETUP.md b/SETUP.md
+index ef82ec68d..7283043af 100644
+--- a/SETUP.md
++++ b/SETUP.md
+@@ -3,21 +3,21 @@
+ 本文档是 PaperX 环境安装、依赖同步、服务启动和本地验收的唯一操作说明。以下命令以 Windows PowerShell 为例，并默认当前目录是项目根目录。
+ 
+ ## 1. 前置软件
+ 
+ | 软件 | 版本或要求 | 用途 |
+ |---|---|---|
+ | Git | 稳定版 | 获取和提交代码 |
+ | Docker Desktop | 稳定版，启用 WSL 2 | 运行 MySQL、RabbitMQ、MinIO 和 Milvus |
+ | Java JDK | 21 | 运行 Spring Boot 后端 |
+ | Maven | 3.9+ | 安装后端依赖并运行测试 |
+-| Node.js | 22 LTS | 运行 Next.js 前端 |
++| Node.js | 22.13+（Node 22 LTS） | 运行 Next.js 前端与 `pdfjs-dist@6.1.200` |
+ | Conda | Anaconda 或 Miniconda | 隔离 AI 服务 Python 环境 |
+ | NVIDIA 驱动 | 支持 CUDA 13 | 本地 GPU 推理 |
+ 
+ 检查命令：
+ 
+ ```powershell
+ git --version
+ docker --version
+ docker compose version
+ java -version
+@@ -104,35 +104,36 @@ cd main/ai-service
+ python -m pip install -e .
+ cd ../..
+ ```
+ 
+ ## 4. 前端依赖
+ 
+ QA 工作区新增以下前端依赖：
+ 
+ - `react-markdown`：安全渲染回答 Markdown（不启用原始 HTML）。
+ - `remark-gfm`：支持回答中的 GFM 表格。
+-- `jsdom@^26.1.0`：Vitest 组件测试环境。项目当前支持的工作区 Node.js 是 `22.11`；jsdom 29 要求 Node.js `^22.13.0` 且在当前环境无法运行，因此固定使用兼容的 jsdom 26，不要单独升级到 29。
+-- 论文 PDF 内联渲染和高亮依赖未启用。Next.js 15 dev 下 `react-pdf@10.4.1` + `pdfjs-dist@5.4.296` 与 PDF.js legacy 构建都会触发 `Object.defineProperty called on non-object`，按计划回退路径实现：`PdfPreviewPanel` 通过 `getPaperFileBlob` + `<iframe src="#page=N">` 渲染，引用段落高亮改用 `PaperReaderLayout` 显示「已定位到第 N 页引用位置」并附 `citationBbox` 坐标提示。`next.config.ts` 不需要 `transpilePackages` 与 `webpack.alias`，不引入 `react-pdf` 与 `pdfjs-dist`。
+-- 后端 PDFBox 依赖：`org.apache.pdfbox:pdfbox:3.0.3`（阶段 2 引入；若 3.x 与 Java 21 不兼容，回退 `2.0.x`）：论文按页渲染为 PNG，供前端叠加高亮。Mac/Linux/Windows 三端通过 Maven Central 自动下载，无需额外源。首次拉取或升级依赖时执行：
++- `jsdom@^26.1.0`：Vitest 组件测试环境。
++- `pdfjs-dist@6.1.200`：PDF.js 连续阅读与行级引用高亮。Worker 必须由本地依赖加载，禁止使用 CDN；文档加载使用带 Bearer Token 的鉴权 Range source，不回退 iframe、`react-pdf` 或 PDFBox 单页 PNG。
++
++首次安装或 `package-lock.json` 更新后执行：
+ 
+ ```powershell
+-cd main/backend
+-mvn -DskipTests dependency:resolve
++cd main/frontend
++npm install
+ cd ../..
+ ```
+ 
+-首次安装或 `package-lock.json` 更新后执行：
++如需在未同步依赖的前端环境中安装锁定版本：
+ 
+ ```powershell
+ cd main/frontend
+-npm install
++npm install pdfjs-dist@6.1.200 --save-exact
+ cd ../..
+ ```
+ 
+ ## 5. 启动基础设施
+ 
+ 确保 Docker Desktop 已启动，然后执行：
+ 
+ ```powershell
+ cd main
+ docker compose up -d
+diff --git a/main/frontend/package-lock.json b/main/frontend/package-lock.json
+index cba61ed38..f19847ab8 100644
+--- a/main/frontend/package-lock.json
++++ b/main/frontend/package-lock.json
+@@ -2,20 +2,21 @@
+   "name": "paperx-frontend",
+   "version": "0.1.0",
+   "lockfileVersion": 3,
+   "requires": true,
+   "packages": {
+     "": {
+       "name": "paperx-frontend",
+       "version": "0.1.0",
+       "dependencies": {
+         "next": "^15.0.0",
++        "pdfjs-dist": "6.1.200",
+         "react": "^19.0.0",
+         "react-dom": "^19.0.0",
+         "react-markdown": "^10.1.0",
+         "reactflow": "^11.11.4",
+         "remark-gfm": "^4.0.1"
+       },
+       "devDependencies": {
+         "@playwright/test": "^1.49.0",
+         "@tailwindcss/postcss": "^4.3.3",
+         "@testing-library/jest-dom": "^6.9.1",
+@@ -1126,20 +1127,270 @@
+       "version": "0.3.31",
+       "resolved": "https://registry.npmjs.org/@jridgewell/trace-mapping/-/trace-mapping-0.3.31.tgz",
+       "integrity": "sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==",
+       "dev": true,
+       "license": "MIT",
+       "dependencies": {
+         "@jridgewell/resolve-uri": "^3.1.0",
+         "@jridgewell/sourcemap-codec": "^1.4.14"
+       }
+     },
++    "node_modules/@napi-rs/canvas": {
++      "version": "1.0.5",
++      "resolved": "https://registry.npmjs.org/@napi-rs/canvas/-/canvas-1.0.5.tgz",
++      "integrity": "sha512-GaPlicMtnvgPr5SowFRprkEJicDSrV3qCq17U4jiF5u0kNORZo3IbdN2Bk4SfcZJAMYFHbMVJ81O3w21CYxazg==",
++      "license": "MIT",
++      "optional": true,
++      "workspaces": [
++        "e2e/*"
++      ],
++      "engines": {
++        "node": ">= 10"
++      },
++      "funding": {
++        "type": "github",
++        "url": "https://github.com/sponsors/Brooooooklyn"
++      },
++      "optionalDependencies": {
++        "@napi-rs/canvas-android-arm64": "1.0.5",
++        "@napi-rs/canvas-darwin-arm64": "1.0.5",
++        "@napi-rs/canvas-darwin-x64": "1.0.5",
++        "@napi-rs/canvas-linux-arm-gnueabihf": "1.0.5",
++        "@napi-rs/canvas-linux-arm64-gnu": "1.0.5",
++        "@napi-rs/canvas-linux-arm64-musl": "1.0.5",
++        "@napi-rs/canvas-linux-riscv64-gnu": "1.0.5",
++        "@napi-rs/canvas-linux-x64-gnu": "1.0.5",
++        "@napi-rs/canvas-linux-x64-musl": "1.0.5",
++        "@napi-rs/canvas-win32-arm64-msvc": "1.0.5",
++        "@napi-rs/canvas-win32-x64-msvc": "1.0.5"
++      }
++    },
++    "node_modules/@napi-rs/canvas-android-arm64": {
++      "version": "1.0.5",
++      "resolved": "https://registry.npmjs.org/@napi-rs/canvas-android-arm64/-/canvas-android-arm64-1.0.5.tgz",
++      "integrity": "sha512-ZzDlpKQocwFfCwhMh17UWre6Qt5yZN3kNIJoUpGfRZqwDDZ164IKOsPOHsRd3d8Tuj5KM6bDjGuPmZxuPuG3NQ==",
++      "cpu": [
++        "arm64"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "android"
++      ],
++      "engines": {
++        "node": ">= 10"
++      },
++      "funding": {
++        "type": "github",
++        "url": "https://github.com/sponsors/Brooooooklyn"
++      }
++    },
++    "node_modules/@napi-rs/canvas-darwin-arm64": {
++      "version": "1.0.5",
++      "resolved": "https://registry.npmjs.org/@napi-rs/canvas-darwin-arm64/-/canvas-darwin-arm64-1.0.5.tgz",
++      "integrity": "sha512-Hr8v6CA/TBe+OJOePdV3sXWxzQHQKfQsTKPbc8wG7iPqVeAx6MMdzKGXlYID6SVvpfwV/zqkvGcdImYWSlhrZg==",
++      "cpu": [
++        "arm64"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "darwin"
++      ],
++      "engines": {
++        "node": ">= 10"
++      },
++      "funding": {
++        "type": "github",
++        "url": "https://github.com/sponsors/Brooooooklyn"
++      }
++    },
++    "node_modules/@napi-rs/canvas-darwin-x64": {
++      "version": "1.0.5",
++      "resolved": "https://registry.npmjs.org/@napi-rs/canvas-darwin-x64/-/canvas-darwin-x64-1.0.5.tgz",
++      "integrity": "sha512-9BXlLHBXpYnK4jSae1MdFdyPq09Xi1I3PeCNpvRzqgmUUBhgJS7aC1z7SZEP8JUXDHtbfIrolCS3sFuT9IGP2A==",
++      "cpu": [
++        "x64"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "darwin"
++      ],
++      "engines": {
++        "node": ">= 10"
++      },
++      "funding": {
++        "type": "github",
++        "url": "https://github.com/sponsors/Brooooooklyn"
++      }
++    },
++    "node_modules/@napi-rs/canvas-linux-arm-gnueabihf": {
++      "version": "1.0.5",
++      "resolved": "https://registry.npmjs.org/@napi-rs/canvas-linux-arm-gnueabihf/-/canvas-linux-arm-gnueabihf-1.0.5.tgz",
++      "integrity": "sha512-zEW4fgvtYsOJ/N56Us4TQPfaFrUf0shGr9CgGSj3GACc+NHfUM3ci0YF9xFTjwJWGDmaEhYPL6KqCfFCxwm/qg==",
++      "cpu": [
++        "arm"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "engines": {
++        "node": ">= 10"
++      },
++      "funding": {
++        "type": "github",
++        "url": "https://github.com/sponsors/Brooooooklyn"
++      }
++    },
++    "node_modules/@napi-rs/canvas-linux-arm64-gnu": {
++      "version": "1.0.5",
++      "resolved": "https://registry.npmjs.org/@napi-rs/canvas-linux-arm64-gnu/-/canvas-linux-arm64-gnu-1.0.5.tgz",
++      "integrity": "sha512-HFprwLspelJxCEtZvdMcz95Mwvfs63GzFVedLFmC/wslHnaOXhjXxgYxPCM/VdM4Jhx3CV4Lk0vVmh6hJv2etQ==",
++      "cpu": [
++        "arm64"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "engines": {
++        "node": ">= 10"
++      },
++      "funding": {
++        "type": "github",
++        "url": "https://github.com/sponsors/Brooooooklyn"
++      }
++    },
++    "node_modules/@napi-rs/canvas-linux-arm64-musl": {
++      "version": "1.0.5",
++      "resolved": "https://registry.npmjs.org/@napi-rs/canvas-linux-arm64-musl/-/canvas-linux-arm64-musl-1.0.5.tgz",
++      "integrity": "sha512-FNMGFAx8DvtDwlLfWyBJ+oQjgPXoIAqCnNTJYqtJCFRwwzK3AyAe5B1Ll3NZ6hcOzqw7HylZsq4nQxVyPCQX1Q==",
++      "cpu": [
++        "arm64"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "engines": {
++        "node": ">= 10"
++      },
++      "funding": {
++        "type": "github",
++        "url": "https://github.com/sponsors/Brooooooklyn"
++      }
++    },
++    "node_modules/@napi-rs/canvas-linux-riscv64-gnu": {
++      "version": "1.0.5",
++      "resolved": "https://registry.npmjs.org/@napi-rs/canvas-linux-riscv64-gnu/-/canvas-linux-riscv64-gnu-1.0.5.tgz",
++      "integrity": "sha512-2vd5v8Lui+37Hh/spITKIvTT384ip4dnUc5XBn0E+sMNS4b7au7IswyT5YDG2udPTjSh/eLUs3sGuB5YHooFOA==",
++      "cpu": [
++        "riscv64"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "engines": {
++        "node": ">= 10"
++      },
++      "funding": {
++        "type": "github",
++        "url": "https://github.com/sponsors/Brooooooklyn"
++      }
++    },
++    "node_modules/@napi-rs/canvas-linux-x64-gnu": {
++      "version": "1.0.5",
++      "resolved": "https://registry.npmjs.org/@napi-rs/canvas-linux-x64-gnu/-/canvas-linux-x64-gnu-1.0.5.tgz",
++      "integrity": "sha512-iQIPy+Uey0expZTOszLri5n8rY7x4WUpMaY82mcXNIgbil30iHvc01OsiizhZC1KQHTK90RFMFWSpwFU+ON3aA==",
++      "cpu": [
++        "x64"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "engines": {
++        "node": ">= 10"
++      },
++      "funding": {
++        "type": "github",
++        "url": "https://github.com/sponsors/Brooooooklyn"
++      }
++    },
++    "node_modules/@napi-rs/canvas-linux-x64-musl": {
++      "version": "1.0.5",
++      "resolved": "https://registry.npmjs.org/@napi-rs/canvas-linux-x64-musl/-/canvas-linux-x64-musl-1.0.5.tgz",
++      "integrity": "sha512-Npthji25t7FUqIAKsoEkFS0qY5CYVkHjvI3tuZjDTG92wX8g4dst+Lfb4hhubdqPazlDcIwalPzInsFCtf3FFg==",
++      "cpu": [
++        "x64"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "engines": {
++        "node": ">= 10"
++      },
++      "funding": {
++        "type": "github",
++        "url": "https://github.com/sponsors/Brooooooklyn"
++      }
++    },
++    "node_modules/@napi-rs/canvas-win32-arm64-msvc": {
++      "version": "1.0.5",
++      "resolved": "https://registry.npmjs.org/@napi-rs/canvas-win32-arm64-msvc/-/canvas-win32-arm64-msvc-1.0.5.tgz",
++      "integrity": "sha512-bi+JsdCdbfVJDoAQybTYmkLKwh1xpYpptg5j/BNr2BB56u4/R26jrVvtjqff+CxYMXV6Kz1/jeDVhZCuj6bDng==",
++      "cpu": [
++        "arm64"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "win32"
++      ],
++      "engines": {
++        "node": ">= 10"
++      },
++      "funding": {
++        "type": "github",
++        "url": "https://github.com/sponsors/Brooooooklyn"
++      }
++    },
++    "node_modules/@napi-rs/canvas-win32-x64-msvc": {
++      "version": "1.0.5",
++      "resolved": "https://registry.npmjs.org/@napi-rs/canvas-win32-x64-msvc/-/canvas-win32-x64-msvc-1.0.5.tgz",
++      "integrity": "sha512-KQQwG9/sBmcGxqaLFIQf+k2OefREGoyEaIBmRuTM8bUuFKOEE9Xk5pel90hE6pmBwk/vo4RB0OdX+FxobJGMFw==",
++      "cpu": [
++        "x64"
++      ],
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "win32"
++      ],
++      "engines": {
++        "node": ">= 10"
++      },
++      "funding": {
++        "type": "github",
++        "url": "https://github.com/sponsors/Brooooooklyn"
++      }
++    },
+     "node_modules/@next/env": {
+       "version": "15.5.20",
+       "resolved": "https://registry.npmjs.org/@next/env/-/env-15.5.20.tgz",
+       "integrity": "sha512-dXh51Wvddf8daEyBXryZZEe1FdVxEWx9lgaTseLZUtC1XP/W8Wri+Z+VPOElHlByk23CyqHdc2oVByX7wsTWsw==",
+       "license": "MIT"
+     },
+     "node_modules/@next/swc-darwin-arm64": {
+       "version": "15.5.20",
+       "resolved": "https://registry.npmjs.org/@next/swc-darwin-arm64/-/swc-darwin-arm64-15.5.20.tgz",
+       "integrity": "sha512-in0yXG7/pRBVjWeEl7f7ZZETpletSMFKXVS4GJgHENTPVrJFNJKPrYewa9rpZcvdjwFece5fZP0CK34G4PxowA==",
+@@ -4700,20 +4951,32 @@
+     "node_modules/pathval": {
+       "version": "2.0.1",
+       "resolved": "https://registry.npmjs.org/pathval/-/pathval-2.0.1.tgz",
+       "integrity": "sha512-//nshmD55c46FuFw26xV/xFAaB5HF9Xdap7HJBBnrKdAd6/GxDBaNA1870O79+9ueg61cZLSVc+OaFlfmObYVQ==",
+       "dev": true,
+       "license": "MIT",
+       "engines": {
+         "node": ">= 14.16"
+       }
+     },
++    "node_modules/pdfjs-dist": {
++      "version": "6.1.200",
++      "resolved": "https://registry.npmjs.org/pdfjs-dist/-/pdfjs-dist-6.1.200.tgz",
++      "integrity": "sha512-o8MolyzirkkLrcdsae/HEOiIcXWI7DS5zGpvqW8xTC2YUsW30rltFw2bDGvw/fskUdEMrQm2br68jzDS5BH2vw==",
++      "license": "Apache-2.0",
++      "engines": {
++        "node": ">=22.13.0 || >=24"
++      },
++      "optionalDependencies": {
++        "@napi-rs/canvas": "^1.0.0"
++      }
++    },
+     "node_modules/picocolors": {
+       "version": "1.1.1",
+       "resolved": "https://registry.npmjs.org/picocolors/-/picocolors-1.1.1.tgz",
+       "integrity": "sha512-xceH2snhtb5M9liqDsmEw56le376mTZkEX/jEb/RxNFyegNul7eNslCXP9FDj/Lcu0X8KEyMceP2ntpaHrDEVA==",
+       "license": "ISC"
+     },
+     "node_modules/playwright": {
+       "version": "1.61.1",
+       "resolved": "https://registry.npmjs.org/playwright/-/playwright-1.61.1.tgz",
+       "integrity": "sha512-DWnY5o3YbLWK4GovuAVwpqL+1VwGNdUGrRr++8j8PtQQzvAVZUIMjKQ90fY689sEJZJBbZVw1rXaOKSTitkzPQ==",
+diff --git a/main/frontend/package.json b/main/frontend/package.json
+index bf617b13e..6565b3ae6 100644
+--- a/main/frontend/package.json
++++ b/main/frontend/package.json
+@@ -4,20 +4,21 @@
+   "private": true,
+   "scripts": {
+     "dev": "next dev",
+     "build": "node -r ./scripts/readlink-eisdir-shim.cjs ./node_modules/next/dist/bin/next build",
+     "start": "next start",
+     "test": "vitest",
+     "test:e2e": "playwright test"
+   },
+   "dependencies": {
+     "next": "^15.0.0",
++    "pdfjs-dist": "6.1.200",
+     "react": "^19.0.0",
+     "react-dom": "^19.0.0",
+     "react-markdown": "^10.1.0",
+     "reactflow": "^11.11.4",
+     "remark-gfm": "^4.0.1"
+   },
+   "devDependencies": {
+     "@playwright/test": "^1.49.0",
+     "@tailwindcss/postcss": "^4.3.3",
+     "@testing-library/jest-dom": "^6.9.1",
+diff --git a/main/frontend/src/components/paper/pdf/CitationHighlightLayer.tsx b/main/frontend/src/components/paper/pdf/CitationHighlightLayer.tsx
+new file mode 100644
+index 000000000..64213fa3e
+--- /dev/null
++++ b/main/frontend/src/components/paper/pdf/CitationHighlightLayer.tsx
+@@ -0,0 +1,50 @@
++"use client";
++
++import type { PageViewport as PDFPageViewport } from "pdfjs-dist";
++import type { PdfLocation } from "@/types";
++
++export type CitationHighlightLayerProps = {
++  pageNumber: number;
++  location: PdfLocation | null;
++  viewport: Pick<PDFPageViewport, "convertToViewportPoint">;
++  onFirstRect?: (element: HTMLDivElement | null) => void;
++};
++
++export function CitationHighlightLayer({
++  pageNumber,
++  location,
++  viewport,
++  onFirstRect,
++}: CitationHighlightLayerProps) {
++  if (!location || location.pageNo !== pageNumber) return null;
++
++  return (
++    <>
++      {location.lineRects.map((rect, index) => {
++        const [x0, y0, x1, y1] = rect;
++        const [ax, ay] = viewport.convertToViewportPoint(x0, y0);
++        const [bx, by] = viewport.convertToViewportPoint(x1, y1);
++        const style = {
++          position: "absolute" as const,
++          left: Math.min(ax, bx),
++          top: Math.min(ay, by),
++          width: Math.abs(bx - ax),
++          height: Math.abs(by - ay),
++          pointerEvents: "none" as const,
++          backgroundColor: "rgba(196, 132, 31, 0.24)",
++        };
++
++        return (
++          <div
++            key={`${rect.join("-")}-${index}`}
++            aria-hidden="true"
++            className="pdf-citation-highlight"
++            data-testid="pdf-citation-highlight"
++            ref={index === 0 ? onFirstRect : undefined}
++            style={style}
++          />
++        );
++      })}
++    </>
++  );
++}
+diff --git a/main/frontend/src/lib/api.ts b/main/frontend/src/lib/api.ts
+index 76056b2cc..a36d96902 100644
+--- a/main/frontend/src/lib/api.ts
++++ b/main/frontend/src/lib/api.ts
+@@ -138,33 +138,29 @@ function shouldRefreshBeforeRequest(token: string): boolean {
+     }
+     const normalizedPayload = payload.replace(/-/g, "+").replace(/_/g, "/");
+     const paddedPayload = normalizedPayload.padEnd(normalizedPayload.length + ((4 - (normalizedPayload.length % 4)) % 4), "=");
+     const body = JSON.parse(atob(paddedPayload)) as { exp?: number };
+     return typeof body.exp === "number" && body.exp * 1000 <= Date.now() + TOKEN_REFRESH_SKEW_MS;
+   } catch {
+     return false;
+   }
+ }
+ 
+-
+ async function requestBlob(path: string): Promise<Blob> {
+   const token = getAccessToken();
+   const headers = new Headers();
+-  if (token) {
+-    headers.set("Authorization", "Bearer " + token);
+-  }
++  if (token) headers.set("Authorization", "Bearer " + token);
+   const response = await fetch(API_BASE_URL + path, { headers });
+-  if (!response.ok) {
+-    throw await parseError(response);
+-  }
++  if (!response.ok) throw await parseError(response);
+   return response.blob();
+ }
++
+ async function requestJson<T>(path: string, init: RequestInit = {}, retryOnUnauthorized = true): Promise<T> {
+   const token = getAccessToken();
+   if (token && retryOnUnauthorized && path !== "/auth/login" && path !== "/auth/refresh" && shouldRefreshBeforeRequest(token) && (await refreshAccessToken())) {
+     return requestJson<T>(path, init, false);
+   }
+ 
+   const headers = new Headers(init.headers);
+ 
+   if (!(init.body instanceof FormData)) {
+     headers.set("Content-Type", "application/json");
+@@ -224,20 +220,29 @@ export const apiClient = {
+   },
+ 
+   getKnowledgeBaseStats(kbId: Id): Promise<KnowledgeBaseStats> {
+     return requestJson<KnowledgeBaseStats>(`/knowledge-bases/${kbId}/stats`);
+   },
+ 
+   listPapers(kbId: Id): Promise<PaperListResponse> {
+     return requestJson<PaperListResponse>(`/knowledge-bases/${kbId}/papers`);
+   },
+ 
++  getPaperPdfSource(paperId: Id) {
++    const token = getAccessToken();
++    return {
++      url: `${API_BASE_URL}/papers/${paperId}/file`,
++      httpHeaders: token ? { Authorization: `Bearer ${token}` } : {},
++      withCredentials: false,
++    };
++  },
++
+   getPaperFileBlob(paperId: Id): Promise<Blob> {
+     return requestBlob("/papers/" + paperId + "/file");
+   },
+ 
+   getPaperPageRender(paperId: Id, pageNumber: number, width: number): Promise<Blob> {
+     return requestBlob(`/papers/${paperId}/pages/${pageNumber}/render?width=${width}`);
+   },
+ 
+   getPaperDetail(paperId: Id): Promise<PaperDetailResponse> {
+     return requestJson<PaperDetailResponse>(`/papers/${paperId}`);
+diff --git a/main/frontend/src/lib/pdfjs.ts b/main/frontend/src/lib/pdfjs.ts
+new file mode 100644
+index 000000000..04c7b9fd9
+--- /dev/null
++++ b/main/frontend/src/lib/pdfjs.ts
+@@ -0,0 +1,17 @@
++export type PdfJsModule = typeof import("pdfjs-dist");
++
++let modulePromise: Promise<PdfJsModule> | null = null;
++
++export function loadPdfJs(): Promise<PdfJsModule> {
++  if (typeof window === "undefined") throw new Error("PDF.js requires a browser");
++
++  modulePromise ??= import("pdfjs-dist").then((pdfjs) => {
++    pdfjs.GlobalWorkerOptions.workerSrc = new URL(
++      "pdfjs-dist/build/pdf.worker.min.mjs",
++      import.meta.url,
++    ).toString();
++    return pdfjs;
++  });
++
++  return modulePromise;
++}
+diff --git a/main/frontend/src/tests/CitationHighlightLayer.test.tsx b/main/frontend/src/tests/CitationHighlightLayer.test.tsx
+new file mode 100644
+index 000000000..673bbf528
+--- /dev/null
++++ b/main/frontend/src/tests/CitationHighlightLayer.test.tsx
+@@ -0,0 +1,56 @@
++// @vitest-environment jsdom
++import { cleanup, render, screen } from "@testing-library/react";
++import { afterEach, describe, expect, it, vi } from "vitest";
++import { CitationHighlightLayer } from "@/components/paper/pdf/CitationHighlightLayer";
++import type { PdfLocation } from "@/types";
++
++const location: PdfLocation = {
++  pageNo: 3,
++  pageWidth: 612,
++  pageHeight: 792,
++  sourceRotation: 0,
++  lineRects: [[72, 700, 300, 714], [72, 682, 250, 696]],
++};
++
++afterEach(cleanup);
++
++describe("CitationHighlightLayer", () => {
++  it("renders every line using normalized viewport rectangles", () => {
++    const viewport = {
++      convertToViewportPoint: vi
++        .fn()
++        .mockReturnValueOnce([300, 114])
++        .mockReturnValueOnce([72, 100])
++        .mockReturnValueOnce([250, 132])
++        .mockReturnValueOnce([72, 118]),
++    };
++
++    render(<CitationHighlightLayer pageNumber={3} location={location} viewport={viewport} />);
++
++    const highlights = screen.getAllByTestId("pdf-citation-highlight");
++    expect(highlights).toHaveLength(2);
++    expect(highlights[0]).toHaveClass("pdf-citation-highlight");
++    expect(highlights[0]).toHaveStyle({ left: "72px", top: "100px", width: "228px", height: "14px" });
++    expect(highlights[1]).toHaveStyle({ left: "72px", top: "118px", width: "178px", height: "14px" });
++    expect(viewport.convertToViewportPoint).toHaveBeenNthCalledWith(1, 72, 700);
++    expect(viewport.convertToViewportPoint).toHaveBeenNthCalledWith(2, 300, 714);
++  });
++
++  it("does not render a citation location on another page", () => {
++    const viewport = { convertToViewportPoint: vi.fn() };
++
++    render(<CitationHighlightLayer pageNumber={2} location={location} viewport={viewport} />);
++
++    expect(screen.queryByTestId("pdf-citation-highlight")).toBeNull();
++    expect(viewport.convertToViewportPoint).not.toHaveBeenCalled();
++  });
++
++  it("exposes the first highlight rectangle for citation scrolling", () => {
++    const onFirstRect = vi.fn();
++    const viewport = { convertToViewportPoint: vi.fn().mockReturnValue([72, 100]) };
++
++    render(<CitationHighlightLayer pageNumber={3} location={location} viewport={viewport} onFirstRect={onFirstRect} />);
++
++    expect(onFirstRect).toHaveBeenCalledWith(screen.getAllByTestId("pdf-citation-highlight")[0]);
++  });
++});
+diff --git a/main/frontend/src/tests/api.test.ts b/main/frontend/src/tests/api.test.ts
+index 79e575a6e..3ae1bf295 100644
+--- a/main/frontend/src/tests/api.test.ts
++++ b/main/frontend/src/tests/api.test.ts
+@@ -1,12 +1,14 @@
+ import { afterEach, describe, expect, it, vi } from "vitest";
+ import { apiClient, ApiClientError } from "@/lib/api";
++import type { PdfLocation } from "@/types";
++import * as auth from "@/lib/auth";
+ import { getAccessToken, getRefreshToken, setAccessToken, setRefreshToken, type StorageLike } from "@/lib/auth";
+ 
+ const pdfFile = { name: "paper.pdf", type: "application/pdf" } as File;
+ 
+ function jwtWithExp(exp: number): string {
+   const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+   return `${encode({ alg: "HS256", typ: "JWT" })}.${encode({ exp })}.signature`;
+ }
+ 
+ function createMemoryStorage(): StorageLike {
+@@ -20,20 +22,41 @@ function createMemoryStorage(): StorageLike {
+       values.set(key, value);
+     },
+     removeItem(key) {
+       values.delete(key);
+     },
+   };
+ }
+ 
+ afterEach(() => {
+   vi.unstubAllGlobals();
++  vi.restoreAllMocks();
++});
++
++describe("apiClient.getPaperPdfSource", () => {
++  it("provides the authenticated PDF.js document source", () => {
++    const location: PdfLocation = {
++      pageNo: 3,
++      pageWidth: 612,
++      pageHeight: 792,
++      sourceRotation: 0,
++      lineRects: [[72, 700, 300, 714], [72, 682, 250, 696]],
++    };
++    vi.spyOn(auth, "getAccessToken").mockReturnValue("access-token");
++
++    expect(location.lineRects).toHaveLength(2);
++    expect(apiClient.getPaperPdfSource(4001)).toEqual({
++      url: "/api/v1/papers/4001/file",
++      httpHeaders: { Authorization: "Bearer access-token" },
++      withCredentials: false,
++    });
++  });
+ });
+ 
+ describe("apiClient.uploadPaper", () => {
+   it("refreshes the token and retries when upload receives 401", async () => {
+     const storage = createMemoryStorage();
+     const dispatchEvent = vi.fn();
+     const fetch = vi.fn()
+       .mockResolvedValueOnce(new Response(JSON.stringify({ code: "AUTH_UNAUTHORIZED" }), { status: 401 }))
+       .mockResolvedValueOnce(new Response(JSON.stringify({
+         accessToken: "new-access-token",
+diff --git a/main/frontend/src/types/index.ts b/main/frontend/src/types/index.ts
+index 46f90103c..0d57e1cbf 100644
+--- a/main/frontend/src/types/index.ts
++++ b/main/frontend/src/types/index.ts
+@@ -234,23 +234,32 @@ export type QaAnswerResponse = {
+   suggestedPaperDirections: string[];
+ };
+ 
+ export type CitationDetail = {
+   citationId: Id;
+   quoteText: string;
+   paperId: Id;
+   paperTitle: string;
+   paragraphId: Id;
+   pageNo: number;
++  location?: PdfLocation | null;
+   bbox: number[] | null;
+ };
+ 
++export type PdfLocation = {
++  pageNo: number;
++  pageWidth: number;
++  pageHeight: number;
++  sourceRotation: 0 | 90 | 180 | 270;
++  lineRects: number[][];
++};
++
+ 
+ export type AdminUserSummary = {
+   id: Id;
+   username: string;
+   status: string;
+   paidEnabled: boolean;
+   whitelistEnabled: boolean;
+   whitelistReason: string | null;
+   whitelistedAt: string | null;
+   roles: string[];

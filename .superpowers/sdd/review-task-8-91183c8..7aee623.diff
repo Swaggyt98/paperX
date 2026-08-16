@@ -1,0 +1,1898 @@
+# Review package: 91183c88c..7aee62367
+
+## Commits
+7aee62367 fix(frontend): invalidate stale viewer frames
+265fc5b60 fix(frontend): harden PDF viewer async state
+0816f4462 feat(frontend): add continuous dynamic PDF highlights
+
+## Files changed
+ main/frontend/src/app/globals.css                  |  25 +-
+ main/frontend/src/app/papers/[id]/page.tsx         |  19 +-
+ .../src/components/citation/CitationCard.tsx       |   2 +-
+ .../src/components/citation/CitationMapPanel.tsx   |  64 ---
+ .../src/components/paper/HighlightedPdfPage.tsx    | 130 ------
+ .../src/components/paper/PaperReaderLayout.tsx     |  32 +-
+ .../src/components/paper/PdfDocumentViewer.tsx     | 365 +++++++++++++++++
+ .../src/components/paper/PdfPreviewPanel.tsx       |  69 ----
+ .../src/components/paper/pdf/PdfToolbar.tsx        |  42 ++
+ main/frontend/src/lib/api.ts                       |  17 -
+ .../src/tests/CitationHighlightLayer.test.tsx      |   4 +-
+ main/frontend/src/tests/CitationMapPanel.test.tsx  |  38 --
+ .../frontend/src/tests/HighlightedPdfPage.test.tsx |  55 ---
+ main/frontend/src/tests/PdfDocumentViewer.test.tsx | 435 +++++++++++++++++++++
+ main/frontend/src/tests/api.test.ts                |   6 +-
+ main/frontend/src/tests/frontend-redesign.test.tsx |  29 +-
+ .../src/tests/paper-detail-citation.test.tsx       |  77 ++++
+ main/frontend/src/tests/qa-components.test.tsx     |  31 +-
+ main/frontend/src/types/index.ts                   |   3 +-
+ 19 files changed, 994 insertions(+), 449 deletions(-)
+
+## Diff
+diff --git a/main/frontend/src/app/globals.css b/main/frontend/src/app/globals.css
+index 545a9b7d3..da2ec655f 100644
+--- a/main/frontend/src/app/globals.css
++++ b/main/frontend/src/app/globals.css
+@@ -748,31 +748,34 @@ textarea.input { min-height: 88px; resize: vertical; }
+ .paper-tool-button { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; color: var(--ink); cursor: pointer; font-size: 14px; padding: 12px 16px; text-align: left; transition: background 150ms; width: 100%; }
+ 
+ .paper-tool-button:hover { background: var(--surface-raised); }
+ 
+ .paper-tool-button:disabled { color: var(--muted); cursor: not-allowed; }
+ 
+ .paper-tool-primary { background: var(--annotation); border-color: var(--annotation); color: #FFFFFF; font-weight: 700; text-align: center; }
+ 
+ .paper-tool-primary:hover { background: rgba(47, 111, 115, 0.85); }
+ 
+-.pdf-preview-panel { background: #1e293b; border: 0; border-radius: 0; display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: hidden; padding: 24px; }
+-.pdf-preview-panel iframe { border: 0; display: block; flex: 1; height: 100%; min-height: 0; width: 100%; }
+-
+-.pdf-preview-empty { align-items: center; display: flex; flex-direction: column; gap: 8px; justify-content: center; padding: 60px 20px; text-align: center; }
+-
+-.pdf-preview-empty h2 { font-size: 18px; margin: 0; }
+-
+-.highlighted-pdf-page { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+-.highlighted-pdf-canvas { position: relative; display: inline-block; max-width: 100%; }
+-.highlighted-pdf-image { display: block; height: auto; max-width: 100%; width: 100%; }
+-.highlighted-pdf-rect { background: rgba(255, 220, 60, 0.35); border: 1px solid rgba(255, 165, 0, 0.7); box-sizing: border-box; pointer-events: none; position: absolute; }
++.pdf-document-viewer { display: flex; flex: 1; flex-direction: column; min-height: 0; }
++.pdf-document-state { align-items: center; color: #cbd5e1; display: flex; flex: 1; flex-direction: column; gap: 12px; justify-content: center; padding: 32px; text-align: center; }
++.pdf-document-state[role="alert"] p { color: #fecaca; }
++.pdf-toolbar { align-items: center; background: #334155; border-bottom: 1px solid #475569; color: #f8fafc; display: flex; flex-wrap: wrap; gap: 6px; min-height: 48px; padding: 7px 16px; }
++.pdf-toolbar button { background: transparent; border: 1px solid transparent; border-radius: 4px; color: inherit; cursor: pointer; font-size: 12px; min-height: 30px; min-width: 32px; padding: 5px 9px; }
++.pdf-toolbar button:hover:not(:disabled) { background: #475569; border-color: #64748b; }
++.pdf-toolbar button:disabled { color: #94a3b8; cursor: not-allowed; }
++.pdf-toolbar button:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
++.pdf-toolbar-pages { font-size: 12px; font-variant-numeric: tabular-nums; min-width: 100px; }
++.pdf-toolbar-scale { color: #cbd5e1; font-size: 11px; font-variant-numeric: tabular-nums; min-width: 38px; text-align: center; }
++.pdf-toolbar-divider { background: #64748b; height: 20px; margin: 0 3px; width: 1px; }
++.pdf-location-notice { background: #422006; border-bottom: 1px solid #92400e; color: #fde68a; font-size: 12px; margin: 0; padding: 7px 16px; }
++.pdf-scroll-container { align-items: center; display: flex; flex: 1; flex-direction: column; gap: 20px; min-height: 0; overflow: auto; padding: 24px; scrollbar-gutter: stable; }
++.pdf-page-slot { background: #FFFFFF; box-shadow: 0 2px 12px rgb(15 23 42 / 42%); flex: 0 0 auto; position: relative; }
+ 
+ /* PDF.js page layers: the text layer stays above the citation overlay for native selection. */
+ .pdf-page-view { background: #FFFFFF; position: relative; }
+ .pdf-page-canvas { display: block; inset: 0; position: absolute; z-index: 0; }
+ .pdf-citation-highlight { background: rgb(250 204 21 / 32%); border-radius: 2px; pointer-events: none; position: absolute; z-index: 1; }
+ .pdf-text-layer { inset: 0; line-height: 1; overflow: hidden; position: absolute; z-index: 2; }
+ .pdf-text-layer span { color: transparent; cursor: text; position: absolute; transform-origin: 0 0; }
+ .pdf-page-error { align-items: center; background: rgb(255 255 255 / 92%); display: flex; flex-direction: column; gap: 10px; inset: 0; justify-content: center; position: absolute; text-align: center; z-index: 3; }
+ .pdf-page-error p { color: var(--muted); margin: 0; }
+ 
+diff --git a/main/frontend/src/app/papers/[id]/page.tsx b/main/frontend/src/app/papers/[id]/page.tsx
+index c57e13ca2..b26541675 100644
+--- a/main/frontend/src/app/papers/[id]/page.tsx
++++ b/main/frontend/src/app/papers/[id]/page.tsx
+@@ -1,60 +1,62 @@
+ "use client";
+ 
+ import { useEffect, useState } from "react";
+ import { useParams, useRouter, useSearchParams } from "next/navigation";
+ import { PaperReaderLayout } from "@/components/paper/PaperReaderLayout";
+ import { apiClient } from "@/lib/api";
+ import { hasAccessToken } from "@/lib/auth";
+ import type { CitationDetail, Id, PaperDetailResponse } from "@/types";
+ 
++type CitationState = { citationId: string; detail: CitationDetail };
++
+ function positivePage(value: string | null): number | null {
+   if (!value) return null;
+   const parsed = Number(value);
+   return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+ }
+ function samePaper(left: Id, right: Id): boolean { return String(left) === String(right); }
+ 
+ export default function PaperDetailPage() {
+   const params = useParams<{ id: string }>();
+   const router = useRouter();
+   const searchParams = useSearchParams();
+   const paperId = params.id as Id;
+   const targetPageNo = positivePage(searchParams.get("page"));
+-  const targetParagraphId = searchParams.get("paragraphId");
+   const citationId = searchParams.get("citationId");
+   const [detail, setDetail] = useState<PaperDetailResponse | null>(null);
+   const [loading, setLoading] = useState(true);
+   const [errorCode, setErrorCode] = useState<string | null>(null);
+-  const [citationDetail, setCitationDetail] = useState<CitationDetail | null>(null);
++  const [citationState, setCitationState] = useState<CitationState | null>(null);
+ 
+   useEffect(() => {
+     if (!hasAccessToken()) { router.replace("/login"); return; }
+     let cancelled = false;
+     apiClient.getPaperDetail(paperId)
+       .then((paperDetail) => { if (cancelled) return; setDetail(paperDetail); setErrorCode(null); })
+       .catch(() => { if (!cancelled) setErrorCode("PAPER_DETAIL_LOAD_FAILED"); })
+       .finally(() => { if (!cancelled) setLoading(false); });
+     return () => { cancelled = true; };
+   }, [paperId, router]);
+ 
+   useEffect(() => {
+-    if (!citationId) { setCitationDetail(null); return; }
++    if (!citationId) { setCitationState(null); return; }
+     let cancelled = false;
+     apiClient.getCitation(citationId)
+-      .then((next) => { if (cancelled) return; setCitationDetail(next); })
+-      .catch(() => { if (!cancelled) setCitationDetail(null); });
++      .then((detail) => { if (!cancelled) setCitationState({ citationId, detail }); })
++      .catch(() => { if (!cancelled) setCitationState(null); });
+     return () => { cancelled = true; };
+   }, [citationId]);
+ 
+-  const citationBbox = citationDetail && citationDetail.bbox && samePaper(citationDetail.paperId, paperId)
+-    ? { pageNo: citationDetail.pageNo, bbox: citationDetail.bbox } : null;
++  const citationLocation = citationState?.citationId === citationId && samePaper(citationState.detail.paperId, paperId)
++    ? citationState.detail.location
++    : null;
+ 
+   if (loading) return <div className="flex flex-1 items-center justify-center bg-[#fafafa]"><p className="text-sm text-text-muted">正在加载论文详情</p></div>;
+   if (errorCode) return <div className="flex flex-1 items-center justify-center bg-[#fafafa]"><p className="text-sm text-danger">加载论文详情失败：{errorCode}</p></div>;
+   if (!detail) return null;
+ 
+   const paper = detail.paper;
+ 
+   return (
+     <div className="flex flex-1 flex-col min-h-0 bg-[#fafafa]">
+       {/* Paper header bar */}
+@@ -73,17 +75,16 @@ export default function PaperDetailPage() {
+             基于此论文提问
+           </button>
+         </div>
+       </div>
+ 
+       {/* Reader layout */}
+       <div className="flex-1 min-h-0">
+         <PaperReaderLayout
+           detail={detail}
+           targetPageNo={targetPageNo}
+-          targetParagraphId={targetParagraphId}
+-          citationBbox={citationBbox}
++          citationLocation={citationLocation}
+         />
+       </div>
+     </div>
+   );
+ }
+diff --git a/main/frontend/src/components/citation/CitationCard.tsx b/main/frontend/src/components/citation/CitationCard.tsx
+index 0a4dff219..b65ef8440 100644
+--- a/main/frontend/src/components/citation/CitationCard.tsx
++++ b/main/frontend/src/components/citation/CitationCard.tsx
+@@ -43,16 +43,16 @@ export function CitationCard({ citation }: { citation: QaCitation }) {
+           <blockquote className="citation-quote">
+             {citation.quoteText}
+             <Link href={`/papers/${citation.paperId}?page=${citation.pageNo}&paragraphId=${citation.paragraphId}&citationId=${citation.citationId}`}>
+               查看论文位置
+             </Link>
+           </blockquote>
+         ) : null}
+         <button className="text-button citation-detail-button" type="button" disabled={loadingDetail} onClick={loadDetail}>
+           {loadingDetail ? "正在加载定位…" : "加载完整定位"}
+         </button>
+-        {detail ? <p className="meta">定位坐标：{detail.bbox?.join(", ") || "暂无 bbox"}</p> : null}
++        {detail ? <p className="meta">{detail.location ? "已获取原文定位" : "该引用暂无精确位置"}</p> : null}
+         {errorCode ? <p className="error-text" role="alert">{errorCode}</p> : null}
+       </div>
+     </article>
+   );
+ }
+diff --git a/main/frontend/src/components/citation/CitationMapPanel.tsx b/main/frontend/src/components/citation/CitationMapPanel.tsx
+deleted file mode 100644
+index ffbcb8529..000000000
+--- a/main/frontend/src/components/citation/CitationMapPanel.tsx
++++ /dev/null
+@@ -1,64 +0,0 @@
+-const PAGE_WIDTH_PT = 612;
+-const PAGE_HEIGHT_PT = 792;
+-const FRAME_WIDTH_PX = 200;
+-const FRAME_HEIGHT_PX = 260;
+-
+-type CitationMapItem = {
+-  paperTitle: string;
+-  pageNo: number;
+-  bbox: number[] | null;
+-};
+-
+-type CitationMapPanelProps = {
+-  citations: CitationMapItem[];
+-};
+-
+-export function CitationMapPanel({ citations }: CitationMapPanelProps) {
+-  if (citations.length === 0) {
+-    return <p data-testid="citation-map-empty">无引用可视化</p>;
+-  }
+-  return (
+-    <section data-testid="citation-map" aria-label="引用位置可视化" className="citation-map-panel">
+-      {citations.map((citation, index) => {
+-        if (!citation.bbox || citation.bbox.length !== 4) {
+-          return (
+-            <p key={index} data-testid="citation-map-no-bbox" className="citation-map-empty">
+-              {citation.paperTitle} 第 {citation.pageNo} 页暂无 bbox
+-            </p>
+-          );
+-        }
+-        const [x0, y0, x1, y1] = citation.bbox;
+-        const scaleX = FRAME_WIDTH_PX / PAGE_WIDTH_PT;
+-        const scaleY = FRAME_HEIGHT_PX / PAGE_HEIGHT_PT;
+-        const left = x0 * scaleX;
+-        const top = (PAGE_HEIGHT_PT - y1) * scaleY;
+-        const width = (x1 - x0) * scaleX;
+-        const height = (y1 - y0) * scaleY;
+-        return (
+-          <figure
+-            key={index}
+-            data-testid={`citation-map-frame-${index}`}
+-            data-citation-index={index}
+-            className="citation-map-frame"
+-            style={{ width: `${FRAME_WIDTH_PX}px`, height: `${FRAME_HEIGHT_PX}px` }}
+-          >
+-            <div
+-              data-testid={`citation-map-rect-${index}`}
+-              className="citation-map-rect"
+-              style={{
+-                position: "absolute",
+-                left: `${left}px`,
+-                top: `${top}px`,
+-                width: `${width}px`,
+-                height: `${height}px`,
+-              }}
+-            />
+-            <figcaption className="citation-map-caption">
+-              {citation.paperTitle} 第 {citation.pageNo} 页 [{x0}, {y0}, {x1}, {y1}]
+-            </figcaption>
+-          </figure>
+-        );
+-      })}
+-    </section>
+-  );
+-}
+\ No newline at end of file
+diff --git a/main/frontend/src/components/paper/HighlightedPdfPage.tsx b/main/frontend/src/components/paper/HighlightedPdfPage.tsx
+deleted file mode 100644
+index 185e8474c..000000000
+--- a/main/frontend/src/components/paper/HighlightedPdfPage.tsx
++++ /dev/null
+@@ -1,130 +0,0 @@
+-import { useEffect, useMemo, useRef, useState } from "react";
+-import type { Id } from "@/types";
+-import { apiClient } from "@/lib/api";
+-
+-const PAGE_WIDTH_PT = 612;
+-const PAGE_HEIGHT_PT = 792;
+-const DEFAULT_WIDTH_PX = 1200;
+-
+-type BboxHighlight = {
+-  pageNo: number;
+-  bbox: number[];
+-};
+-
+-type HighlightedPdfPageProps = {
+-  paperId: Id;
+-  pageNumber: number;
+-  bboxes: BboxHighlight[];
+-  width?: number;
+-  className?: string;
+-};
+-
+-type HighlightStyle = {
+-  leftPct: number;
+-  topPct: number;
+-  widthPct: number;
+-  heightPct: number;
+-};
+-
+-function normaliseBbox(bbox: number[]): HighlightStyle | null {
+-  if (!bbox || bbox.length !== 4) return null;
+-  const [x0, y0, x1, y1] = bbox;
+-  if (x1 <= x0 || y1 <= y0) return null;
+-  const leftPct = (x0 / PAGE_WIDTH_PT) * 100;
+-  const widthPct = ((x1 - x0) / PAGE_WIDTH_PT) * 100;
+-  const topPct = ((PAGE_HEIGHT_PT - y1) / PAGE_HEIGHT_PT) * 100;
+-  const heightPct = ((y1 - y0) / PAGE_HEIGHT_PT) * 100;
+-  return { leftPct, topPct, widthPct, heightPct };
+-}
+-
+-export function HighlightedPdfPage({
+-  paperId,
+-  pageNumber,
+-  bboxes,
+-  width = DEFAULT_WIDTH_PX,
+-  className,
+-}: HighlightedPdfPageProps) {
+-  const [objectUrl, setObjectUrl] = useState<string | null>(null);
+-  const [errorCode, setErrorCode] = useState<string | null>(null);
+-  const [loading, setLoading] = useState(true);
+-  const previousUrl = useRef<string | null>(null);
+-
+-  useEffect(() => {
+-    let cancelled = false;
+-    setLoading(true);
+-    setErrorCode(null);
+-    apiClient
+-      .getPaperPageRender(paperId, pageNumber, width)
+-      .then((blob) => {
+-        if (cancelled) return;
+-        const nextUrl = URL.createObjectURL(blob);
+-        previousUrl.current = nextUrl;
+-        setObjectUrl(nextUrl);
+-        setLoading(false);
+-      })
+-      .catch((error: unknown) => {
+-        if (cancelled) return;
+-        const code =
+-          typeof error === "object" && error && "code" in error
+-            ? String((error as { code?: unknown }).code ?? "PDF_PAGE_RENDER_FAILED")
+-            : "PDF_PAGE_RENDER_FAILED";
+-        setErrorCode(code);
+-        setLoading(false);
+-      });
+-    return () => {
+-      cancelled = true;
+-      if (previousUrl.current) {
+-        URL.revokeObjectURL(previousUrl.current);
+-        previousUrl.current = null;
+-      }
+-    };
+-  }, [paperId, pageNumber, width]);
+-
+-  const highlights = useMemo(
+-    () =>
+-      bboxes
+-        .filter((entry) => entry.pageNo === pageNumber)
+-        .map((entry) => normaliseBbox(entry.bbox))
+-        .filter((value): value is HighlightStyle => value !== null),
+-    [bboxes, pageNumber],
+-  );
+-
+-  return (
+-    <div
+-      className={className ? `highlighted-pdf-page ${className}` : "highlighted-pdf-page"}
+-      data-paper-id={paperId}
+-      data-page-number={pageNumber}
+-    >
+-      {loading ? <p data-testid="highlighted-pdf-loading">正在加载 PDF 渲染…</p> : null}
+-      {errorCode ? (
+-        <p className="error-text" role="alert" data-testid="highlighted-pdf-error">
+-          引用高亮加载失败：{errorCode}
+-        </p>
+-      ) : null}
+-      {objectUrl ? (
+-        <div className="highlighted-pdf-canvas" data-testid="highlighted-pdf-canvas">
+-          <img
+-            src={objectUrl}
+-            alt={`第 ${pageNumber} 页 PDF 渲染`}
+-            className="highlighted-pdf-image"
+-            draggable={false}
+-          />
+-          {highlights.map((highlight, index) => (
+-            <div
+-              key={index}
+-              data-testid="pdf-highlight"
+-              data-citation-index={index}
+-              className="highlighted-pdf-rect"
+-              style={{
+-                left: `${highlight.leftPct}%`,
+-                top: `${highlight.topPct}%`,
+-                width: `${highlight.widthPct}%`,
+-                height: `${highlight.heightPct}%`,
+-              }}
+-            />
+-          ))}
+-        </div>
+-      ) : null}
+-    </div>
+-  );
+-}
+\ No newline at end of file
+diff --git a/main/frontend/src/components/paper/PaperReaderLayout.tsx b/main/frontend/src/components/paper/PaperReaderLayout.tsx
+index 89e4634f2..e86b3aad3 100644
+--- a/main/frontend/src/components/paper/PaperReaderLayout.tsx
++++ b/main/frontend/src/components/paper/PaperReaderLayout.tsx
+@@ -1,46 +1,34 @@
+ "use client";
+ 
+-import { HighlightedPdfPage } from "@/components/paper/HighlightedPdfPage";
+-import { PdfPreviewPanel } from "@/components/paper/PdfPreviewPanel";
+ import { PaperAiToolRail } from "@/components/paper/PaperAiToolRail";
++import { PdfDocumentViewer } from "@/components/paper/PdfDocumentViewer";
+ import { StructuredCardPanel } from "@/components/paper/StructuredCardPanel";
+-import type { PaperDetailResponse } from "@/types";
++import type { PaperDetailResponse, PdfLocation } from "@/types";
+ 
+ type PaperReaderLayoutProps = {
+   detail: PaperDetailResponse;
+   targetPageNo?: number | null;
+-  targetParagraphId?: string | null;
+-  citationBbox?: { pageNo: number; bbox: number[] } | null;
++  citationLocation?: PdfLocation | null;
+ };
+ 
+-export function PaperReaderLayout({ detail, targetPageNo, targetParagraphId, citationBbox }: PaperReaderLayoutProps) {
++export function PaperReaderLayout({ detail, targetPageNo, citationLocation }: PaperReaderLayoutProps) {
+   const { paper } = detail;
+-  const shouldOverlayHighlight =
+-    citationBbox !== null && citationBbox !== undefined && targetPageNo === citationBbox.pageNo;
+   return (
+     <div className="paper-reader-grid">
+       <div className="paper-reader-main">
+-        <div className="flex h-12 shrink-0 items-center gap-8 border-b border-slate-600 bg-slate-700 px-6 text-xs text-slate-100">
+-          <span>第 {targetPageNo ?? 1} 页 / {paper.pageCount ?? "—"}</span>
+-          <span>{(paper.fileSize ? (paper.fileSize / 1048576).toFixed(2) : 0)} MB</span>
+-          {citationBbox ? <span className="text-amber-300">已定位引用高亮</span> : null}
+-        </div>
+-        {shouldOverlayHighlight && targetPageNo !== null && targetPageNo !== undefined ? (
+-          <HighlightedPdfPage
+-            paperId={paper.id}
+-            pageNumber={targetPageNo}
+-            bboxes={[citationBbox]}
+-          />
+-        ) : (
+-          <PdfPreviewPanel paperId={paper.id} filename={paper.originalFilename} targetPageNo={targetPageNo} />
+-        )}
++        <PdfDocumentViewer
++          paperId={paper.id}
++          filename={paper.originalFilename}
++          targetPageNo={targetPageNo}
++          citationLocation={citationLocation}
++        />
+       </div>
+       <aside className="min-h-0 overflow-y-auto border-l border-border bg-bg">
+         <PaperAiToolRail knowledgeBaseId={paper.knowledgeBaseId} />
+         <div className="border-t border-border px-5 py-5">
+           <div className="mb-4 flex items-center justify-between">
+             <h2 className="font-serif text-base font-semibold text-[var(--color-accent-deep)]">结构化卡片</h2>
+             {detail.card?.status === "SUCCEEDED" ? <span className="rounded-full bg-brand-soft px-2 py-0.5 text-[10px] text-brand">AI 已抽取</span> : null}
+           </div>
+           <StructuredCardPanel card={detail.card ?? null} />
+         </div>
+diff --git a/main/frontend/src/components/paper/PdfDocumentViewer.tsx b/main/frontend/src/components/paper/PdfDocumentViewer.tsx
+new file mode 100644
+index 000000000..5b603a480
+--- /dev/null
++++ b/main/frontend/src/components/paper/PdfDocumentViewer.tsx
+@@ -0,0 +1,365 @@
++"use client";
++
++import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
++import type { CSSProperties } from "react";
++import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
++import { PdfPageView } from "@/components/paper/pdf/PdfPageView";
++import { PdfToolbar } from "@/components/paper/pdf/PdfToolbar";
++import { apiClient } from "@/lib/api";
++import { loadPdfJs } from "@/lib/pdfjs";
++import type { Id, PdfLocation } from "@/types";
++
++const MIN_SCALE = 0.5;
++const MAX_SCALE = 2;
++const HORIZONTAL_PADDING = 48;
++
++type PageMetadata = {
++  pageNumber: number;
++  intrinsicRotation: number;
++  width: number;
++  height: number;
++  page: PDFPageProxy;
++};
++
++type LoadedDocument = {
++  document: PDFDocumentProxy;
++  pages: PageMetadata[];
++};
++
++export type PdfDocumentViewerProps = {
++  paperId: Id;
++  filename: string;
++  targetPageNo?: number | null;
++  citationLocation?: PdfLocation | null;
++};
++
++function normalizeRotation(rotation: number) {
++  return ((rotation % 360) + 360) % 360;
++}
++
++function clampScale(scale: number) {
++  return Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale));
++}
++
++function sameSet(left: Set<number>, right: Set<number>) {
++  return left.size === right.size && [...left].every((value) => right.has(value));
++}
++
++export function PdfDocumentViewer({
++  paperId,
++  filename,
++  targetPageNo,
++  citationLocation = null,
++}: PdfDocumentViewerProps) {
++  const identity = JSON.stringify([
++    paperId,
++    targetPageNo ?? null,
++    citationLocation
++      ? [citationLocation.pageNo, citationLocation.pageWidth, citationLocation.pageHeight, citationLocation.sourceRotation, citationLocation.lineRects]
++      : null,
++  ]);
++  const identityRef = useRef(identity);
++  identityRef.current = identity;
++  const scrollRef = useRef<HTMLDivElement>(null);
++  const pageSlotsRef = useRef(new Map<number, HTMLDivElement>());
++  const containerWidthRef = useRef(0);
++  const fitFrameRef = useRef<number | null>(null);
++  const scrollFrameRef = useRef<number | null>(null);
++  const jumpFrameRef = useRef<number | null>(null);
++  const fitWidthRef = useRef(false);
++  const jumpKeyRef = useRef<string | null>(null);
++  const [loaded, setLoaded] = useState<LoadedDocument | null>(null);
++  const [loading, setLoading] = useState(true);
++  const [loadError, setLoadError] = useState(false);
++  const [retryGeneration, retry] = useReducer((value) => value + 1, 0);
++  const [visiblePages, setVisiblePages] = useState(() => new Set([1]));
++  const [forcedPage, setForcedPage] = useState<number | null>(null);
++  const [currentPage, setCurrentPage] = useState(1);
++  const [scale, setScale] = useState(1);
++  const [userRotation, setUserRotation] = useState(0);
++  const [exactPositionUnavailable, setExactPositionUnavailable] = useState(false);
++
++  const cancelFitFrame = useCallback(() => {
++    if (fitFrameRef.current !== null) {
++      cancelAnimationFrame(fitFrameRef.current);
++      fitFrameRef.current = null;
++    }
++  }, []);
++
++  const cancelScrollFrame = useCallback(() => {
++    if (scrollFrameRef.current !== null) {
++      cancelAnimationFrame(scrollFrameRef.current);
++      scrollFrameRef.current = null;
++    }
++  }, []);
++
++  const cancelJumpFrame = useCallback(() => {
++    if (jumpFrameRef.current !== null) {
++      cancelAnimationFrame(jumpFrameRef.current);
++      jumpFrameRef.current = null;
++    }
++  }, []);
++
++  useEffect(() => {
++    let disposed = false;
++    let loadingTask: PDFDocumentLoadingTask | null = null;
++    let document: PDFDocumentProxy | null = null;
++
++    cancelFitFrame();
++    cancelScrollFrame();
++    cancelJumpFrame();
++    setLoaded(null);
++    setLoading(true);
++    setLoadError(false);
++    setVisiblePages(new Set([1]));
++    setForcedPage(null);
++    setCurrentPage(1);
++    setScale(1);
++    setUserRotation(0);
++    setExactPositionUnavailable(false);
++    fitWidthRef.current = false;
++    jumpKeyRef.current = null;
++
++    const load = async () => {
++      try {
++        const pdfjs = await loadPdfJs();
++        if (disposed) return;
++        loadingTask = pdfjs.getDocument(apiClient.getPaperPdfSource(paperId));
++        document = await loadingTask.promise;
++        const pages = await Promise.all(
++          Array.from({ length: document.numPages }, async (_, index) => {
++            const page = await document!.getPage(index + 1);
++            const viewport = page.getViewport({ scale: 1, rotation: page.rotate });
++            return {
++              pageNumber: index + 1,
++              intrinsicRotation: page.rotate,
++              width: viewport.width,
++              height: viewport.height,
++              page,
++            };
++          }),
++        );
++        if (!disposed) setLoaded({ document, pages });
++      } catch {
++        if (!disposed) setLoadError(true);
++      } finally {
++        if (!disposed) setLoading(false);
++      }
++    };
++    void load();
++
++    return () => {
++      disposed = true;
++      if (loadingTask) void loadingTask.destroy();
++    };
++  }, [cancelFitFrame, cancelJumpFrame, cancelScrollFrame, paperId, retryGeneration]);
++
++  const pageLayouts = useMemo(() => loaded?.pages.map((metadata) => {
++    const rotation = normalizeRotation(metadata.intrinsicRotation + userRotation);
++    const viewport = metadata.page.getViewport({ scale: 1, rotation });
++    return { ...metadata, rotation, width: viewport.width, height: viewport.height };
++  }) ?? [], [loaded, userRotation]);
++
++  const activePages = useMemo(() => {
++    const active = new Set<number>();
++    for (const pageNumber of visiblePages) {
++      if (pageNumber > 1) active.add(pageNumber - 1);
++      active.add(pageNumber);
++      if (pageNumber < pageLayouts.length) active.add(pageNumber + 1);
++    }
++    if (forcedPage !== null) active.add(forcedPage);
++    return active;
++  }, [forcedPage, pageLayouts.length, visiblePages]);
++
++  const scheduleFitWidth = useCallback(() => {
++    cancelFitFrame();
++    const scheduledIdentity = identity;
++    fitFrameRef.current = requestAnimationFrame(() => {
++      fitFrameRef.current = null;
++      if (identityRef.current !== scheduledIdentity) return;
++      if (!fitWidthRef.current) return;
++      const page = pageLayouts[currentPage - 1] ?? pageLayouts[0];
++      if (!page || containerWidthRef.current <= 0) return;
++      setScale(clampScale(containerWidthRef.current / page.width));
++    });
++  }, [cancelFitFrame, currentPage, identity, pageLayouts]);
++
++  useEffect(() => {
++    const container = scrollRef.current;
++    if (!container) return;
++    const observer = new ResizeObserver((entries) => {
++      containerWidthRef.current = entries[0]?.contentRect.width ?? container.clientWidth;
++      if (fitWidthRef.current) scheduleFitWidth();
++    });
++    observer.observe(container);
++    containerWidthRef.current = Math.max(0, container.clientWidth - HORIZONTAL_PADDING);
++    return () => observer.disconnect();
++  }, [scheduleFitWidth]);
++
++  useEffect(() => {
++    if (fitWidthRef.current) scheduleFitWidth();
++  }, [scheduleFitWidth, userRotation]);
++
++  useEffect(() => () => {
++    cancelFitFrame();
++    cancelScrollFrame();
++    cancelJumpFrame();
++  }, [cancelFitFrame, cancelJumpFrame, cancelScrollFrame]);
++
++  useEffect(() => {
++    const root = scrollRef.current;
++    if (!root || pageLayouts.length === 0) return;
++    const ratios = new Map<number, number>();
++    const observer = new IntersectionObserver((entries) => {
++      for (const entry of entries) {
++        const pageNumber = Number((entry.target as HTMLElement).dataset.pageNumber);
++        if (entry.isIntersecting) ratios.set(pageNumber, entry.intersectionRatio);
++        else ratios.delete(pageNumber);
++      }
++      const nextVisible = new Set(ratios.keys());
++      setVisiblePages((previous) => sameSet(previous, nextVisible) ? previous : nextVisible);
++      setForcedPage((previous) => previous !== null && nextVisible.has(previous) ? null : previous);
++      let nextCurrent: number | null = null;
++      let largestRatio = -1;
++      for (const [pageNumber, ratio] of ratios) {
++        if (ratio > largestRatio) {
++          nextCurrent = pageNumber;
++          largestRatio = ratio;
++        }
++      }
++      if (nextCurrent !== null) setCurrentPage(nextCurrent);
++    }, { root, threshold: [0, 0.25, 0.5, 0.75, 1] });
++    for (const slot of pageSlotsRef.current.values()) observer.observe(slot);
++    return () => observer.disconnect();
++  }, [pageLayouts.length]);
++
++  const measureCurrentPage = useCallback(() => {
++    const root = scrollRef.current;
++    if (!root) return;
++    const rootRect = root.getBoundingClientRect();
++    let bestPage: number | null = null;
++    let bestRatio = 0;
++    for (const [pageNumber, slot] of pageSlotsRef.current) {
++      const slotRect = slot.getBoundingClientRect();
++      if (slotRect.width <= 0 || slotRect.height <= 0) continue;
++      const horizontalOverlap = Math.max(0, Math.min(slotRect.right, rootRect.right) - Math.max(slotRect.left, rootRect.left));
++      const verticalOverlap = Math.max(0, Math.min(slotRect.bottom, rootRect.bottom) - Math.max(slotRect.top, rootRect.top));
++      const ratio = (horizontalOverlap * verticalOverlap) / (slotRect.width * slotRect.height);
++      if (ratio > bestRatio) {
++        bestRatio = ratio;
++        bestPage = pageNumber;
++      }
++    }
++    if (bestPage !== null) setCurrentPage(bestPage);
++  }, []);
++
++  const handleScroll = useCallback(() => {
++    if (scrollFrameRef.current !== null) return;
++    scrollFrameRef.current = requestAnimationFrame(() => {
++      scrollFrameRef.current = null;
++      measureCurrentPage();
++    });
++  }, [measureCurrentPage]);
++
++  useEffect(() => {
++    cancelJumpFrame();
++    const pageNumber = citationLocation?.pageNo ?? targetPageNo;
++    if (!loaded || pageNumber == null || pageNumber < 1 || pageNumber > loaded.pages.length) {
++      setExactPositionUnavailable(false);
++      setForcedPage(null);
++      jumpKeyRef.current = null;
++      return;
++    }
++    setForcedPage(pageNumber);
++    const exact = citationLocation?.pageNo === pageNumber && citationLocation.lineRects.length > 0;
++    setExactPositionUnavailable(!exact);
++    const key = `${paperId}:${pageNumber}:${exact ? "exact" : "page"}`;
++    const scheduledIdentity = identity;
++    jumpKeyRef.current = key;
++    if (!exact) {
++      jumpFrameRef.current = requestAnimationFrame(() => {
++        jumpFrameRef.current = null;
++        if (identityRef.current === scheduledIdentity && jumpKeyRef.current === key) {
++          pageSlotsRef.current.get(pageNumber)?.scrollIntoView({ block: "center" });
++        }
++      });
++    }
++    return () => {
++      if (jumpKeyRef.current === key) jumpKeyRef.current = null;
++      cancelJumpFrame();
++    };
++  }, [cancelJumpFrame, citationLocation, identity, loaded, paperId, targetPageNo]);
++
++  const handleFirstHighlight = useCallback((element: HTMLDivElement | null) => {
++    if (!element || !citationLocation) return;
++    const key = `${paperId}:${citationLocation.pageNo}:exact`;
++    if (jumpKeyRef.current !== key) return;
++    jumpKeyRef.current = null;
++    element.scrollIntoView({ block: "center" });
++  }, [citationLocation, paperId]);
++
++  const changeScale = useCallback((nextScale: number) => {
++    fitWidthRef.current = false;
++    cancelFitFrame();
++    setScale(nextScale);
++  }, [cancelFitFrame]);
++
++  const fitWidth = useCallback(() => {
++    fitWidthRef.current = true;
++    scheduleFitWidth();
++  }, [scheduleFitWidth]);
++
++  if (loading) {
++    return <section className="pdf-document-state" aria-label={`${filename} PDF 阅读器`}><p>正在加载 PDF 文档…</p></section>;
++  }
++  if (loadError || !loaded) {
++    return (
++      <section className="pdf-document-state" aria-label={`${filename} PDF 阅读器`} role="alert">
++        <p>PDF 文档无法加载。文件可能已加密、损坏，或当前无权访问。</p>
++        <button type="button" className="button button-small" onClick={retry}>重试加载文档</button>
++      </section>
++    );
++  }
++
++  return (
++    <section className="pdf-document-viewer" aria-label={`${filename} PDF 阅读器`}>
++      <PdfToolbar
++        currentPage={currentPage}
++        pageCount={pageLayouts.length}
++        scale={scale}
++        onScaleChange={changeScale}
++        onFitWidth={fitWidth}
++        onRotate={(delta) => setUserRotation((rotation) => normalizeRotation(rotation + delta))}
++      />
++      {exactPositionUnavailable ? <p className="pdf-location-notice" role="status">该引用暂无精确位置</p> : null}
++      <div ref={scrollRef} className="pdf-scroll-container" onScroll={handleScroll}>
++        {pageLayouts.map((page) => {
++          const slotStyle: CSSProperties = { width: page.width * scale, height: page.height * scale };
++          return (
++            <div
++              key={page.pageNumber}
++              ref={(element) => {
++                if (element) pageSlotsRef.current.set(page.pageNumber, element);
++                else pageSlotsRef.current.delete(page.pageNumber);
++              }}
++              className="pdf-page-slot"
++              data-page-number={page.pageNumber}
++              data-testid={`pdf-page-slot-${page.pageNumber}`}
++              style={slotStyle}
++            >
++              <PdfPageView
++                document={loaded.document}
++                pageNumber={page.pageNumber}
++                active={activePages.has(page.pageNumber)}
++                scale={scale}
++                rotation={page.rotation}
++                location={citationLocation}
++                onFirstHighlight={handleFirstHighlight}
++              />
++            </div>
++          );
++        })}
++      </div>
++    </section>
++  );
++}
+diff --git a/main/frontend/src/components/paper/PdfPreviewPanel.tsx b/main/frontend/src/components/paper/PdfPreviewPanel.tsx
+deleted file mode 100644
+index 5a7ab7dcd..000000000
+--- a/main/frontend/src/components/paper/PdfPreviewPanel.tsx
++++ /dev/null
+@@ -1,69 +0,0 @@
+-"use client";
+-
+-import { useEffect, useState } from "react";
+-import { apiClient, ApiClientError } from "@/lib/api";
+-import type { Id } from "@/types";
+-
+-type PdfPreviewPanelProps = {
+-  paperId: Id;
+-  filename: string;
+-  targetPageNo?: number | null;
+-};
+-
+-export function PdfPreviewPanel({ paperId, filename, targetPageNo }: PdfPreviewPanelProps) {
+-  const [url, setUrl] = useState<string | null>(null);
+-  const [errorCode, setErrorCode] = useState<string | null>(null);
+-
+-  useEffect(() => {
+-    let cancelled = false;
+-    let objectUrl: string | null = null;
+-    setUrl(null);
+-    setErrorCode(null);
+-
+-    apiClient
+-      .getPaperFileBlob(paperId)
+-      .then((blob) => {
+-        if (cancelled) return;
+-        objectUrl = URL.createObjectURL(blob);
+-        setUrl(`${objectUrl}${targetPageNo ? `#page=${targetPageNo}` : ""}`);
+-      })
+-      .catch((error) => {
+-        if (!cancelled) {
+-          setErrorCode(error instanceof ApiClientError ? error.code : "PDF_PREVIEW_LOAD_FAILED");
+-        }
+-      });
+-
+-    return () => {
+-      cancelled = true;
+-      if (objectUrl) {
+-        URL.revokeObjectURL(objectUrl);
+-      }
+-    };
+-  }, [paperId, targetPageNo]);
+-
+-  if (errorCode) {
+-    return (
+-      <section className="pdf-preview-panel pdf-preview-empty" aria-label="PDF 预览">
+-        <span className="eyebrow">PDF PREVIEW</span>
+-        <h2>PDF 预览暂不可用</h2>
+-        <p className="error-text">{errorCode}</p>
+-      </section>
+-    );
+-  }
+-
+-  if (!url) {
+-    return (
+-      <section className="pdf-preview-panel pdf-preview-empty" aria-label="PDF 预览">
+-        <span className="eyebrow">PDF PREVIEW</span>
+-        <h2>正在加载 PDF 预览</h2>
+-        <p>{filename}</p>
+-      </section>
+-    );
+-  }
+-
+-  return (
+-    <section className="pdf-preview-panel" aria-label="PDF 预览">
+-      <iframe title={`${filename} PDF 预览`} src={url} />
+-    </section>
+-  );
+-}
+diff --git a/main/frontend/src/components/paper/pdf/PdfToolbar.tsx b/main/frontend/src/components/paper/pdf/PdfToolbar.tsx
+new file mode 100644
+index 000000000..7561eb459
+--- /dev/null
++++ b/main/frontend/src/components/paper/pdf/PdfToolbar.tsx
+@@ -0,0 +1,42 @@
++"use client";
++
++const SCALE_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
++
++export type PdfToolbarProps = {
++  currentPage: number;
++  pageCount: number;
++  scale: number;
++  onScaleChange(scale: number): void;
++  onFitWidth(): void;
++  onRotate(delta: -90 | 90): void;
++};
++
++export function PdfToolbar({
++  currentPage,
++  pageCount,
++  scale,
++  onScaleChange,
++  onFitWidth,
++  onRotate,
++}: PdfToolbarProps) {
++  const lowerScale = [...SCALE_STEPS].reverse().find((step) => step < scale);
++  const higherScale = SCALE_STEPS.find((step) => step > scale);
++
++  return (
++    <div className="pdf-toolbar" role="toolbar" aria-label="PDF 阅读工具">
++      <span className="pdf-toolbar-pages" aria-live="polite">第 {currentPage} 页 / {pageCount} 页</span>
++      <span className="pdf-toolbar-divider" aria-hidden="true" />
++      <button type="button" aria-label="缩小" disabled={lowerScale === undefined} onClick={() => lowerScale !== undefined && onScaleChange(lowerScale)}>
++        −
++      </button>
++      <span className="pdf-toolbar-scale">{Math.round(scale * 100)}%</span>
++      <button type="button" aria-label="放大" disabled={higherScale === undefined} onClick={() => higherScale !== undefined && onScaleChange(higherScale)}>
++        +
++      </button>
++      <button type="button" aria-label="适合宽度" onClick={onFitWidth}>适合宽度</button>
++      <span className="pdf-toolbar-divider" aria-hidden="true" />
++      <button type="button" aria-label="逆时针旋转" onClick={() => onRotate(-90)}>↶</button>
++      <button type="button" aria-label="顺时针旋转" onClick={() => onRotate(90)}>↷</button>
++    </div>
++  );
++}
+diff --git a/main/frontend/src/lib/api.ts b/main/frontend/src/lib/api.ts
+index a36d96902..3a7623af7 100644
+--- a/main/frontend/src/lib/api.ts
++++ b/main/frontend/src/lib/api.ts
+@@ -138,29 +138,20 @@ function shouldRefreshBeforeRequest(token: string): boolean {
+     }
+     const normalizedPayload = payload.replace(/-/g, "+").replace(/_/g, "/");
+     const paddedPayload = normalizedPayload.padEnd(normalizedPayload.length + ((4 - (normalizedPayload.length % 4)) % 4), "=");
+     const body = JSON.parse(atob(paddedPayload)) as { exp?: number };
+     return typeof body.exp === "number" && body.exp * 1000 <= Date.now() + TOKEN_REFRESH_SKEW_MS;
+   } catch {
+     return false;
+   }
+ }
+ 
+-async function requestBlob(path: string): Promise<Blob> {
+-  const token = getAccessToken();
+-  const headers = new Headers();
+-  if (token) headers.set("Authorization", "Bearer " + token);
+-  const response = await fetch(API_BASE_URL + path, { headers });
+-  if (!response.ok) throw await parseError(response);
+-  return response.blob();
+-}
+-
+ async function requestJson<T>(path: string, init: RequestInit = {}, retryOnUnauthorized = true): Promise<T> {
+   const token = getAccessToken();
+   if (token && retryOnUnauthorized && path !== "/auth/login" && path !== "/auth/refresh" && shouldRefreshBeforeRequest(token) && (await refreshAccessToken())) {
+     return requestJson<T>(path, init, false);
+   }
+ 
+   const headers = new Headers(init.headers);
+ 
+   if (!(init.body instanceof FormData)) {
+     headers.set("Content-Type", "application/json");
+@@ -229,28 +220,20 @@ export const apiClient = {
+ 
+   getPaperPdfSource(paperId: Id) {
+     const token = getAccessToken();
+     return {
+       url: `${API_BASE_URL}/papers/${paperId}/file`,
+       httpHeaders: token ? { Authorization: `Bearer ${token}` } : {},
+       withCredentials: false,
+     };
+   },
+ 
+-  getPaperFileBlob(paperId: Id): Promise<Blob> {
+-    return requestBlob("/papers/" + paperId + "/file");
+-  },
+-
+-  getPaperPageRender(paperId: Id, pageNumber: number, width: number): Promise<Blob> {
+-    return requestBlob(`/papers/${paperId}/pages/${pageNumber}/render?width=${width}`);
+-  },
+-
+   getPaperDetail(paperId: Id): Promise<PaperDetailResponse> {
+     return requestJson<PaperDetailResponse>(`/papers/${paperId}`);
+   },
+ 
+   
+ 
+   getPaperRelationGraph(kbId: Id): Promise<{ nodes: GraphApiNode[]; edges: GraphApiEdge[]; generated: boolean }> {
+     return requestJson(`/knowledge-bases/${kbId}/graphs/paper-relations`);
+   },
+ 
+diff --git a/main/frontend/src/tests/CitationHighlightLayer.test.tsx b/main/frontend/src/tests/CitationHighlightLayer.test.tsx
+index 673bbf528..304446c99 100644
+--- a/main/frontend/src/tests/CitationHighlightLayer.test.tsx
++++ b/main/frontend/src/tests/CitationHighlightLayer.test.tsx
+@@ -1,20 +1,20 @@
+ // @vitest-environment jsdom
+ import { cleanup, render, screen } from "@testing-library/react";
+ import { afterEach, describe, expect, it, vi } from "vitest";
+ import { CitationHighlightLayer } from "@/components/paper/pdf/CitationHighlightLayer";
+ import type { PdfLocation } from "@/types";
+ 
+ const location: PdfLocation = {
+   pageNo: 3,
+-  pageWidth: 612,
+-  pageHeight: 792,
++  pageWidth: 601,
++  pageHeight: 839,
+   sourceRotation: 0,
+   lineRects: [[72, 700, 300, 714], [72, 682, 250, 696]],
+ };
+ 
+ afterEach(cleanup);
+ 
+ describe("CitationHighlightLayer", () => {
+   it("renders every line using normalized viewport rectangles", () => {
+     const viewport = {
+       convertToViewportPoint: vi
+diff --git a/main/frontend/src/tests/CitationMapPanel.test.tsx b/main/frontend/src/tests/CitationMapPanel.test.tsx
+deleted file mode 100644
+index aa1b8ebb8..000000000
+--- a/main/frontend/src/tests/CitationMapPanel.test.tsx
++++ /dev/null
+@@ -1,38 +0,0 @@
+-// @vitest-environment jsdom
+-import { cleanup, render, screen } from "@testing-library/react";
+-import { afterEach, describe, expect, it } from "vitest";
+-import { CitationMapPanel } from "@/components/citation/CitationMapPanel";
+-
+-afterEach(cleanup);
+-
+-describe("CitationMapPanel", () => {
+-  it("renders a placeholder for citations without bbox", () => {
+-    render(
+-      <CitationMapPanel
+-        citations={[{ paperTitle: "attention.pdf", pageNo: 3, bbox: null }]}
+-      />,
+-    );
+-    expect(screen.getByTestId("citation-map")).toBeTruthy();
+-    expect(screen.getByTestId("citation-map-no-bbox")).toBeTruthy();
+-    expect(screen.queryByTestId("citation-map-frame-0")).toBeNull();
+-  });
+-
+-  it("draws a rectangle using normalised bbox coordinates", () => {
+-    render(
+-      <CitationMapPanel
+-        citations={[
+-          { paperTitle: "attention.pdf", pageNo: 3, bbox: [100, 200, 300, 400] },
+-        ]}
+-      />,
+-    );
+-    const frame = screen.getByTestId("citation-map-frame-0");
+-    const rect = screen.getByTestId("citation-map-rect-0");
+-    expect(frame.getAttribute("style") ?? "").toContain("width: 200px");
+-    expect(frame.getAttribute("style") ?? "").toContain("height: 260px");
+-    const style = rect.getAttribute("style") ?? "";
+-    expect(style).toContain("left:");
+-    expect(style).toContain("top:");
+-    expect(style).toContain("width:");
+-    expect(style).toContain("height:");
+-  });
+-});
+\ No newline at end of file
+diff --git a/main/frontend/src/tests/HighlightedPdfPage.test.tsx b/main/frontend/src/tests/HighlightedPdfPage.test.tsx
+deleted file mode 100644
+index e5c48fe5d..000000000
+--- a/main/frontend/src/tests/HighlightedPdfPage.test.tsx
++++ /dev/null
+@@ -1,55 +0,0 @@
+-// @vitest-environment jsdom
+-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+-import { apiClient } from "@/lib/api";
+-import { HighlightedPdfPage } from "@/components/paper/HighlightedPdfPage";
+-
+-beforeAll(() => {
+-  if (typeof (URL as unknown as { createObjectURL?: unknown }).createObjectURL !== "function") {
+-    (URL as unknown as { createObjectURL: (blob: Blob) => string }).createObjectURL = () => "blob:polyfill";
+-  }
+-  if (typeof (URL as unknown as { revokeObjectURL?: unknown }).revokeObjectURL !== "function") {
+-    (URL as unknown as { revokeObjectURL: (url: string) => void }).revokeObjectURL = () => undefined;
+-  }
+-});
+-
+-afterEach(() => {
+-  cleanup();
+-  vi.restoreAllMocks();
+-});
+-
+-describe("HighlightedPdfPage", () => {
+-  it("requests the rendered page and renders an image", async () => {
+-    const blob = new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], { type: "image/png" });
+-    vi.spyOn(apiClient, "getPaperPageRender").mockResolvedValueOnce(blob);
+-    vi.spyOn(URL, "createObjectURL").mockReturnValueOnce("blob:test-page");
+-
+-    render(
+-      <HighlightedPdfPage
+-        paperId={4001}
+-        pageNumber={3}
+-        bboxes={[{ pageNo: 3, bbox: [100, 200, 300, 400] }]}
+-      />,
+-    );
+-
+-    await waitFor(() => expect(screen.getByAltText("第 3 页 PDF 渲染")).toBeTruthy());
+-    expect(apiClient.getPaperPageRender).toHaveBeenCalledWith(4001, 3, 1200);
+-  });
+-
+-  it("filters highlights to the current page only", async () => {
+-    const blob = new Blob([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], { type: "image/png" });
+-    vi.spyOn(apiClient, "getPaperPageRender").mockResolvedValueOnce(blob);
+-    vi.spyOn(URL, "createObjectURL").mockReturnValueOnce("blob:test-page-2");
+-
+-    render(
+-      <HighlightedPdfPage
+-        paperId={4001}
+-        pageNumber={2}
+-        bboxes={[{ pageNo: 3, bbox: [100, 200, 300, 400] }]}
+-      />,
+-    );
+-
+-    await waitFor(() => expect(screen.getByAltText("第 2 页 PDF 渲染")).toBeTruthy());
+-    expect(screen.queryByTestId("pdf-highlight")).toBeNull();
+-  });
+-});
+diff --git a/main/frontend/src/tests/PdfDocumentViewer.test.tsx b/main/frontend/src/tests/PdfDocumentViewer.test.tsx
+new file mode 100644
+index 000000000..c7df1f2a8
+--- /dev/null
++++ b/main/frontend/src/tests/PdfDocumentViewer.test.tsx
+@@ -0,0 +1,435 @@
++// @vitest-environment jsdom
++
++import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
++import { useLayoutEffect } from "react";
++import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
++import { PdfDocumentViewer } from "@/components/paper/PdfDocumentViewer";
++import type { PdfLocation } from "@/types";
++
++const pdfMocks = vi.hoisted(() => ({ getDocument: vi.fn(), loadPdfJs: vi.fn() }));
++const pageViewMocks = vi.hoisted(() => ({ autoHighlight: true }));
++
++vi.mock("@/lib/pdfjs", () => ({ loadPdfJs: pdfMocks.loadPdfJs }));
++vi.mock("@/components/paper/pdf/PdfPageView", () => ({
++  PdfPageView: ({ active, location, onFirstHighlight, pageNumber, rotation, scale }: {
++    active: boolean;
++    location: PdfLocation | null;
++    onFirstHighlight?: (element: HTMLDivElement | null) => void;
++    pageNumber: number;
++    rotation: number;
++    scale: number;
++  }) => (
++    <div
++      ref={(element) => {
++        if (element && active && location?.pageNo === pageNumber && pageViewMocks.autoHighlight) onFirstHighlight?.(element);
++      }}
++      data-active={active}
++      data-rotation={rotation}
++      data-scale={scale}
++      data-testid={`pdf-page-${pageNumber}`}
++    />
++  ),
++}));
++
++type ObserverEntry = Pick<IntersectionObserverEntry, "intersectionRatio" | "isIntersecting" | "target">;
++
++const intersectionObservers: Array<{ callback: IntersectionObserverCallback; observe: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof vi.fn> }> = [];
++const resizeObservers: Array<{ callback: ResizeObserverCallback; observe: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof vi.fn> }> = [];
++
++class IntersectionObserverMock {
++  readonly observe = vi.fn();
++  readonly disconnect = vi.fn();
++  readonly unobserve = vi.fn();
++  readonly root = null;
++  readonly rootMargin = "0px";
++  readonly thresholds = [0];
++  constructor(readonly callback: IntersectionObserverCallback) { intersectionObservers.push(this); }
++  takeRecords() { return []; }
++}
++
++class ResizeObserverMock {
++  readonly observe = vi.fn();
++  readonly disconnect = vi.fn();
++  readonly unobserve = vi.fn();
++  constructor(readonly callback: ResizeObserverCallback) { resizeObservers.push(this); }
++}
++
++function createDocument(intrinsicRotations = [0, 0, 0]) {
++  const pages = intrinsicRotations.map((rotate, index) => ({
++    rotate,
++    getViewport: vi.fn(({ scale, rotation = rotate }: { scale: number; rotation?: number }) => {
++      const portrait = rotation % 180 === 0;
++      const width = (580 + index * 20) * scale;
++      const height = (820 + index * 20) * scale;
++      return { width: portrait ? width : height, height: portrait ? height : width };
++    }),
++  }));
++  const document = {
++    numPages: pages.length,
++    getPage: vi.fn((pageNumber: number) => Promise.resolve(pages[pageNumber - 1])),
++    destroy: vi.fn(() => Promise.resolve()),
++  };
++  const loadingTask = { promise: Promise.resolve(document), destroy: vi.fn(() => Promise.resolve()) };
++  pdfMocks.getDocument.mockReturnValue(loadingTask);
++  pdfMocks.loadPdfJs.mockResolvedValue({ getDocument: pdfMocks.getDocument });
++  return { document, loadingTask, pages };
++}
++
++function triggerIntersection(entries: ObserverEntry[]) {
++  const observer = intersectionObservers.at(-1);
++  if (!observer) throw new Error("IntersectionObserver was not created");
++  observer.callback(entries as IntersectionObserverEntry[], observer as never);
++}
++
++function triggerResize(width: number) {
++  const observer = resizeObservers.at(-1);
++  if (!observer) throw new Error("ResizeObserver was not created");
++  observer.callback([{ contentRect: { width } } as ResizeObserverEntry], observer as never);
++}
++
++function controllableAnimationFrames() {
++  let nextId = 1;
++  const callbacks = new Map<number, FrameRequestCallback>();
++  const cancel = vi.fn((id: number) => callbacks.delete(id));
++  vi.stubGlobal("requestAnimationFrame", vi.fn((callback: FrameRequestCallback) => {
++    const id = nextId++;
++    callbacks.set(id, callback);
++    return id;
++  }));
++  vi.stubGlobal("cancelAnimationFrame", cancel);
++  return {
++    callbacks,
++    cancel,
++    flush() {
++      const pending = [...callbacks.entries()];
++      callbacks.clear();
++      act(() => pending.forEach(([, callback]) => callback(0)));
++    },
++  };
++}
++
++function rect(top: number, bottom: number, left = 0, right = 600): DOMRect {
++  return {
++    x: left,
++    y: top,
++    top,
++    bottom,
++    left,
++    right,
++    width: right - left,
++    height: bottom - top,
++    toJSON: () => ({}),
++  };
++}
++
++function BeforePassiveEffects({ callback }: { callback: FrameRequestCallback | null }) {
++  useLayoutEffect(() => {
++    callback?.(0);
++  }, [callback]);
++  return null;
++}
++
++const location: PdfLocation = {
++  pageNo: 3,
++  pageWidth: 600,
++  pageHeight: 840,
++  sourceRotation: 0,
++  lineRects: [[72, 700, 320, 716]],
++};
++
++beforeEach(() => {
++  intersectionObservers.length = 0;
++  resizeObservers.length = 0;
++  pdfMocks.getDocument.mockReset();
++  pdfMocks.loadPdfJs.mockReset();
++  pageViewMocks.autoHighlight = true;
++  vi.stubGlobal("IntersectionObserver", IntersectionObserverMock);
++  vi.stubGlobal("ResizeObserver", ResizeObserverMock);
++  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => { callback(0); return 1; });
++  vi.stubGlobal("cancelAnimationFrame", vi.fn());
++  Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: vi.fn() });
++});
++
++afterEach(() => {
++  cleanup();
++  vi.restoreAllMocks();
++  vi.unstubAllGlobals();
++});
++
++describe("PdfDocumentViewer", () => {
++  it("keeps every placeholder mounted while activating only visible pages and their neighbours", async () => {
++    createDocument();
++    render(<PdfDocumentViewer paperId={4001} filename="attention.pdf" />);
++
++    await screen.findByTestId("pdf-page-slot-3");
++    expect(screen.getAllByTestId(/pdf-page-slot-/)).toHaveLength(3);
++    expect(screen.getByTestId("pdf-page-1")).toHaveAttribute("data-active", "true");
++    expect(screen.getByTestId("pdf-page-2")).toHaveAttribute("data-active", "true");
++    expect(screen.getByTestId("pdf-page-3")).toHaveAttribute("data-active", "false");
++    const initialHeight = screen.getByTestId("pdf-page-slot-1").style.height;
++
++    await waitFor(() => expect(intersectionObservers).toHaveLength(1));
++    triggerIntersection([{ target: screen.getByTestId("pdf-page-slot-2"), isIntersecting: true, intersectionRatio: 0.8 }]);
++    await waitFor(() => expect(screen.getByTestId("pdf-page-3")).toHaveAttribute("data-active", "true"));
++
++    triggerIntersection([
++      { target: screen.getByTestId("pdf-page-slot-1"), isIntersecting: false, intersectionRatio: 0 },
++      { target: screen.getByTestId("pdf-page-slot-2"), isIntersecting: false, intersectionRatio: 0 },
++    ]);
++    await waitFor(() => expect(screen.getByTestId("pdf-page-1")).toHaveAttribute("data-active", "false"));
++    expect(screen.getByTestId("pdf-page-slot-1").style.height).toBe(initialHeight);
++  });
++
++  it("reports the page with the largest intersection ratio as current", async () => {
++    createDocument();
++    render(<PdfDocumentViewer paperId={4001} filename="attention.pdf" />);
++    await screen.findByText("第 1 页 / 3 页");
++
++    triggerIntersection([
++      { target: screen.getByTestId("pdf-page-slot-1"), isIntersecting: true, intersectionRatio: 0.3 },
++      { target: screen.getByTestId("pdf-page-slot-2"), isIntersecting: true, intersectionRatio: 0.75 },
++    ]);
++    expect(await screen.findByText("第 2 页 / 3 页")).toBeInTheDocument();
++  });
++
++  it("uses fixed zoom steps, combines intrinsic rotation once, and refits on resize", async () => {
++    createDocument([0, 90, 0]);
++    render(<PdfDocumentViewer paperId={4001} filename="attention.pdf" />);
++    await screen.findByTestId("pdf-page-2");
++
++    fireEvent.click(screen.getByRole("button", { name: "放大" }));
++    expect(screen.getByTestId("pdf-page-2")).toHaveAttribute("data-scale", "1.25");
++    fireEvent.click(screen.getByRole("button", { name: "顺时针旋转" }));
++    expect(screen.getByTestId("pdf-page-2")).toHaveAttribute("data-rotation", "180");
++
++    triggerResize(548);
++    fireEvent.click(screen.getByRole("button", { name: "适合宽度" }));
++    await waitFor(() => expect(screen.getByTestId("pdf-page-1")).toHaveAttribute("data-scale", "0.6682926829268293"));
++    triggerResize(338);
++    await waitFor(() => expect(screen.getByTestId("pdf-page-1")).toHaveAttribute("data-scale", "0.5"));
++  });
++
++  it("updates the current page from scroll geometry when IO thresholds do not fire", async () => {
++    const frames = controllableAnimationFrames();
++    createDocument();
++    render(<PdfDocumentViewer paperId={4001} filename="attention.pdf" />);
++    await screen.findByText("第 1 页 / 3 页");
++    const scrollContainer = document.querySelector(".pdf-scroll-container") as HTMLDivElement;
++    vi.spyOn(scrollContainer, "getBoundingClientRect").mockReturnValue(rect(0, 600));
++    vi.spyOn(screen.getByTestId("pdf-page-slot-1"), "getBoundingClientRect").mockReturnValue(rect(-300, 100));
++    vi.spyOn(screen.getByTestId("pdf-page-slot-2"), "getBoundingClientRect").mockReturnValue(rect(100, 600));
++    vi.spyOn(screen.getByTestId("pdf-page-slot-3"), "getBoundingClientRect").mockReturnValue(rect(620, 1480));
++
++    fireEvent.scroll(scrollContainer);
++    frames.flush();
++
++    expect(screen.getByText("第 2 页 / 3 页")).toBeInTheDocument();
++  });
++
++  it("uses clipped two-dimensional area to rank mixed-width rotated pages", async () => {
++    const frames = controllableAnimationFrames();
++    createDocument([0, 90, 0]);
++    render(<PdfDocumentViewer paperId={4001} filename="attention.pdf" />);
++    await screen.findByText("第 1 页 / 3 页");
++    const scrollContainer = document.querySelector(".pdf-scroll-container") as HTMLDivElement;
++    vi.spyOn(scrollContainer, "getBoundingClientRect").mockReturnValue(rect(0, 600, 0, 500));
++    vi.spyOn(screen.getByTestId("pdf-page-slot-1"), "getBoundingClientRect").mockReturnValue(rect(0, 400, 450, 1050));
++    vi.spyOn(screen.getByTestId("pdf-page-slot-2"), "getBoundingClientRect").mockReturnValue(rect(300, 800, 0, 400));
++    vi.spyOn(screen.getByTestId("pdf-page-slot-3"), "getBoundingClientRect").mockReturnValue(rect(620, 1480, 0, 620));
++
++    fireEvent.scroll(scrollContainer);
++    frames.flush();
++
++    expect(screen.getByText("第 2 页 / 3 页")).toBeInTheDocument();
++  });
++
++  it("cancels pending fit-width work when manual zoom leaves fit mode", async () => {
++    const frames = controllableAnimationFrames();
++    createDocument();
++    render(<PdfDocumentViewer paperId={4001} filename="attention.pdf" />);
++    await screen.findByTestId("pdf-page-1");
++    triggerResize(580);
++
++    fireEvent.click(screen.getByRole("button", { name: "适合宽度" }));
++    expect(frames.callbacks.size).toBe(1);
++    fireEvent.click(screen.getByRole("button", { name: "放大" }));
++    frames.flush();
++
++    expect(screen.getByTestId("pdf-page-1")).toHaveAttribute("data-scale", "1.25");
++    expect(frames.cancel).toHaveBeenCalled();
++  });
++
++  it("cancels pending fit-width work when a different paper resets the viewer", async () => {
++    const frames = controllableAnimationFrames();
++    createDocument();
++    const { rerender } = render(<PdfDocumentViewer paperId={4001} filename="first.pdf" />);
++    await screen.findByTestId("pdf-page-1");
++    triggerResize(580);
++    fireEvent.click(screen.getByRole("button", { name: "适合宽度" }));
++    expect(frames.callbacks.size).toBe(1);
++
++    rerender(<PdfDocumentViewer paperId={4002} filename="second.pdf" />);
++    frames.flush();
++
++    expect(await screen.findByTestId("pdf-page-1")).toHaveAttribute("data-scale", "1");
++    expect(frames.cancel).toHaveBeenCalled();
++  });
++
++  it("invalidates a pending fit callback during render before target effects flush", async () => {
++    const frames = controllableAnimationFrames();
++    createDocument();
++    const { rerender } = render(
++      <>
++        <PdfDocumentViewer paperId={4001} filename="attention.pdf" targetPageNo={null} />
++        <BeforePassiveEffects callback={null} />
++      </>,
++    );
++    await screen.findByTestId("pdf-page-1");
++    triggerResize(435);
++    fireEvent.click(screen.getByRole("button", { name: "适合宽度" }));
++    const staleFitCallback = [...frames.callbacks.values()][0] ?? null;
++    expect(staleFitCallback).not.toBeNull();
++
++    rerender(
++      <>
++        <PdfDocumentViewer paperId={4001} filename="attention.pdf" targetPageNo={2} />
++        <BeforePassiveEffects callback={staleFitCallback} />
++      </>,
++    );
++
++    expect(screen.getByTestId("pdf-page-1")).toHaveAttribute("data-scale", "1");
++  });
++
++  it("activates a citation target before scrolling its first highlight", async () => {
++    createDocument();
++    const scrollIntoView = vi.mocked(HTMLElement.prototype.scrollIntoView);
++    render(<PdfDocumentViewer paperId={4001} filename="attention.pdf" targetPageNo={3} citationLocation={location} />);
++
++    await waitFor(() => expect(scrollIntoView).toHaveBeenCalled());
++    expect(screen.getByTestId("pdf-page-3")).toHaveAttribute("data-active", "true");
++    expect(scrollIntoView).toHaveBeenCalledWith({ block: "center" });
++    expect(screen.queryByText("该引用暂无精确位置")).toBeNull();
++  });
++
++  it("keeps an offscreen citation target active until its highlight is ready", async () => {
++    pageViewMocks.autoHighlight = false;
++    createDocument();
++    render(<PdfDocumentViewer paperId={4001} filename="attention.pdf" targetPageNo={3} citationLocation={location} />);
++    await waitFor(() => expect(intersectionObservers).toHaveLength(1));
++    await waitFor(() => expect(screen.getByTestId("pdf-page-3")).toHaveAttribute("data-active", "true"));
++
++    act(() => {
++      triggerIntersection([
++        { target: screen.getByTestId("pdf-page-slot-1"), isIntersecting: true, intersectionRatio: 0.9 },
++        { target: screen.getByTestId("pdf-page-slot-3"), isIntersecting: false, intersectionRatio: 0 },
++      ]);
++    });
++
++    await waitFor(() => expect(screen.getByTestId("pdf-page-3")).toHaveAttribute("data-active", "true"));
++  });
++
++  it("scrolls to the target page and explains when exact citation geometry is unavailable", async () => {
++    createDocument();
++    const scrollIntoView = vi.mocked(HTMLElement.prototype.scrollIntoView);
++    render(<PdfDocumentViewer paperId={4001} filename="attention.pdf" targetPageNo={3} citationLocation={null} />);
++
++    expect(await screen.findByText("该引用暂无精确位置")).toBeInTheDocument();
++    await waitFor(() => expect(scrollIntoView).toHaveBeenCalledWith({ block: "center" }));
++    expect(screen.getByTestId("pdf-page-3")).toHaveAttribute("data-active", "true");
++  });
++
++  it("cancels a pending page-only jump when its target is cleared", async () => {
++    const frames = controllableAnimationFrames();
++    createDocument();
++    const scrollIntoView = vi.mocked(HTMLElement.prototype.scrollIntoView);
++    const { rerender } = render(
++      <PdfDocumentViewer paperId={4001} filename="attention.pdf" targetPageNo={3} citationLocation={null} />,
++    );
++    await waitFor(() => expect(frames.callbacks.size).toBe(1));
++
++    rerender(<PdfDocumentViewer paperId={4001} filename="attention.pdf" targetPageNo={null} citationLocation={null} />);
++    frames.flush();
++
++    expect(scrollIntoView).not.toHaveBeenCalled();
++    expect(frames.cancel).toHaveBeenCalled();
++  });
++
++  it("cancels an obsolete page-only jump when its target changes", async () => {
++    const frames = controllableAnimationFrames();
++    createDocument();
++    const { rerender } = render(
++      <PdfDocumentViewer paperId={4001} filename="attention.pdf" targetPageNo={3} citationLocation={null} />,
++    );
++    await waitFor(() => expect(frames.callbacks.size).toBe(1));
++    const oldTargetScroll = vi.fn();
++    const nextTargetScroll = vi.fn();
++    Object.defineProperty(screen.getByTestId("pdf-page-slot-3"), "scrollIntoView", { configurable: true, value: oldTargetScroll });
++    Object.defineProperty(screen.getByTestId("pdf-page-slot-2"), "scrollIntoView", { configurable: true, value: nextTargetScroll });
++
++    rerender(<PdfDocumentViewer paperId={4001} filename="attention.pdf" targetPageNo={2} citationLocation={null} />);
++    await waitFor(() => expect(frames.callbacks.size).toBe(1));
++    frames.flush();
++
++    expect(oldTargetScroll).not.toHaveBeenCalled();
++    expect(nextTargetScroll).toHaveBeenCalledWith({ block: "center" });
++  });
++
++  it("cancels a pending page-only jump when the viewer unmounts", async () => {
++    const frames = controllableAnimationFrames();
++    createDocument();
++    const scrollIntoView = vi.mocked(HTMLElement.prototype.scrollIntoView);
++    const { unmount } = render(
++      <PdfDocumentViewer paperId={4001} filename="attention.pdf" targetPageNo={3} citationLocation={null} />,
++    );
++    await waitFor(() => expect(frames.callbacks.size).toBe(1));
++
++    unmount();
++    frames.flush();
++
++    expect(scrollIntoView).not.toHaveBeenCalled();
++    expect(frames.cancel).toHaveBeenCalled();
++  });
++
++  it("invalidates a pending jump callback during render before paper effects flush", async () => {
++    const frames = controllableAnimationFrames();
++    createDocument();
++    const { rerender } = render(
++      <>
++        <PdfDocumentViewer paperId={4001} filename="first.pdf" targetPageNo={3} />
++        <BeforePassiveEffects callback={null} />
++      </>,
++    );
++    await waitFor(() => expect(frames.callbacks.size).toBe(1));
++    const staleJumpCallback = [...frames.callbacks.values()][0] ?? null;
++    const oldTargetScroll = vi.fn();
++    Object.defineProperty(screen.getByTestId("pdf-page-slot-3"), "scrollIntoView", { configurable: true, value: oldTargetScroll });
++
++    rerender(
++      <>
++        <PdfDocumentViewer paperId={4002} filename="second.pdf" targetPageNo={3} />
++        <BeforePassiveEffects callback={staleJumpCallback} />
++      </>,
++    );
++
++    expect(oldTargetScroll).not.toHaveBeenCalled();
++  });
++
++  it("shows a document-level retry without a secondary renderer", async () => {
++    pdfMocks.loadPdfJs.mockRejectedValueOnce(new Error("broken PDF"));
++    createDocument();
++    render(<PdfDocumentViewer paperId={4001} filename="broken.pdf" />);
++
++    fireEvent.click(await screen.findByRole("button", { name: "重试加载文档" }));
++    expect(await screen.findByTestId("pdf-page-slot-3")).toBeInTheDocument();
++  });
++
++  it("destroys the PDF.js loading task when the viewer unmounts", async () => {
++    const { loadingTask } = createDocument();
++    const { unmount } = render(<PdfDocumentViewer paperId={4001} filename="attention.pdf" />);
++    await screen.findByTestId("pdf-page-slot-3");
++
++    unmount();
++
++    expect(loadingTask.destroy).toHaveBeenCalledTimes(1);
++  });
++});
+diff --git a/main/frontend/src/tests/api.test.ts b/main/frontend/src/tests/api.test.ts
+index 3ae1bf295..2af0fb98b 100644
+--- a/main/frontend/src/tests/api.test.ts
++++ b/main/frontend/src/tests/api.test.ts
+@@ -29,22 +29,22 @@ function createMemoryStorage(): StorageLike {
+ 
+ afterEach(() => {
+   vi.unstubAllGlobals();
+   vi.restoreAllMocks();
+ });
+ 
+ describe("apiClient.getPaperPdfSource", () => {
+   it("provides the authenticated PDF.js document source", () => {
+     const location: PdfLocation = {
+       pageNo: 3,
+-      pageWidth: 612,
+-      pageHeight: 792,
++      pageWidth: 601,
++      pageHeight: 839,
+       sourceRotation: 0,
+       lineRects: [[72, 700, 300, 714], [72, 682, 250, 696]],
+     };
+     vi.spyOn(auth, "getAccessToken").mockReturnValue("access-token");
+ 
+     expect(location.lineRects).toHaveLength(2);
+     expect(apiClient.getPaperPdfSource(4001)).toEqual({
+       url: "/api/v1/papers/4001/file",
+       httpHeaders: { Authorization: "Bearer access-token" },
+       withCredentials: false,
+@@ -150,21 +150,21 @@ describe("apiClient QA contracts", () => {
+     expect(fetch.mock.calls[0][1]).toEqual(expect.objectContaining({ method: "POST" }));
+     expect(JSON.parse(String(fetch.mock.calls[0][1]?.body))).toEqual({ title: "Transformer 方法比较" });
+     expect(fetch.mock.calls[1][0]).toBe("/api/v1/knowledge-bases/3001/qa/sessions");
+   });
+ 
+   it("loads a session, forwards answerMode casing, and gets citation detail", async () => {
+     const fetch = vi
+       .fn()
+       .mockResolvedValueOnce(new Response(JSON.stringify({ session: { sessionId: 6101 }, messages: [] }), { status: 200 }))
+       .mockResolvedValueOnce(new Response(JSON.stringify({ messageId: 6202, status: "ANSWERED" }), { status: 200 }))
+-      .mockResolvedValueOnce(new Response(JSON.stringify({ citationId: 6301, bbox: [1, 2, 3, 4] }), { status: 200 }));
++      .mockResolvedValueOnce(new Response(JSON.stringify({ citationId: 6301, location: null }), { status: 200 }));
+     vi.stubGlobal("fetch", fetch);
+ 
+     await apiClient.getQaSession(6101);
+     await apiClient.sendQaMessage(6101, {
+       question: "这些论文使用了哪些数据集？",
+       answerMode: "table_compare",
+     });
+     await apiClient.getCitation(6301);
+ 
+     expect(fetch.mock.calls[0][0]).toBe("/api/v1/qa/sessions/6101");
+diff --git a/main/frontend/src/tests/frontend-redesign.test.tsx b/main/frontend/src/tests/frontend-redesign.test.tsx
+index e47d316ce..cea70a2d5 100644
+--- a/main/frontend/src/tests/frontend-redesign.test.tsx
++++ b/main/frontend/src/tests/frontend-redesign.test.tsx
+@@ -1,53 +1,38 @@
+ // @vitest-environment jsdom
+ 
+-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
++import { cleanup } from "@testing-library/react";
+ import { afterEach, describe, expect, it, vi } from "vitest";
+-import { PdfPreviewPanel } from "@/components/paper/PdfPreviewPanel";
+ import { apiClient } from "@/lib/api";
+ import { setAccessToken, type StorageLike } from "@/lib/auth";
+ 
+-vi.mock("react-pdf", () => ({
+-  pdfjs: { GlobalWorkerOptions: { workerSrc: "" }, version: "5.4.296" },
+-  Document: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+-  Page: () => <canvas aria-label="PDF page" />,
+-}));
+-
+ 
+ function createMemoryStorage(): StorageLike {
+   const values = new Map<string, string>();
+   return {
+     getItem: (key: string) => values.get(key) ?? null,
+     setItem: (key: string, value: string) => values.set(key, value),
+     removeItem: (key: string) => values.delete(key),
+   };
+ }
+ 
+ afterEach(() => {
+   cleanup();
+   vi.restoreAllMocks();
+   vi.unstubAllGlobals();
+ });
+ 
+ describe("paper PDF preview", () => {
+-  it("fetches a protected PDF file as a blob with the access token", async () => {
++  it("provides PDF.js with the protected Range source and access token", () => {
+     const storage = createMemoryStorage();
+     vi.stubGlobal("window", { localStorage: storage, dispatchEvent: vi.fn() });
+     setAccessToken("access-token", storage);
+-    const fetchHeaders = new Map<string, string>();
+-    const fetch = vi.fn(async () => ({
+-      ok: true,
+-      status: 200,
+-      blob: async () => new Blob(["pdf"], { type: "application/pdf" }),
+-      headers: fetchHeaders,
+-    }));
+-    vi.stubGlobal("fetch", fetch);
+-
+-    const blob = await apiClient.getPaperFileBlob(4001);
+-    expect(blob.size).toBeGreaterThan(0);
+-    expect(blob.type).toBe("application/pdf");
+-    expect((fetch.mock.calls as unknown[][])[0]?.[0]).toBe("/api/v1/papers/4001/file");
++    expect(apiClient.getPaperPdfSource(4001)).toEqual({
++      url: "/api/v1/papers/4001/file",
++      httpHeaders: { Authorization: "Bearer access-token" },
++      withCredentials: false,
++    });
+   });
+ 
+ 
+ 
+ });
+diff --git a/main/frontend/src/tests/paper-detail-citation.test.tsx b/main/frontend/src/tests/paper-detail-citation.test.tsx
+new file mode 100644
+index 000000000..b76613035
+--- /dev/null
++++ b/main/frontend/src/tests/paper-detail-citation.test.tsx
+@@ -0,0 +1,77 @@
++// @vitest-environment jsdom
++
++import { cleanup, render, waitFor } from "@testing-library/react";
++import { afterEach, expect, it, vi } from "vitest";
++import PaperDetailPage from "@/app/papers/[id]/page";
++import { apiClient } from "@/lib/api";
++
++let citationId = "6301";
++const layoutProps = vi.hoisted(() => vi.fn());
++
++vi.mock("next/navigation", () => ({
++  useParams: () => ({ id: "4001" }),
++  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
++  useSearchParams: () => ({
++    get: (key: string) => key === "citationId" ? citationId : key === "page" ? "3" : null,
++  }),
++}));
++
++vi.mock("@/lib/auth", () => ({ hasAccessToken: () => true }));
++vi.mock("@/components/paper/PaperReaderLayout", () => ({
++  PaperReaderLayout: (props: unknown) => {
++    layoutProps(props);
++    return <div data-testid="paper-reader-layout" />;
++  },
++}));
++
++function deferred<T>() {
++  let resolve!: (value: T) => void;
++  const promise = new Promise<T>((promiseResolve) => { resolve = promiseResolve; });
++  return { promise, resolve };
++}
++
++afterEach(() => {
++  cleanup();
++  citationId = "6301";
++  layoutProps.mockReset();
++  vi.restoreAllMocks();
++});
++
++it("clears the previous citation location while a different citation loads", async () => {
++  const secondCitation = deferred<never>();
++  vi.spyOn(apiClient, "getPaperDetail").mockResolvedValue({
++    paper: { id: 4001, originalFilename: "attention.pdf", status: "PARSED" },
++    paragraphs: [],
++    card: null,
++  });
++  vi.spyOn(apiClient, "getCitation")
++    .mockResolvedValueOnce({
++      citationId: 6301,
++      quoteText: "first",
++      paperId: 4001,
++      paperTitle: "attention.pdf",
++      paragraphId: 7001,
++      pageNo: 3,
++      location: {
++        pageNo: 3,
++        pageWidth: 600,
++        pageHeight: 840,
++        sourceRotation: 0,
++        lineRects: [[72, 700, 320, 716]],
++      },
++    })
++    .mockReturnValueOnce(secondCitation.promise);
++
++  const { rerender } = render(<PaperDetailPage />);
++  await waitFor(() => expect(layoutProps).toHaveBeenLastCalledWith(expect.objectContaining({
++    citationLocation: expect.objectContaining({ pageNo: 3 }),
++  })));
++
++  const callsBeforeSwitch = layoutProps.mock.calls.length;
++  citationId = "6302";
++  rerender(<PaperDetailPage />);
++
++  expect(layoutProps.mock.calls[callsBeforeSwitch]?.[0]).toEqual(expect.objectContaining({ citationLocation: null }));
++  await waitFor(() => expect(apiClient.getCitation).toHaveBeenCalledWith("6302"));
++  expect(layoutProps).toHaveBeenLastCalledWith(expect.objectContaining({ citationLocation: null }));
++});
+diff --git a/main/frontend/src/tests/qa-components.test.tsx b/main/frontend/src/tests/qa-components.test.tsx
+index 03ecd7cae..c8a0b0678 100644
+--- a/main/frontend/src/tests/qa-components.test.tsx
++++ b/main/frontend/src/tests/qa-components.test.tsx
+@@ -49,43 +49,66 @@ describe("CitationCard", () => {
+     expect(screen.getByText("第 3 页")).toBeTruthy();
+     expect(screen.queryByText(citation.quoteText)).toBeNull();
+ 
+     fireEvent.click(screen.getByRole("button", { name: /展开原文/ }));
+     expect(screen.getByText(citation.quoteText)).toBeTruthy();
+     expect(screen.getByRole("link", { name: "查看论文位置" }).getAttribute("href")).toBe(
+       "/papers/4001?page=3&paragraphId=7001&citationId=6301",
+     );
+   });
+ 
+-  it("loads bbox only on request and keeps ownership errors visible", async () => {
++  it("loads citation location only on request and keeps ownership errors visible", async () => {
+     vi.spyOn(apiClient, "getCitation").mockRejectedValueOnce({ code: "CITE_FORBIDDEN" });
+     render(<CitationCard citation={citation} />);
+ 
+     expect(apiClient.getCitation).not.toHaveBeenCalled();
+     fireEvent.click(screen.getByRole("button", { name: "加载完整定位" }));
+     expect(await screen.findByText("CITE_FORBIDDEN")).toBeTruthy();
+   });
+ 
+-  it("renders a nullable bbox as unavailable instead of crashing", async () => {
++  it("renders a nullable location as unavailable instead of crashing", async () => {
+     vi.spyOn(apiClient, "getCitation").mockResolvedValueOnce({
+       citationId: 6301,
+       quoteText: citation.quoteText,
+       paperId: 4001,
+       paperTitle: "attention.pdf",
+       paragraphId: 7001,
+       pageNo: 3,
+-      bbox: null,
++      location: null,
+     });
+     render(<CitationCard citation={citation} />);
+ 
+     fireEvent.click(screen.getByRole("button", { name: "加载完整定位" }));
+-    expect(await screen.findByText("定位坐标：暂无 bbox")).toBeTruthy();
++    expect(await screen.findByText("该引用暂无精确位置")).toBeTruthy();
++  });
++
++  it("reports an available location without exposing raw coordinates", async () => {
++    vi.spyOn(apiClient, "getCitation").mockResolvedValueOnce({
++      citationId: 6301,
++      quoteText: citation.quoteText,
++      paperId: 4001,
++      paperTitle: "attention.pdf",
++      paragraphId: 7001,
++      pageNo: 3,
++      location: {
++        pageNo: 3,
++        pageWidth: 600,
++        pageHeight: 840,
++        sourceRotation: 0,
++        lineRects: [[72, 700, 320, 716]],
++      },
++    });
++    render(<CitationCard citation={citation} />);
++
++    fireEvent.click(screen.getByRole("button", { name: "加载完整定位" }));
++    expect(await screen.findByText("已获取原文定位")).toBeTruthy();
++    expect(screen.queryByText(/72, 700/)).toBeNull();
+   });
+ });
+ 
+ describe("AnswerMessage", () => {
+   it("renders safe GFM tables, evidence, uncertainty, and citations", () => {
+     render(
+       <AnswerMessage
+         message={{
+           messageId: 6202,
+           role: "ASSISTANT",
+diff --git a/main/frontend/src/types/index.ts b/main/frontend/src/types/index.ts
+index 0d57e1cbf..fc997fd5a 100644
+--- a/main/frontend/src/types/index.ts
++++ b/main/frontend/src/types/index.ts
+@@ -234,22 +234,21 @@ export type QaAnswerResponse = {
+   suggestedPaperDirections: string[];
+ };
+ 
+ export type CitationDetail = {
+   citationId: Id;
+   quoteText: string;
+   paperId: Id;
+   paperTitle: string;
+   paragraphId: Id;
+   pageNo: number;
+-  location?: PdfLocation | null;
+-  bbox: number[] | null;
++  location: PdfLocation | null;
+ };
+ 
+ export type PdfLocation = {
+   pageNo: number;
+   pageWidth: number;
+   pageHeight: number;
+   sourceRotation: 0 | 90 | 180 | 270;
+   lineRects: number[][];
+ };
+ 

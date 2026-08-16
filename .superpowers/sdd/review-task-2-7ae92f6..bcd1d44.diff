@@ -1,0 +1,624 @@
+# Review package: 7ae92f6e6..bcd1d44b3
+
+## Commits
+bcd1d44b3 feat(backend): persist validated PDF locations
+
+## Files changed
+ ...61\345\212\250\346\226\207\346\241\243-v1.0.md" |   8 +-
+ .../paperx/paper/PaperParseCallbackRequest.java    |   2 +-
+ .../java/com/paperx/paper/PaperRepository.java     |  10 +-
+ .../main/java/com/paperx/paper/PdfLocation.java    |  12 ++
+ .../com/paperx/paper/PdfLocationValidator.java     |  44 +++++
+ .../main/resources/db/migration/V10__qa_schema.sql |   2 +-
+ .../db/migration/V7__paper_paragraphs.sql          |   2 +-
+ .../paperx/paper/PaperParseCallbackBboxTest.java   | 137 --------------
+ .../paper/PaperParseCallbackLocationTest.java      | 202 +++++++++++++++++++++
+ 9 files changed, 270 insertions(+), 149 deletions(-)
+
+## Diff
+diff --git "a/docs/TDD/\347\247\221\347\240\224\345\212\251\346\211\213AI-Agent-TDD\346\265\213\350\257\225\351\251\261\345\212\250\346\226\207\346\241\243-v1.0.md" "b/docs/TDD/\347\247\221\347\240\224\345\212\251\346\211\213AI-Agent-TDD\346\265\213\350\257\225\351\251\261\345\212\250\346\226\207\346\241\243-v1.0.md"
+index 7350b8160..eab92f1cc 100644
+--- "a/docs/TDD/\347\247\221\347\240\224\345\212\251\346\211\213AI-Agent-TDD\346\265\213\350\257\225\351\251\261\345\212\250\346\226\207\346\241\243-v1.0.md"
++++ "b/docs/TDD/\347\247\221\347\240\224\345\212\251\346\211\213AI-Agent-TDD\346\265\213\350\257\225\351\251\261\345\212\250\346\226\207\346\241\243-v1.0.md"
+@@ -277,21 +277,21 @@
+ | PAPER-INT-002 | 上传后发送 RabbitMQ 消息 | RabbitMQ 可用 | 上传 PDF | parse exchange 收到任务消息 | Integration | P0 |
+ | PAPER-E2E-001 | 前端上传进度和状态展示 | 用户登录 | 上传 PDF | 页面显示 processing，随后 success/failure | E2E | P0 |
+ | PAPER-E2E-002 | 论文列表筛选 | 知识库有多篇论文 | 按年份、关键词筛选 | 只显示匹配论文 | E2E | P1 |
+ 
+ ### 9.5 PDF 解析服务
+ 
+ | 编号 | 目标 | 前置条件 | 步骤 | 预期结果 | 类型 | 优先级 |
+ |---|---|---|---|---|---|---|
+ | PARSER-UNIT-001 | ParserProvider 接口稳定 | mock MinerU 输出 | 调用 parse | 返回 DocumentParseResult | Unit | P0 |
+ | PARSER-INT-001 | MinerU 解析正常论文 | 英文 AI 论文 fixture | 运行解析 | 输出 pages, blocks, paragraphs, tables, formulas | Integration | P0 |
+-| PARSER-INT-002 | 段落保留页码和 bbox | fixture 含多段落 | 解析 | 每个 paragraph 有 page_no 和 bbox | Integration | P0 |
++| PARSER-INT-002 | 段落保留页码和 location.lineRects | fixture 含多段落 | 解析 | 每个 paragraph 有 page_no 和 location.lineRects | Integration | P0 |
+ | PARSER-INT-003 | 扫描版 PDF 识别 | 扫描版 fixture | 解析 | parse_quality 标记 OCR_REQUIRED 或 LOW | Integration | P0 |
+ | PARSER-INT-004 | MinerU 失败进入 fallback | 模拟 MinerU 异常 | 解析 | PyMuPDF/pdfplumber fallback 执行 | Integration | P1 |
+ | PARSER-INT-005 | 表格和公式提取 | 含实验表格和公式 PDF | 解析 | 保存 table html 和 formula latex | Integration | P1 |
+ | PAPER-INT-003 | 解析失败状态回写 Java | Python 返回失败 | Java 查询任务 | paper_parse_tasks.status=FAILED | Integration | P0 |
+ 
+ ### 9.6 Embedding 与 Milvus
+ 
+ | 编号 | 目标 | 前置条件 | 步骤 | 预期结果 | 类型 | 优先级 |
+ |---|---|---|---|---|---|---|
+ | EMB-UNIT-001 | EmbeddingProvider 可替换 | 两个 mock provider | 切换 provider | 调用接口不变 | Unit | P0 |
+@@ -311,25 +311,25 @@
+ | QA-UNIT-001 | LangGraph 状态机节点完整 | 构造状态 | 执行 graph | 包含 retrieve, judge, answer/refuse, cite | Unit | P0 |
+ | QA-EVAL-001 | 回答结构完整 | Eval case | 运行回答 | 包含结论、依据、引用、不确定性、补充阅读、未找到证据 | Eval | P0 |
+ | QA-EVAL-002 | 多论文冲突处理 | 冲突论文 fixture | 提问 | 列不同观点和证据，不强行单结论 | Eval | P0 |
+ | QA-EVAL-003 | 合理推断标注 | 需要推断的问题 | 提问 | 包含推断标注句 | Eval | P0 |
+ | QA-E2E-001 | 前端聊天提问 | 用户登录并有论文 | 输入问题发送 | 页面展示回答、引用、证据充分度 | E2E | P0 |
+ 
+ ### 9.8 引用、溯源与 PDF 高亮
+ 
+ | 编号 | 目标 | 前置条件 | 步骤 | 预期结果 | 类型 | 优先级 |
+ |---|---|---|---|---|---|---|
+-| CITE-API-001 | 引用详情展开 | 已有回答引用 | GET citation | 返回论文标题、页码、段落、bbox | API | P0 |
++| CITE-API-001 | 引用详情展开 | 已有回答引用 | GET citation | 返回论文标题、页码、段落、location.lineRects | API | P0 |
+ | CITE-UNIT-001 | 关键结论必须绑定引用 | 构造回答结构 | 校验 | 无引用的关键结论校验失败 | Unit | P0 |
+ | CITE-INT-001 | citation 关联 paragraph | 已有 qa_citations | 查询关联 | paragraph_id 存在且归属同论文 | Integration | P0 |
+-| CITE-E2E-001 | 点击引用跳转 PDF | 前端回答含引用 | 点击引用 | PDF 打开对应页并高亮 bbox | E2E | P0 |
+-| CITE-E2E-002 | 引用高亮不串页 | 多页 PDF | 点击第 3 页引用 | 只在第 3 页高亮 | E2E | P0 |
++| CITE-E2E-001 | 点击引用跳转 PDF | 前端回答含引用 | 点击引用 | PDF 打开对应页并高亮 location.lineRects | E2E | P0 |
++| CITE-E2E-002 | 引用高亮不串页 | 多页 PDF | 点击第 3 页引用 | 只在第 3 页高亮 location.lineRects | E2E | P0 |
+ | EVAL-CITE-001 | 引用命中率评测 | 50 个专家问题 | 跑 Eval | 引用命中率 >= 85% | Eval | P0 |
+ 
+ ### 9.9 知识图谱
+ 
+ | 编号 | 目标 | 前置条件 | 步骤 | 预期结果 | 类型 | 优先级 |
+ |---|---|---|---|---|---|---|
+ | GRAPH-INT-001 | 生成论文关系图 | 多篇论文解析完成 | 构建图谱 | 生成方法继承、任务相似、数据集相同等边 | Integration | P0 |
+ | GRAPH-INT-002 | 生成主题聚类图 | 多篇论文含关键词 | 构建图谱 | 生成主题、论文、关键词节点 | Integration | P0 |
+ | GRAPH-INT-003 | 生成方法-任务-数据集图 | 论文结构化字段完整 | 构建图谱 | 存在方法、任务、数据集、论文节点 | Integration | P0 |
+ | GRAPH-API-001 | 查询图谱数据 | 图谱已生成 | GET graph | 返回 nodes, edges | API | P0 |
+diff --git a/main/backend/src/main/java/com/paperx/paper/PaperParseCallbackRequest.java b/main/backend/src/main/java/com/paperx/paper/PaperParseCallbackRequest.java
+index 0354d8068..f123320c6 100644
+--- a/main/backend/src/main/java/com/paperx/paper/PaperParseCallbackRequest.java
++++ b/main/backend/src/main/java/com/paperx/paper/PaperParseCallbackRequest.java
+@@ -9,13 +9,13 @@ public record PaperParseCallbackRequest(
+         List<PaperParseParagraphRequest> paragraphs,
+         String errorCode,
+         String errorMessage
+ ) {
+ }
+ 
+ record PaperParseParagraphRequest(
+         Integer pageNo,
+         Integer paragraphIndex,
+         String text,
+-        List<Double> bbox
++        PdfLocation location
+ ) {
+ }
+diff --git a/main/backend/src/main/java/com/paperx/paper/PaperRepository.java b/main/backend/src/main/java/com/paperx/paper/PaperRepository.java
+index 55189d12d..3ae2b8215 100644
+--- a/main/backend/src/main/java/com/paperx/paper/PaperRepository.java
++++ b/main/backend/src/main/java/com/paperx/paper/PaperRepository.java
+@@ -4,21 +4,20 @@ import org.springframework.jdbc.core.JdbcTemplate;
+ import org.springframework.jdbc.support.GeneratedKeyHolder;
+ import org.springframework.jdbc.support.KeyHolder;
+ import org.springframework.stereotype.Repository;
+ import org.springframework.transaction.annotation.Propagation;
+ import org.springframework.transaction.annotation.Transactional;
+ 
+ import java.sql.PreparedStatement;
+ import java.sql.Statement;
+ import com.fasterxml.jackson.databind.ObjectMapper;
+ import java.sql.Types;
+-import java.sql.Types;
+ import java.util.ArrayList;
+ import java.util.Collections;
+ import java.util.List;
+ import java.util.Optional;
+ import java.util.stream.Collectors;
+ 
+ @Repository
+ public class PaperRepository {
+     private final JdbcTemplate jdbcTemplate;
+     private final ObjectMapper objectMapper;
+@@ -394,33 +393,34 @@ public class PaperRepository {
+ 
+     public Long findPaperIdByTaskId(Long taskId) {
+         return jdbcTemplate.query(
+                 "select paper_id from paper_parse_tasks where id = ?",
+                 (rs, rowNum) -> rs.getLong("paper_id"),
+                 taskId
+         ).stream().findFirst().orElseThrow(() -> new IllegalArgumentException("Parse task not found."));
+     }
+ 
+     private void replaceParagraphs(Long paperId, List<PaperParseParagraphRequest> paragraphs) {
++        paragraphs.forEach(paragraph -> PdfLocationValidator.validate(paragraph.location(), paragraph.pageNo()));
+         jdbcTemplate.update("delete from paper_paragraphs where paper_id = ?", paperId);
+         jdbcTemplate.batchUpdate(
+-                "insert into paper_paragraphs (paper_id, page_no, paragraph_index, text, bbox_json, created_at) values (?, ?, ?, ?, ?, current_timestamp)",
++                "insert into paper_paragraphs (paper_id, page_no, paragraph_index, text, location_json, created_at) values (?, ?, ?, ?, ?, current_timestamp)",
+                 paragraphs,
+                 100,
+                 (statement, paragraph) -> {
+                     statement.setLong(1, paperId);
+                     statement.setInt(2, paragraph.pageNo());
+                     statement.setInt(3, paragraph.paragraphIndex());
+                     statement.setString(4, paragraph.text());
+-                    if (paragraph.bbox() == null) {
++                    if (paragraph.location() == null) {
+                         statement.setNull(5, Types.OTHER);
+                     } else {
+                         try {
+-                            statement.setString(5, objectMapper.writeValueAsString(paragraph.bbox()));
++                            statement.setString(5, objectMapper.writeValueAsString(paragraph.location()));
+                         } catch (com.fasterxml.jackson.core.JsonProcessingException ex) {
+-                            throw new IllegalStateException("Failed to serialize bbox for paragraph.", ex);
++                            throw new IllegalStateException("Failed to serialize location for paragraph.", ex);
+                         }
+                     }
+                 }
+         );
+     }
+ }
+diff --git a/main/backend/src/main/java/com/paperx/paper/PdfLocation.java b/main/backend/src/main/java/com/paperx/paper/PdfLocation.java
+new file mode 100644
+index 000000000..473272d5e
+--- /dev/null
++++ b/main/backend/src/main/java/com/paperx/paper/PdfLocation.java
+@@ -0,0 +1,12 @@
++package com.paperx.paper;
++
++import java.util.List;
++
++public record PdfLocation(
++        Integer pageNo,
++        Double pageWidth,
++        Double pageHeight,
++        Integer sourceRotation,
++        List<List<Double>> lineRects
++) {
++}
+diff --git a/main/backend/src/main/java/com/paperx/paper/PdfLocationValidator.java b/main/backend/src/main/java/com/paperx/paper/PdfLocationValidator.java
+new file mode 100644
+index 000000000..899467936
+--- /dev/null
++++ b/main/backend/src/main/java/com/paperx/paper/PdfLocationValidator.java
+@@ -0,0 +1,44 @@
++package com.paperx.paper;
++
++import java.util.List;
++import java.util.Set;
++
++public final class PdfLocationValidator {
++    private static final Set<Integer> VALID_ROTATIONS = Set.of(0, 90, 180, 270);
++
++    private PdfLocationValidator() {
++    }
++
++    public static void validate(PdfLocation location, int paragraphPageNo) {
++        if (location == null) {
++            return;
++        }
++        require(location.pageNo() != null && location.pageNo() == paragraphPageNo);
++        require(finitePositive(location.pageWidth()) && finitePositive(location.pageHeight()));
++        require(location.sourceRotation() != null && VALID_ROTATIONS.contains(location.sourceRotation()));
++        require(location.lineRects() != null && !location.lineRects().isEmpty());
++        for (List<Double> rect : location.lineRects()) {
++            require(rect != null && rect.size() == 4 && rect.stream().allMatch(PdfLocationValidator::finite));
++            double x0 = rect.get(0);
++            double y0 = rect.get(1);
++            double x1 = rect.get(2);
++            double y1 = rect.get(3);
++            require(x0 >= 0 && y0 >= 0 && x1 > x0 && y1 > y0);
++            require(x1 <= location.pageWidth() && y1 <= location.pageHeight());
++        }
++    }
++
++    private static boolean finitePositive(Double value) {
++        return finite(value) && value > 0;
++    }
++
++    private static boolean finite(Double value) {
++        return value != null && Double.isFinite(value);
++    }
++
++    private static void require(boolean condition) {
++        if (!condition) {
++            throw new IllegalArgumentException("PDF location is invalid.");
++        }
++    }
++}
+diff --git a/main/backend/src/main/resources/db/migration/V10__qa_schema.sql b/main/backend/src/main/resources/db/migration/V10__qa_schema.sql
+index 686162cc0..4ceaea1e1 100644
+--- a/main/backend/src/main/resources/db/migration/V10__qa_schema.sql
++++ b/main/backend/src/main/resources/db/migration/V10__qa_schema.sql
+@@ -25,21 +25,21 @@ create table qa_messages (
+     index idx_qa_messages_session_created (session_id, created_at, id)
+ );
+ 
+ create table qa_citations (
+     id bigint primary key auto_increment,
+     message_id bigint not null,
+     paper_id bigint not null,
+     paragraph_id bigint not null,
+     page_no int not null,
+     quote_text text not null,
+-    bbox_json json null,
++    location_json json null,
+     support_claim text not null,
+     citation_label varchar(20) not null,
+     constraint fk_qa_citations_message foreign key (message_id) references qa_messages (id) on delete cascade,
+     constraint fk_qa_citations_paper foreign key (paper_id) references papers (id) on delete cascade,
+     constraint fk_qa_citations_paragraph foreign key (paragraph_id) references paper_paragraphs (id) on delete cascade,
+     constraint uq_qa_citations_message_label unique (message_id, citation_label)
+ );
+ 
+ create table retrieval_records (
+     id bigint primary key auto_increment,
+diff --git a/main/backend/src/main/resources/db/migration/V7__paper_paragraphs.sql b/main/backend/src/main/resources/db/migration/V7__paper_paragraphs.sql
+index e4bf20f12..6f6c96a14 100644
+--- a/main/backend/src/main/resources/db/migration/V7__paper_paragraphs.sql
++++ b/main/backend/src/main/resources/db/migration/V7__paper_paragraphs.sql
+@@ -1,13 +1,13 @@
+ create table paper_paragraphs (
+     id bigint primary key auto_increment,
+     paper_id bigint not null,
+     page_no int not null,
+     paragraph_index int not null,
+     text text not null,
+-    bbox_json json null,
++    location_json json null,
+     token_count int null,
+     chunk_id varchar(120) null,
+     created_at timestamp not null default current_timestamp,
+     constraint fk_paper_paragraphs_paper foreign key (paper_id) references papers (id),
+     constraint uq_paper_paragraphs_position unique (paper_id, page_no, paragraph_index)
+ );
+diff --git a/main/backend/src/test/java/com/paperx/paper/PaperParseCallbackBboxTest.java b/main/backend/src/test/java/com/paperx/paper/PaperParseCallbackBboxTest.java
+deleted file mode 100644
+index 8ddb71cf5..000000000
+--- a/main/backend/src/test/java/com/paperx/paper/PaperParseCallbackBboxTest.java
++++ /dev/null
+@@ -1,137 +0,0 @@
+-package com.paperx.paper;
+-
+-import com.fasterxml.jackson.databind.ObjectMapper;
+-import org.junit.jupiter.api.BeforeEach;
+-import org.junit.jupiter.api.Test;
+-import org.springframework.amqp.rabbit.core.RabbitTemplate;
+-import org.springframework.beans.factory.annotation.Autowired;
+-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+-import org.springframework.boot.test.context.SpringBootTest;
+-import org.springframework.boot.test.mock.mockito.MockBean;
+-import org.springframework.http.MediaType;
+-import org.springframework.jdbc.core.JdbcTemplate;
+-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+-import org.springframework.test.context.ActiveProfiles;
+-import org.springframework.test.web.servlet.MockMvc;
+-
+-import java.util.HashMap;
+-import java.util.List;
+-import java.util.Map;
+-
+-import static org.assertj.core.api.Assertions.assertThat;
+-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+-
+-@SpringBootTest
+-@AutoConfigureMockMvc
+-@ActiveProfiles("test")
+-class PaperParseCallbackBboxTest {
+-
+-    private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
+-
+-    @Autowired MockMvc mockMvc;
+-    @Autowired ObjectMapper objectMapper;
+-    @Autowired JdbcTemplate jdbcTemplate;
+-    @MockBean RabbitTemplate rabbitTemplate;
+-
+-    @BeforeEach
+-    void setUp() {
+-        jdbcTemplate.update("delete from paper_paragraphs");
+-        jdbcTemplate.update("delete from paper_parse_tasks");
+-        jdbcTemplate.update("delete from papers");
+-        jdbcTemplate.update("delete from graph_nodes");
+-        jdbcTemplate.update("delete from graph_edges");
+-        jdbcTemplate.update("delete from knowledge_bases");
+-        jdbcTemplate.update("delete from user_roles");
+-        jdbcTemplate.update("delete from login_sessions");
+-        jdbcTemplate.update("delete from roles");
+-        jdbcTemplate.update("delete from deletion_checks");
+-        jdbcTemplate.update("delete from deletion_jobs");
+-        jdbcTemplate.update("delete from users");
+-
+-        jdbcTemplate.update(
+-                "insert into users (id, username, password_hash, status, paid_enabled, whitelist_enabled, created_at) values (?, ?, ?, ?, ?, ?, current_timestamp)",
+-                1001L, "demo", passwordEncoder.encode("password123"), "ENABLED", true, true);
+-        jdbcTemplate.update("insert into roles (id, code, name) values (?, ?, ?)", 2001L, "USER", "User");
+-        jdbcTemplate.update("insert into user_roles (user_id, role_id) values (?, ?)", 1001L, 2001L);
+-        jdbcTemplate.update(
+-                """
+-                        insert into knowledge_bases
+-                        (id, owner_id, name, research_area, description, tags_json, visibility, domain, created_at, updated_at)
+-                        values (?, ?, ?, ?, ?, ?, ?, ?, current_timestamp, current_timestamp)
+-                        """,
+-                3001L, 1001L, "LLM Papers", "NLP", "Owned by demo", "[\"llm\"]", "PRIVATE", "computer-science");
+-        jdbcTemplate.update(
+-                """
+-                        insert into papers
+-                        (id, knowledge_base_id, owner_id, original_filename, object_key, content_type, file_size, status, created_at)
+-                        values (?, ?, ?, ?, ?, ?, ?, ?, current_timestamp)
+-                        """,
+-                4001L, 3001L, 1001L, "sample.pdf", "knowledge-bases/3001/papers/test/sample.pdf", "application/pdf", 100L, "PROCESSING");
+-        jdbcTemplate.update(
+-                "insert into paper_parse_tasks (id, paper_id, status, created_at) values (?, ?, ?, current_timestamp)",
+-                5001L, 4001L, "PENDING");
+-    }
+-
+-    @Test
+-    void successCallbackPersistsBboxJsonForEachParagraph() throws Exception {
+-        Map<String, Object> first = new HashMap<>();
+-        first.put("pageNo", 1);
+-        first.put("paragraphIndex", 0);
+-        first.put("text", "First paragraph.");
+-        first.put("bbox", List.of(100.0, 200.0, 300.0, 400.0));
+-        Map<String, Object> second = new HashMap<>();
+-        second.put("pageNo", 2);
+-        second.put("paragraphIndex", 0);
+-        second.put("text", "Second paragraph.");
+-        second.put("bbox", List.of(150.0, 250.0, 350.0, 450.0));
+-
+-        Map<String, Object> body = new HashMap<>();
+-        body.put("status", "SUCCEEDED");
+-        body.put("pageCount", 2);
+-        body.put("paragraphCount", 2);
+-        body.put("paragraphs", List.of(first, second));
+-
+-        mockMvc.perform(post("/api/v1/internal/paper-parse-tasks/{taskId}/callback", 5001L)
+-                        .header("X-PaperX-Internal-Token", "test-internal-token")
+-                        .contentType(MediaType.APPLICATION_JSON)
+-                        .content(objectMapper.writeValueAsString(body)))
+-                .andExpect(status().isOk());
+-
+-        String firstBbox = jdbcTemplate.queryForObject(
+-                "select bbox_json from paper_paragraphs where paper_id = 4001 and page_no = 1",
+-                String.class);
+-        assertThat(firstBbox).contains("100.0").contains("200.0").contains("300.0").contains("400.0");
+-
+-        String secondBbox = jdbcTemplate.queryForObject(
+-                "select bbox_json from paper_paragraphs where paper_id = 4001 and page_no = 2",
+-                String.class);
+-        assertThat(secondBbox).contains("150.0").contains("250.0").contains("350.0").contains("450.0");
+-    }
+-
+-    @Test
+-    void successCallbackAcceptsNullBboxAndStoresJsonNull() throws Exception {
+-        Map<String, Object> paragraph = new HashMap<>();
+-        paragraph.put("pageNo", 1);
+-        paragraph.put("paragraphIndex", 0);
+-        paragraph.put("text", "Paragraph without bbox.");
+-        paragraph.put("bbox", null);
+-
+-        Map<String, Object> body = new HashMap<>();
+-        body.put("status", "SUCCEEDED");
+-        body.put("pageCount", 1);
+-        body.put("paragraphCount", 1);
+-        body.put("paragraphs", List.of(paragraph));
+-
+-        mockMvc.perform(post("/api/v1/internal/paper-parse-tasks/{taskId}/callback", 5001L)
+-                        .header("X-PaperX-Internal-Token", "test-internal-token")
+-                        .contentType(MediaType.APPLICATION_JSON)
+-                        .content(objectMapper.writeValueAsString(body)))
+-                .andExpect(status().isOk());
+-
+-        Object firstBbox = jdbcTemplate.queryForObject(
+-                "select bbox_json from paper_paragraphs where paper_id = 4001",
+-                Object.class);
+-        assertThat(firstBbox).isNull();
+-    }
+-}
+\ No newline at end of file
+diff --git a/main/backend/src/test/java/com/paperx/paper/PaperParseCallbackLocationTest.java b/main/backend/src/test/java/com/paperx/paper/PaperParseCallbackLocationTest.java
+new file mode 100644
+index 000000000..ec2b56761
+--- /dev/null
++++ b/main/backend/src/test/java/com/paperx/paper/PaperParseCallbackLocationTest.java
+@@ -0,0 +1,202 @@
++package com.paperx.paper;
++
++import com.fasterxml.jackson.databind.JsonNode;
++import com.fasterxml.jackson.databind.ObjectMapper;
++import org.junit.jupiter.api.BeforeEach;
++import org.junit.jupiter.api.Test;
++import org.junit.jupiter.params.ParameterizedTest;
++import org.junit.jupiter.params.provider.Arguments;
++import org.junit.jupiter.params.provider.MethodSource;
++import org.springframework.amqp.rabbit.core.RabbitTemplate;
++import org.springframework.beans.factory.annotation.Autowired;
++import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
++import org.springframework.boot.test.context.SpringBootTest;
++import org.springframework.boot.test.mock.mockito.MockBean;
++import org.springframework.http.MediaType;
++import org.springframework.jdbc.core.JdbcTemplate;
++import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
++import org.springframework.test.context.ActiveProfiles;
++import org.springframework.test.web.servlet.MockMvc;
++
++import java.util.ArrayList;
++import java.util.HashMap;
++import java.util.List;
++import java.util.Map;
++import java.util.stream.Stream;
++
++import static org.assertj.core.api.Assertions.assertThat;
++import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
++import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
++import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
++
++@SpringBootTest
++@AutoConfigureMockMvc
++@ActiveProfiles("test")
++class PaperParseCallbackLocationTest {
++
++    private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
++
++    @Autowired MockMvc mockMvc;
++    @Autowired ObjectMapper objectMapper;
++    @Autowired JdbcTemplate jdbcTemplate;
++    @MockBean RabbitTemplate rabbitTemplate;
++
++    @BeforeEach
++    void setUp() {
++        jdbcTemplate.update("delete from paper_paragraphs");
++        jdbcTemplate.update("delete from paper_parse_tasks");
++        jdbcTemplate.update("delete from papers");
++        jdbcTemplate.update("delete from graph_nodes");
++        jdbcTemplate.update("delete from graph_edges");
++        jdbcTemplate.update("delete from knowledge_bases");
++        jdbcTemplate.update("delete from user_roles");
++        jdbcTemplate.update("delete from login_sessions");
++        jdbcTemplate.update("delete from roles");
++        jdbcTemplate.update("delete from deletion_checks");
++        jdbcTemplate.update("delete from deletion_jobs");
++        jdbcTemplate.update("delete from users");
++
++        jdbcTemplate.update(
++                "insert into users (id, username, password_hash, status, paid_enabled, whitelist_enabled, created_at) values (?, ?, ?, ?, ?, ?, current_timestamp)",
++                1001L, "demo", passwordEncoder.encode("password123"), "ENABLED", true, true);
++        jdbcTemplate.update("insert into roles (id, code, name) values (?, ?, ?)", 2001L, "USER", "User");
++        jdbcTemplate.update("insert into user_roles (user_id, role_id) values (?, ?)", 1001L, 2001L);
++        jdbcTemplate.update(
++                """
++                        insert into knowledge_bases
++                        (id, owner_id, name, research_area, description, tags_json, visibility, domain, created_at, updated_at)
++                        values (?, ?, ?, ?, ?, ?, ?, ?, current_timestamp, current_timestamp)
++                        """,
++                3001L, 1001L, "LLM Papers", "NLP", "Owned by demo", "[\"llm\"]", "PRIVATE", "computer-science");
++        jdbcTemplate.update(
++                """
++                        insert into papers
++                        (id, knowledge_base_id, owner_id, original_filename, object_key, content_type, file_size, status, created_at)
++                        values (?, ?, ?, ?, ?, ?, ?, ?, current_timestamp)
++                        """,
++                4001L, 3001L, 1001L, "sample.pdf", "knowledge-bases/3001/papers/test/sample.pdf", "application/pdf", 100L, "PROCESSING");
++        jdbcTemplate.update(
++                "insert into paper_parse_tasks (id, paper_id, status, created_at) values (?, ?, ?, current_timestamp)",
++                5001L, 4001L, "PENDING");
++    }
++
++    @Test
++    void successCallbackPersistsSubmittedLocationTree() throws Exception {
++        Map<String, Object> location = validLocation();
++
++        callback(location)
++                .andExpect(status().isOk());
++
++        String stored = jdbcTemplate.queryForObject(
++                "select location_json from paper_paragraphs where paper_id = 4001",
++                String.class);
++        JsonNode storedTree = objectMapper.readTree(stored);
++        assertThat(storedTree).isEqualTo(objectMapper.valueToTree(location));
++    }
++
++    @Test
++    void successCallbackAcceptsNullLocationAndStoresJsonNull() throws Exception {
++        callback(null)
++                .andExpect(status().isOk());
++
++        Object stored = jdbcTemplate.queryForObject(
++                "select location_json from paper_paragraphs where paper_id = 4001",
++                Object.class);
++        assertThat(stored).isNull();
++    }
++
++    @ParameterizedTest(name = "rejects {0}")
++    @MethodSource("invalidLocations")
++    void successCallbackRejectsInvalidLocation(String ignored, Map<String, Object> location) throws Exception {
++        callback(location)
++                .andExpect(status().isBadRequest())
++                .andExpect(jsonPath("$.code").value("REQUEST_INVALID"));
++
++        Integer paragraphCount = jdbcTemplate.queryForObject(
++                "select count(*) from paper_paragraphs where paper_id = 4001",
++                Integer.class);
++        assertThat(paragraphCount).isZero();
++    }
++
++    @Test
++    void blankSchemaContainsOnlyLocationJsonColumns() {
++        Integer locationColumns = jdbcTemplate.queryForObject(
++                """
++                        select count(*) from information_schema.columns
++                        where table_schema = database()
++                          and table_name in ('paper_paragraphs', 'qa_citations')
++                          and column_name = 'location_json'
++                        """,
++                Integer.class);
++        Integer bboxColumns = jdbcTemplate.queryForObject(
++                """
++                        select count(*) from information_schema.columns
++                        where table_schema = database()
++                          and table_name in ('paper_paragraphs', 'qa_citations')
++                          and column_name = 'bbox_json'
++                        """,
++                Integer.class);
++
++        assertThat(locationColumns).isEqualTo(2);
++        assertThat(bboxColumns).isZero();
++    }
++
++    private org.springframework.test.web.servlet.ResultActions callback(Map<String, Object> location) throws Exception {
++        Map<String, Object> paragraph = new HashMap<>();
++        paragraph.put("pageNo", 1);
++        paragraph.put("paragraphIndex", 0);
++        paragraph.put("text", "First paragraph.");
++        paragraph.put("location", location);
++        return mockMvc.perform(post("/api/v1/internal/paper-parse-tasks/{taskId}/callback", 5001L)
++                .header("X-PaperX-Internal-Token", "test-internal-token")
++                .contentType(MediaType.APPLICATION_JSON)
++                .content(objectMapper.writeValueAsString(Map.of(
++                        "status", "SUCCEEDED",
++                        "pageCount", 1,
++                        "paragraphCount", 1,
++                        "paragraphs", List.of(paragraph)
++                ))));
++    }
++
++    private static Stream<Arguments> invalidLocations() {
++        return Stream.of(
++                Arguments.of("page mismatch", locationWith("pageNo", 2)),
++                Arguments.of("non-positive page width", locationWith("pageWidth", 0.0)),
++                Arguments.of("non-positive page height", locationWith("pageHeight", -1.0)),
++                Arguments.of("unsupported rotation", locationWith("sourceRotation", 45)),
++                Arguments.of("NaN coordinate", locationWithRectValue(0, Double.NaN)),
++                Arguments.of("infinite coordinate", locationWithRectValue(1, Double.POSITIVE_INFINITY)),
++                Arguments.of("rectangle length other than four", locationWith("lineRects", List.of(List.of(72.0, 700.0, 300.0)))),
++                Arguments.of("reverse edges", locationWith("lineRects", List.of(List.of(300.0, 700.0, 72.0, 714.0)))),
++                Arguments.of("negative coordinate", locationWith("lineRects", List.of(List.of(-1.0, 700.0, 300.0, 714.0)))),
++                Arguments.of("x beyond page width", locationWith("lineRects", List.of(List.of(72.0, 700.0, 613.0, 714.0)))),
++                Arguments.of("y beyond page height", locationWith("lineRects", List.of(List.of(72.0, 700.0, 300.0, 793.0))))
++        );
++    }
++
++    private static Map<String, Object> validLocation() {
++        Map<String, Object> location = new HashMap<>();
++        location.put("pageNo", 1);
++        location.put("pageWidth", 612.0);
++        location.put("pageHeight", 792.0);
++        location.put("sourceRotation", 0);
++        location.put("lineRects", List.of(
++                List.of(72.0, 700.0, 300.0, 714.0),
++                List.of(72.0, 682.0, 250.0, 696.0)));
++        return location;
++    }
++
++    private static Map<String, Object> locationWith(String field, Object value) {
++        Map<String, Object> location = validLocation();
++        location.put(field, value);
++        return location;
++    }
++
++    private static Map<String, Object> locationWithRectValue(int index, double value) {
++        Map<String, Object> location = validLocation();
++        List<Double> rect = new ArrayList<>(List.of(72.0, 700.0, 300.0, 714.0));
++        rect.set(index, value);
++        location.put("lineRects", List.of(rect));
++        return location;
++    }
++}

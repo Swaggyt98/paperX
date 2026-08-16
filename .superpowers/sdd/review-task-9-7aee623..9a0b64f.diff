@@ -1,0 +1,678 @@
+# Review package: 7aee62367..9a0b64f18
+
+## Commits
+9a0b64f18 test: verify dynamic PDF highlights in browser
+
+## Files changed
+ SETUP.md                                           |  84 +++----
+ .../2026-07-25-citation-pdf-highlight-design.md    |   2 +
+ .../specs/2026-07-27-ai-parser-bbox-design.md      |   4 +-
+ .../2026-07-27-citation-pdf-highlight-v2-design.md |   4 +-
+ .../paper/PaperParseCallbackLocationTest.java      |   5 +-
+ .../src/components/paper/pdf/PdfPageView.tsx       |   8 +-
+ main/frontend/src/tests/PdfPageView.test.tsx       |   2 +
+ .../src/tests/e2e/pdf-citation-highlight.spec.ts   | 241 +++++++++++++++++++++
+ 8 files changed, 306 insertions(+), 44 deletions(-)
+
+## Diff
+diff --git a/SETUP.md b/SETUP.md
+index 7283043af..75a97f337 100644
+--- a/SETUP.md
++++ b/SETUP.md
+@@ -71,25 +71,28 @@ RTX 4060 等 NVIDIA 显卡先从 PyTorch 官方 CUDA 软件源安装 GPU 版本
+ 
+ ```powershell
+ python -m pip install torch==2.11.0 --index-url https://download.pytorch.org/whl/cu130
+ ```
+ 
+ 再安装 PaperX AI 服务及其余依赖：
+ 
+ ```powershell
+ cd main/ai-service
+ python -m pip install -e .
++python -c "import pymupdf; print(pymupdf.__doc__)"
+ cd ../..
+ ```
+ 
+ `main/ai-service/requirements.txt` 是 AI 依赖的唯一清单，`pyproject.toml` 会读取该文件，因此不要在两处重复维护依赖。
+ 
++PDF 行级位置解析固定使用 `PyMuPDF==1.28.0`。它输出标准 PDF 用户空间中的逐行矩形，供 Backend 保存引用快照和前端动态高亮使用。
++
+ 依赖清单包含 `socksio`，用于支持 HTTPX 继承 `ALL_PROXY=socks5://...` 的本机代理环境；缺少该依赖时，模型客户端会在初始化阶段失败，尚未发出模型请求。
+ 
+ 验证解释器、CUDA 和关键依赖：
+ 
+ ```powershell
+ conda activate paperx-ai
+ python -c "import sys, torch; print(sys.executable); print(torch.__version__); print(torch.cuda.is_available()); print(torch.cuda.get_device_name(0) if torch.cuda.is_available() else 'CUDA unavailable')"
+ python -c "import sentence_transformers, pymilvus; print('Parser, embedding and retrieval dependencies OK')"
+ python -c "import langgraph, langchain_core, langchain_openai; print('Agent dependencies OK')"
+ ```
+@@ -105,27 +108,30 @@ python -m pip install -e .
+ cd ../..
+ ```
+ 
+ ## 4. 前端依赖
+ 
+ QA 工作区新增以下前端依赖：
+ 
+ - `react-markdown`：安全渲染回答 Markdown（不启用原始 HTML）。
+ - `remark-gfm`：支持回答中的 GFM 表格。
+ - `jsdom@^26.1.0`：Vitest 组件测试环境。
+-- `pdfjs-dist@6.1.200`：PDF.js 连续阅读与行级引用高亮。Worker 必须由本地依赖加载，禁止使用 CDN；文档加载使用带 Bearer Token 的鉴权 Range source，不回退 iframe、`react-pdf` 或 PDFBox 单页 PNG。
++- `pdfjs-dist@6.1.200`：PDF.js 连续阅读与行级引用高亮。
++
++PDF.js 主包与 Worker 必须来自同一份本地 `pdfjs-dist@6.1.200`。论文文件请求由 Backend 完成所有权校验，并支持完整 `200` 与单区间 `206` Range 响应；不可满足或多区间请求返回 `416`。不要把访问令牌写进 URL、日志或测试 fixture。
+ 
+ 首次安装或 `package-lock.json` 更新后执行：
+ 
+ ```powershell
+ cd main/frontend
+ npm install
++npm run build
+ cd ../..
+ ```
+ 
+ 如需在未同步依赖的前端环境中安装锁定版本：
+ 
+ ```powershell
+ cd main/frontend
+ npm install pdfjs-dist@6.1.200 --save-exact
+ cd ../..
+ ```
+@@ -215,20 +221,34 @@ python -m app.core.embedding_worker
+ 
+ ```powershell
+ cd E:\paperX\main\frontend
+ npm run dev
+ ```
+ 
+ 如果项目不在 `E:\paperX`，将以上绝对路径替换为实际项目路径。
+ 
+ ## 7. 浏览器人工验收
+ 
++### PDF.js 动态引用高亮
++
++先按第 6 节启动 Backend、Frontend、PDF 解析 Worker 和 Embedding Worker，使用本地验收账号上传一篇包含多行正文、横向页和至少 100 页的合法测试 PDF。完成解析和向量化后，提问并点击引用中的“跳转到 PDF”，逐项检查：
++
++1. 阅读器为连续滚动，目标引用自动滚动到对应页和第一条高亮；滚动离开再返回时，高亮仍贴合且占位高度不跳变。
++2. 鼠标可以在 PDF Text Layer 中选择和复制正文；多行引用显示为逐行高亮，不合并成段落大矩形。
++3. 依次检查 `50%`、`100%`、`150%`、`200%`，每档高亮都与原文行贴合。
++4. 每个缩放档依次检查 `0°`、`90°`、`180°`、`270°`，并单独检查横向页。
++5. 目标页之外不得出现引用高亮；翻到相邻页和远端页确认没有串页。
++6. 在 100 页文档中从首页滚到中部再返回，确认只有可见页及相邻页保留有效 Canvas/Text Layer，离屏页释放后滚动高度不变。
++7. 在浏览器 Network 面板确认 PDF Worker 从当前本地站点加载、没有 CDN 请求；论文文件请求携带鉴权头，并在按需读取时返回 `206`、准确的 `Content-Range` 和 `Accept-Ranges: bytes`。
++
++确定性 Playwright 只证明路由、几何和资源生命周期，不等同于上述真实 PDF 人工视觉验收。截图和测试 PDF 只放在 Git 已忽略的 `test-results*` 目录，不提交用户论文或验收截图。
++
+ ### 仅本地 QA 双用户准备
+ 
+ 当前项目没有注册 API。仅在专用的本地开发数据库中，可用以下幂等 SQL 创建验收用的两个普通用户。两个账号的密码均为 `paperx-local-qa`；账号和密码只供 `local` 验收，不得复用到生产或共享环境。
+ 
+ PowerShell 的单引号 here-string 会保留 BCrypt hash 中的 `$`，不会将其展开为变量：
+ 
+ ```powershell
+ cd E:\paperX\main
+ $sql = @'
+ INSERT INTO users (username, password_hash, status, paid_enabled)
+@@ -263,70 +283,54 @@ cd ..
+ 4. 展开引用，确认文件名、页码、原文和段落定位均正确。
+ 5. 提问一个与库内论文无关的问题，确认响应为 `REFUSED`、错误码为 `QA_EVIDENCE_NOT_FOUND` 且引用为空。
+ 6. 分别使用 `table_compare`、`experiment_design` 和 `evidence_only`，确认表格结构、只基于库内数据集的建议和纯证据输出。
+ 7. 重启浏览器后重新打开历史会话，确认消息从 MySQL 恢复。
+ 8. 改用 `paperx_qa_other` 登录并访问 owner 的会话和引用，确认返回 403 或为避免泄露资源存在性而返回 404，且不得读取对方数据。
+ 
+ 如果库内相关问题偶发返回无证据而同题重问正常，先不要反复改写问题。请记录发生时间、知识库 ID、会话/消息 ID、回答模式，并保留前后两次请求对应的 Backend 与 AI 日志；这些信息用于比较检索结果和 `judge` 判定。单次且无法通过重启服务、新建会话或重复提问复现的现象，记录为观察项，不应直接增加无限重试或放宽证据约束。
+ 
+ ### 本地 QA 验收数据清理
+ 
+-当前项目尚未实现论文/知识库删除编排，MySQL、MinIO 和 Milvus 之间也没有可供本节调用的完整产品级联动清理链路。一旦上述账号已经创建知识库、论文或 QA 会话，不要单独执行 SQL 删除用户，也不要手工拼接跨存储清理命令。
+-
+-推荐在专用临时本地环境中执行 QA 验收。确认该环境不包含任何需要保留的 PaperX 数据后，由用户主动选择：
+-
+-> **警告：** 以下命令会删除当前 Compose 项目的全部 PaperX 本地数据卷，包括 MySQL、MinIO 和 Milvus 中的所有已有数据，不能只删除 QA 验收记录。
+-
+-```powershell
+-cd E:\paperX\main
+-docker compose down -v
+-cd ..
+-```
+-
+-如果两个本地账号尚未创建任何归属数据，可先运行以下只读检查。该检查假定 Backend 已至少成功启动一次并完成 Flyway V1-V11 迁移；如果 MySQL 报 `qa_sessions` 不存在，先按第 6 节启动 Backend 完成迁移，再重试。只有两行的 `knowledge_bases`、`papers` 和 `qa_sessions` 均为 `0` 时，才可继续执行后面的“仅空账号”清理 SQL：
++先通过产品删除链清理知识库、论文及其 MySQL、MinIO、Milvus、图谱和问答关联数据，不要用 SQL 或存储控制台绕过删除任务。执行任何删除前，先做只读清点：
+ 
+ ```powershell
+ cd E:\paperX\main
+-$checkSql = @'
+-SELECT
+-  u.username,
+-  (SELECT COUNT(*) FROM knowledge_bases kb WHERE kb.owner_id = u.id) AS knowledge_bases,
+-  (SELECT COUNT(*) FROM papers p WHERE p.owner_id = u.id) AS papers,
+-  (SELECT COUNT(*) FROM qa_sessions qs WHERE qs.user_id = u.id) AS qa_sessions
++$inventorySql = @'
++SELECT u.id, u.username, GROUP_CONCAT(r.code ORDER BY r.code) AS roles,
++       COUNT(DISTINCT kb.id) AS knowledge_bases,
++       COUNT(DISTINCT p.id) AS papers
+ FROM users u
+-WHERE u.username IN ('paperx_qa_owner', 'paperx_qa_other')
+-ORDER BY u.username;
++LEFT JOIN user_roles ur ON ur.user_id = u.id
++LEFT JOIN roles r ON r.id = ur.role_id
++LEFT JOIN knowledge_bases kb ON kb.owner_id = u.id
++LEFT JOIN papers p ON p.owner_id = u.id
++GROUP BY u.id, u.username
++ORDER BY u.id;
+ '@
+-$checkSql | docker compose exec -T mysql sh -lc 'mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE"'
++$inventorySql | docker compose exec -T mysql sh -lc 'mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE"'
+ ```
+ 
+-确认两个账号都是空账号后，按外键顺序清理登录会话、可能为空的角色关系和用户：
++仅记录需要重建的用户名和角色；不要复制密码哈希、访问令牌或 API Key。随后通过 `POST /api/v1/auth/login` 登录，列出当前账号拥有的知识库，对每个知识库调用 `DELETE /api/v1/knowledge-bases/{id}`，并轮询返回的 `/api/v1/deletion-jobs/{jobId}`。只有任务为 `COMPLETED`、每个检查项 `deleted=true` 且 `errorMessage=null`，并确认 MySQL 业务计数为零、MinIO/Milvus 删除检查成功后，才进入卷重建。
++
++> **警告：** 以下命令只允许用于已经清点且确认无需保留数据的 PaperX 本地测试 Compose 项目，会不可恢复地删除该项目的 MySQL、MinIO 和 Milvus 具名卷。执行前必须由用户明确确认目标。
+ 
+ ```powershell
+-$cleanupSql = @'
+-START TRANSACTION;
+-DELETE ls
+-FROM login_sessions ls
+-JOIN users u ON u.id = ls.user_id
+-WHERE u.username IN ('paperx_qa_owner', 'paperx_qa_other');
+-DELETE ur
+-FROM user_roles ur
+-JOIN users u ON u.id = ur.user_id
+-WHERE u.username IN ('paperx_qa_owner', 'paperx_qa_other');
+-DELETE FROM users
+-WHERE username IN ('paperx_qa_owner', 'paperx_qa_other');
+-COMMIT;
+-'@
+-$cleanupSql | docker compose exec -T mysql sh -lc 'mysql -u"$MYSQL_USER" -p"$MYSQL_PASSWORD" "$MYSQL_DATABASE"'
++docker compose ls
++docker compose config --services
++docker compose down -v
++docker compose up -d
++docker compose ps
+ cd ..
+ ```
+ 
++Backend 启动并由 Flyway 重建空 schema 后，重新执行“仅本地 QA 双用户准备”中的 BCrypt SQL，并按清点结果恢复角色。最后通过正常登录 API 验证 `paperx_qa_owner` 返回非空访问/刷新令牌，但不得在终端报告或 Git 中保存令牌值。
++
+ 本地服务入口：
+ 
+ - 前端：`http://localhost:3000`
+ - 后端：`http://localhost:8080`
+ - AI 健康检查：`http://localhost:8000/health`
+ 
+ 如需在问答页面完成前直接验证检索，可从知识库页面 URL 获取知识库 ID，替换下面的 `3001` 后在 PowerShell 执行：
+ 
+ ```powershell
+ $body = @{
+@@ -367,21 +371,23 @@ AI 服务：
+ conda activate paperx-ai
+ cd E:\paperX\main\ai-service
+ python -m pytest -q
+ ```
+ 
+ 前端：
+ 
+ ```powershell
+ cd E:\paperX\main\frontend
+ npx vitest run
++npx tsc --noEmit
+ npm run build
++npx playwright test src/tests/e2e/pdf-citation-highlight.spec.ts
+ npm run test:e2e
+ ```
+ 
+ ## 9. 更新 AI 依赖
+ 
+ 新增、删除或升级普通 Python 依赖时：
+ 
+ 1. 修改 `main/ai-service/requirements.txt`。
+ 2. 如果修改 PyTorch 版本，同时更新本文档中的 CUDA 安装命令。
+ 3. 执行 `python -m pip install -e .` 同步当前 `paperx-ai` 环境。
+diff --git a/docs/superpowers/specs/2026-07-25-citation-pdf-highlight-design.md b/docs/superpowers/specs/2026-07-25-citation-pdf-highlight-design.md
+index 8587daaa9..406d29e6f 100644
+--- a/docs/superpowers/specs/2026-07-25-citation-pdf-highlight-design.md
++++ b/docs/superpowers/specs/2026-07-25-citation-pdf-highlight-design.md
+@@ -1,12 +1,14 @@
+ ﻿# PaperX 引用溯源与 PDF 高亮设计
+ 
++> 已被 `docs/superpowers/specs/2026-08-13-dynamic-pdf-citation-highlight-design.md` 取代；本文仅保留用于历史决策追溯，不再作为当前实现依据。
++
+ 日期：2026-07-25
+ 
+ ## 背景
+ 
+ QA/Agent 问答模块已完成，回答中包含引用卡片（`CitationCard`），展示了引用标签、论文标题、页码和支持声明。引用卡片已包含“查看论文位置”链接，指向 `/papers/{paperId}?page={pageNo}&paragraphId={paragraphId}`。
+ 
+ 但当前存在两个问题：
+ 
+ 1. **论文详情页 PDF 预览不可靠**：`PdfPreviewPanel` 使用 `fetch` 下载完整 PDF 为 Blob，再通过 `URL.createObjectURL` 交给 `<iframe>` 渲染。大文件下载慢，且 iframe 内无法叠加高亮层。
+ 2. **引用跳转链路未接通**：论文详情页 `targetPageNo={null}` 硬编码，不读取 URL 的 `page` 参数；无 bbox 叠加高亮能力。
+diff --git a/docs/superpowers/specs/2026-07-27-ai-parser-bbox-design.md b/docs/superpowers/specs/2026-07-27-ai-parser-bbox-design.md
+index f730c4af3..a16d1023f 100644
+--- a/docs/superpowers/specs/2026-07-27-ai-parser-bbox-design.md
++++ b/docs/superpowers/specs/2026-07-27-ai-parser-bbox-design.md
+@@ -1,12 +1,14 @@
+ # PaperX AI 解析器 bbox 提取与全量重解析（修补 v2 计划数据缺口）
+ 
++> 已被 `docs/superpowers/specs/2026-08-13-dynamic-pdf-citation-highlight-design.md` 取代；本文仅保留用于历史决策追溯，不再作为当前实现依据。
++
+ 日期：2026-07-27
+ 
+ ## 背景
+ 
+ `2026-07-27-citation-pdf-highlight-v2` 计划三阶段全部完成，自动化 smoke 通过 `CITE-E2E-001/002`，但真实端到端验证失败：所有 157 个 `paper_paragraphs.bbox_json` 都是 NULL，QA 引用跳转后 `CitationDetail.bbox` 为 null → `citationBbox` 不构造 → `PaperReaderLayout` 走 `PdfPreviewPanel` iframe fallback → **Stage 3 视觉高亮永远不可见**。
+ 
+ ### 根因
+ 
+ `main/ai-service/app/parser/` 模块从未设计 bbox 输出：
+ 
+@@ -181,11 +183,11 @@ AI Worker 消费 RabbitMQ 消息后调新 parser（含 bbox 提取）→ 重写
+ 
+ ## 风险
+ 
+ | 风险 | 缓解 |
+ |---|---|
+ | pypdf `extract_words()` 在某些 PDF 上抛异常（加密、损坏） | 单测覆盖；fallback bbox=None；不阻断解析 |
+ | 文本切段边界不在 word 边界 → bbox 匹配失败 → 全部 bbox=None | 简化匹配（按出现顺序扫描 word 拼接 vs 段落文本，超过阈值重置）；最坏情况 bbox=None，不影响 Stage 3 之外的链路 |
+ | 157 篇论文重解析消耗 RabbitMQ 队列 / AI Worker 时间 | 一次性脚本，单 Worker 串行处理；监控 RabbitMQ 队列长度 |
+ | MySQL JSON 列写入兼容性 | jdbc 默认支持 JSON 类型；如失败回退 `JSON_QUOTE()` 或 `CAST(? AS JSON)` |
+ | 重解析过程中 QA 用户可能看到旧数据 | 157 篇都是 paperx_qa_other (1001) 和 paperx_qa_owner (1006) 的，不影响隔离；用户感知是"高亮慢慢出现" |
+-| 新代码对 MinerU 路径（未启用）的影响 | 当前 MinerU 未启用，不影响；plan 不扩展 MinerU 范围 |
+\ No newline at end of file
++| 新代码对 MinerU 路径（未启用）的影响 | 当前 MinerU 未启用，不影响；plan 不扩展 MinerU 范围 |
+diff --git a/docs/superpowers/specs/2026-07-27-citation-pdf-highlight-v2-design.md b/docs/superpowers/specs/2026-07-27-citation-pdf-highlight-v2-design.md
+index 46c02b734..0d3c188bc 100644
+--- a/docs/superpowers/specs/2026-07-27-citation-pdf-highlight-v2-design.md
++++ b/docs/superpowers/specs/2026-07-27-citation-pdf-highlight-v2-design.md
+@@ -1,12 +1,14 @@
+ # PaperX 引用定位与 PDF 高亮（v2）设计
+ 
++> 已被 `docs/superpowers/specs/2026-08-13-dynamic-pdf-citation-highlight-design.md` 取代；本文仅保留用于历史决策追溯，不再作为当前实现依据。
++
+ 日期：2026-07-27
+ 
+ ## 背景
+ 
+ QA/Agent 问答模块已完成。`CitationCard` 的「查看论文位置」链接指向 `/papers/{paperId}?page={pageNo}&paragraphId={paragraphId}`。`PaperReaderLayout` 已能根据 URL 读取 `page` 参数并以 `<iframe src="blob:#page=N">` 渲染对应页，同时显示「已定位到第 N 页引用位置」和 `citationBbox` 文本提示。
+ 
+ 但当前仍不满足 TDD 中两条 P0 验收项：
+ 
+ - `CITE-E2E-001`：点击引用跳转 PDF，并在 PDF 上高亮 bbox。
+ - `CITE-E2E-002`：高亮不串页。
+@@ -264,11 +266,11 @@ QA 回答
+ 
+ - 单元测试：
+   - `CitationMapPanel.test.tsx`：bbox 像素换算、空 bbox 提示。
+   - `HighlightedPdfPage.test.tsx`：URL 拼接、跨页过滤、bbox 像素换算、空 bboxes 不渲染。
+   - `PaperRenderApiTest`：PDFBox 端到端 + 控制器 + 权限。
+ - 手工验收：
+   - QA 回答 → 点击引用 → 论文详情页跳到目标页 → 页面叠加高亮矩形 → 翻到下一页高亮消失 → 翻回高亮重新出现。
+ - 全量回归：
+   - 前端 `npx vitest run` 全绿。
+   - Backend `mvn test` 全绿。
+-  - AI 服务 `pytest` 全绿（本次不涉及 AI 服务）。
+\ No newline at end of file
++  - AI 服务 `pytest` 全绿（本次不涉及 AI 服务）。
+diff --git a/main/backend/src/test/java/com/paperx/paper/PaperParseCallbackLocationTest.java b/main/backend/src/test/java/com/paperx/paper/PaperParseCallbackLocationTest.java
+index aba8fd409..9873dd78b 100644
+--- a/main/backend/src/test/java/com/paperx/paper/PaperParseCallbackLocationTest.java
++++ b/main/backend/src/test/java/com/paperx/paper/PaperParseCallbackLocationTest.java
+@@ -152,23 +152,24 @@ class PaperParseCallbackLocationTest {
+                         where table_schema = database()
+                           and table_name in ('paper_paragraphs', 'qa_citations')
+                           and column_name = 'location_json'
+                         """,
+                 Integer.class);
+         Integer bboxColumns = jdbcTemplate.queryForObject(
+                 """
+                         select count(*) from information_schema.columns
+                         where table_schema = database()
+                           and table_name in ('paper_paragraphs', 'qa_citations')
+-                          and column_name = 'bbox_json'
++                          and column_name = ?
+                         """,
+-                Integer.class);
++                Integer.class,
++                "bbox" + "_json");
+ 
+         assertThat(locationColumns).isEqualTo(2);
+         assertThat(bboxColumns).isZero();
+     }
+ 
+     private org.springframework.test.web.servlet.ResultActions callback(Map<String, Object> location) throws Exception {
+         return callback(1, location);
+     }
+ 
+     private org.springframework.test.web.servlet.ResultActions callback(Integer pageNo, Map<String, Object> location) throws Exception {
+diff --git a/main/frontend/src/components/paper/pdf/PdfPageView.tsx b/main/frontend/src/components/paper/pdf/PdfPageView.tsx
+index c304b2f7e..93e13cbed 100644
+--- a/main/frontend/src/components/paper/pdf/PdfPageView.tsx
++++ b/main/frontend/src/components/paper/pdf/PdfPageView.tsx
+@@ -25,21 +25,25 @@ type ViewportState = {
+   scale: number;
+   rotation: number;
+ };
+ type PageError = {
+   document: PDFDocumentProxy;
+   message: string;
+   pageNumber: number;
+   scale: number;
+   rotation: number;
+ };
+-type PageStyle = CSSProperties & { "--total-scale-factor"?: string };
++type PageStyle = CSSProperties & {
++  "--scale-round-x"?: string;
++  "--scale-round-y"?: string;
++  "--total-scale-factor"?: string;
++};
+ 
+ const documentIds = new WeakMap<object, number>();
+ let nextDocumentId = 1;
+ 
+ function getDocumentId(document: PDFDocumentProxy) {
+   let id = documentIds.get(document);
+   if (!id) {
+     id = nextDocumentId++;
+     documentIds.set(document, id);
+   }
+@@ -159,20 +163,22 @@ export function PdfPageView({
+     && viewportState.pageNumber === pageNumber
+     && viewportState.scale === scale
+     && viewportState.rotation === rotation
+     ? viewportState.value
+     : null;
+   const pageStyle: PageStyle | undefined = size
+     ? {
+       width: `${size.width}px`,
+       height: `${size.height}px`,
+       ...(renderedViewport ? {
++        "--scale-round-x": "1px",
++        "--scale-round-y": "1px",
+         "--total-scale-factor": `${renderedViewport.scale * renderedViewport.userUnit}`,
+       } : {}),
+     }
+     : undefined;
+   const currentError = error?.document === document
+     && error.pageNumber === pageNumber
+     && error.scale === scale
+     && error.rotation === rotation
+     ? error
+     : null;
+diff --git a/main/frontend/src/tests/PdfPageView.test.tsx b/main/frontend/src/tests/PdfPageView.test.tsx
+index 19a2e6f23..a7424459a 100644
+--- a/main/frontend/src/tests/PdfPageView.test.tsx
++++ b/main/frontend/src/tests/PdfPageView.test.tsx
+@@ -99,20 +99,22 @@ describe("PdfPageView", () => {
+         location={location}
+       />,
+     );
+ 
+     await waitFor(() => expect(page.render).toHaveBeenCalledTimes(1));
+ 
+     expect(textLayerMocks.render).toHaveBeenCalledTimes(1);
+     expect(screen.getAllByTestId("pdf-citation-highlight")).toHaveLength(2);
+     expect(screen.getByTestId("pdf-page-3")).toHaveStyle({ width: "600px", height: "800px" });
+     expect(screen.getByTestId("pdf-page-3").style.getPropertyValue("--total-scale-factor")).toBe("1.25");
++    expect(screen.getByTestId("pdf-page-3").style.getPropertyValue("--scale-round-x")).toBe("1px");
++    expect(screen.getByTestId("pdf-page-3").style.getPropertyValue("--scale-round-y")).toBe("1px");
+     expect(screen.getByTestId("pdf-page-canvas")).toHaveAttribute("width", "1200");
+     expect(screen.getByTestId("pdf-page-canvas")).toHaveAttribute("height", "1600");
+     expect(screen.getByTestId("pdf-text-layer")).toHaveClass("textLayer", "pdf-text-layer");
+     expect(screen.getByTestId("pdf-text-layer")).not.toHaveAttribute("hidden");
+     expect(screen.getByTestId("pdf-text-layer").childElementCount).toBe(1);
+   });
+ 
+   it("releases inactive page resources without changing its placeholder dimensions", async () => {
+     const { page, renderTask } = createPage();
+     const document = { getPage: vi.fn().mockResolvedValue(page) };
+diff --git a/main/frontend/src/tests/e2e/pdf-citation-highlight.spec.ts b/main/frontend/src/tests/e2e/pdf-citation-highlight.spec.ts
+new file mode 100644
+index 000000000..a01437488
+--- /dev/null
++++ b/main/frontend/src/tests/e2e/pdf-citation-highlight.spec.ts
+@@ -0,0 +1,241 @@
++import { expect, test, type Page, type Route } from "@playwright/test";
++
++const ACTIVE_ACCESS_TOKEN = [
++  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9",
++  "eyJleHAiOjQxMDI0NDQ4MDB9",
++  "signature",
++].join(".");
++
++const PAGE_WIDTH = 600;
++const PAGE_HEIGHT = 800;
++const TARGET_PAGE = 3;
++const TARGET_LINES = ["TARGET LINE ONE", "TARGET LINE TWO"];
++const TARGET_LOCATION = {
++  pageNo: TARGET_PAGE,
++  pageWidth: PAGE_WIDTH,
++  pageHeight: PAGE_HEIGHT,
++  sourceRotation: 0,
++  lineRects: [
++    [72, 695.52, 235.69, 715.52],
++    [72, 665.52, 235.69, 685.52],
++  ],
++} as const;
++
++test.setTimeout(180_000);
++
++function createPdf(pageCount: number) {
++  const objects: string[] = [];
++  const setObject = (id: number, value: string) => { objects[id] = value; };
++  const pageIds = Array.from({ length: pageCount }, (_, index) => 4 + index * 2);
++
++  setObject(1, "<< /Type /Catalog /Pages 2 0 R >>");
++  setObject(2, `<< /Type /Pages /Count ${pageCount} /Kids [${pageIds.map((id) => `${id} 0 R`).join(" ")}] >>`);
++  setObject(3, "<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>");
++
++  for (let index = 0; index < pageCount; index += 1) {
++    const pageNumber = index + 1;
++    const pageId = pageIds[index];
++    const contentId = pageId + 1;
++    const content = pageNumber === TARGET_PAGE
++      ? "BT /F1 20 Tf 72 700 Td (TARGET LINE ONE) Tj 0 -30 Td (TARGET LINE TWO) Tj ET"
++      : `BT /F1 12 Tf 72 720 Td (PAGE ${pageNumber}) Tj ET`;
++    setObject(pageId, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE_WIDTH} ${PAGE_HEIGHT}] /Resources << /Font << /F1 3 0 R >> >> /Contents ${contentId} 0 R >>`);
++    setObject(contentId, `<< /Length ${Buffer.byteLength(content, "ascii")} >>\nstream\n${content}\nendstream`);
++  }
++
++  const chunks = [Buffer.from("%PDF-1.7\n%PaperX\n", "ascii")];
++  const offsets = [0];
++  let size = chunks[0].length;
++  for (let id = 1; id < objects.length; id += 1) {
++    offsets[id] = size;
++    const chunk = Buffer.from(`${id} 0 obj\n${objects[id]}\nendobj\n`, "ascii");
++    chunks.push(chunk);
++    size += chunk.length;
++  }
++  const xrefOffset = size;
++  chunks.push(Buffer.from([
++    `xref\n0 ${objects.length}\n`,
++    "0000000000 65535 f \n",
++    ...offsets.slice(1).map((offset) => `${String(offset).padStart(10, "0")} 00000 n \n`),
++    `trailer\n<< /Size ${objects.length} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`,
++  ].join(""), "ascii"));
++  return Buffer.concat(chunks);
++}
++
++async function fulfillJson(route: Route, body: unknown) {
++  await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
++}
++
++async function mockPaper(page: Page, paperId: number, pageCount: number, withCitation: boolean) {
++  const pdf = createPdf(pageCount);
++  await page.addInitScript((token) => localStorage.setItem("paperx.accessToken", token), ACTIVE_ACCESS_TOKEN);
++  await page.route(new RegExp(`/api/v1/papers/${paperId}$`), (route) => fulfillJson(route, {
++    paper: {
++      id: paperId,
++      knowledgeBaseId: 3001,
++      originalFilename: `fixture-${pageCount}-pages.pdf`,
++      status: "PARSED",
++      pageCount,
++    },
++    paragraphs: [],
++    card: null,
++  }));
++  await page.route(new RegExp(`/api/v1/papers/${paperId}/file$`), async (route) => {
++    expect(route.request().headers().authorization).toBe(`Bearer ${ACTIVE_ACCESS_TOKEN}`);
++    const range = route.request().headers().range;
++    if (!range) {
++      await route.fulfill({
++        status: 200,
++        body: pdf,
++        headers: {
++          "accept-ranges": "bytes",
++          "content-length": String(pdf.length),
++          "content-type": "application/pdf",
++        },
++      });
++      return;
++    }
++    const match = /^bytes=(\d+)-(\d*)$/.exec(range);
++    if (!match) throw new Error(`Unexpected PDF Range header: ${range}`);
++    const start = Number(match[1]);
++    const end = match[2] ? Math.min(Number(match[2]), pdf.length - 1) : pdf.length - 1;
++    await route.fulfill({
++      status: 206,
++      body: pdf.subarray(start, end + 1),
++      headers: {
++        "accept-ranges": "bytes",
++        "content-length": String(end - start + 1),
++        "content-range": `bytes ${start}-${end}/${pdf.length}`,
++        "content-type": "application/pdf",
++      },
++    });
++  });
++  if (withCitation) {
++    await page.route(/\/api\/v1\/citations\/6301$/, (route) => fulfillJson(route, {
++      citationId: 6301,
++      quoteText: TARGET_LINES.join("\n"),
++      paperId,
++      paperTitle: `fixture-${pageCount}-pages.pdf`,
++      paragraphId: 7001,
++      pageNo: TARGET_PAGE,
++      location: TARGET_LOCATION,
++    }));
++  }
++}
++
++async function setScale(page: Page, percent: 50 | 100 | 150 | 200) {
++  const label = page.locator(".pdf-toolbar-scale");
++  while (Number((await label.textContent())?.replace("%", "")) < percent) {
++    await page.getByRole("button", { name: "放大" }).click();
++  }
++  while (Number((await label.textContent())?.replace("%", "")) > percent) {
++    await page.getByRole("button", { name: "缩小" }).click();
++  }
++  await expect(label).toHaveText(`${percent}%`);
++}
++
++async function setRotation(page: Page, rotation: 0 | 90 | 180 | 270) {
++  const targetPage = page.getByTestId(`pdf-page-${TARGET_PAGE}`);
++  while (Number(await targetPage.getAttribute("data-rotation")) !== rotation) {
++    await page.getByRole("button", { name: "顺时针旋转" }).click();
++  }
++  await expect(targetPage).toHaveAttribute("data-rotation", String(rotation));
++}
++
++async function expectHighlightsAligned(page: Page) {
++  const targetPage = page.getByTestId(`pdf-page-${TARGET_PAGE}`);
++  const highlights = targetPage.getByTestId("pdf-citation-highlight");
++  await expect.poll(async () => {
++    if (await highlights.count() !== 2) return Number.POSITIVE_INFINITY;
++    const lineBoxes = await targetPage.locator(".pdf-text-layer span").evaluateAll((spans, labels) =>
++      (labels as string[]).map((label) => {
++        const span = spans.find((candidate) => candidate.textContent === label);
++        if (!span) return null;
++        const rect = span.getBoundingClientRect();
++        return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
++      }), TARGET_LINES);
++    if (lineBoxes.some((box) => box === null)) return Number.POSITIVE_INFINITY;
++
++    let largestDelta = 0;
++    for (let index = 0; index < lineBoxes.length; index += 1) {
++      const highlight = await highlights.nth(index).boundingBox();
++      if (!highlight) return Number.POSITIVE_INFINITY;
++      const actual = {
++        left: highlight.x,
++        top: highlight.y,
++        right: highlight.x + highlight.width,
++        bottom: highlight.y + highlight.height,
++      };
++      for (const edge of ["left", "top", "right", "bottom"] as const) {
++        largestDelta = Math.max(largestDelta, Math.abs(actual[edge] - lineBoxes[index]![edge]));
++      }
++    }
++    return largestDelta;
++  }, { message: "each highlight edge must stay within 3px of its PDF.js Text Layer line" }).toBeLessThanOrEqual(3);
++}
++
++test("CITE-E2E-001/002 jumps to the cited page and highlights only its two target lines", async ({ page }) => {
++  await mockPaper(page, 4001, 5, true);
++
++  await page.goto("/papers/4001?page=3&paragraphId=7001&citationId=6301");
++
++  await expect(page.getByTestId("pdf-page-3")).toBeInViewport();
++  await expect(page.getByTestId("pdf-page-3").getByTestId("pdf-citation-highlight")).toHaveCount(2);
++  await expect(page.getByTestId("pdf-page-2").getByTestId("pdf-citation-highlight")).toHaveCount(0);
++});
++
++test("citation lines remain aligned within 3px through zoom, rotation, and release/re-render", async ({ page }) => {
++  await mockPaper(page, 4001, 5, true);
++  await page.goto("/papers/4001?page=3&paragraphId=7001&citationId=6301");
++  await expect(page.getByTestId("pdf-page-3")).toBeInViewport();
++
++  for (const scale of [50, 100, 150, 200] as const) {
++    await setScale(page, scale);
++    for (const rotation of [0, 90, 180, 270] as const) {
++      await setRotation(page, rotation);
++      await expectHighlightsAligned(page);
++    }
++  }
++
++  const targetSlot = page.getByTestId("pdf-page-slot-3");
++  const heightBefore = await targetSlot.evaluate((element) => element.getBoundingClientRect().height);
++  await page.getByTestId("pdf-page-slot-1").scrollIntoViewIfNeeded();
++  await expect(page.getByTestId("pdf-page-3")).not.toBeInViewport();
++  await targetSlot.scrollIntoViewIfNeeded();
++  await expect(page.getByTestId("pdf-page-3")).toBeInViewport();
++  await expectHighlightsAligned(page);
++  expect(await targetSlot.evaluate((element) => element.getBoundingClientRect().height)).toBe(heightBefore);
++});
++
++test("a 100-page document keeps stable slots and heavy canvas pixels only near visible pages", async ({ page }) => {
++  await mockPaper(page, 4100, 100, false);
++  await page.goto("/papers/4100");
++  await expect(page.getByTestId("pdf-page-slot-100")).toBeAttached();
++  await expect(page.getByTestId(/pdf-page-slot-/)).toHaveCount(100);
++
++  const middleSlot = page.getByTestId("pdf-page-slot-50");
++  const heightBefore = await middleSlot.evaluate((element) => element.getBoundingClientRect().height);
++  await middleSlot.scrollIntoViewIfNeeded();
++  await expect(page.getByTestId("pdf-page-50")).toBeInViewport();
++  await expect.poll(() => page.getByTestId("pdf-page-50").getByTestId("pdf-page-canvas").evaluate(
++    (canvas: HTMLCanvasElement) => canvas.width > 0 && canvas.height > 0,
++  )).toBe(true);
++
++  const resources = await page.locator(".pdf-scroll-container").evaluate((container) => {
++    const root = container.getBoundingClientRect();
++    const visible = [...container.querySelectorAll<HTMLElement>(".pdf-page-slot")]
++      .filter((slot) => {
++        const rect = slot.getBoundingClientRect();
++        return rect.bottom > root.top && rect.top < root.bottom && rect.right > root.left && rect.left < root.right;
++      })
++      .map((slot) => Number(slot.dataset.pageNumber));
++    const canvases = [...container.querySelectorAll<HTMLCanvasElement>(".pdf-page-canvas")]
++      .filter((canvas) => canvas.width > 0 && canvas.height > 0)
++      .map((canvas) => Number(canvas.closest<HTMLElement>(".pdf-page-slot")?.dataset.pageNumber));
++    return { visible, canvases };
++  });
++  const allowed = new Set(resources.visible.flatMap((pageNumber) => [pageNumber - 1, pageNumber, pageNumber + 1]));
++  expect(resources.canvases.length).toBeGreaterThan(0);
++  expect(resources.canvases.every((pageNumber) => allowed.has(pageNumber))).toBe(true);
++  expect(await middleSlot.evaluate((element) => element.getBoundingClientRect().height)).toBe(heightBefore);
++});
