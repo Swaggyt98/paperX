@@ -46,3 +46,15 @@ main/backend/target/test-classes/
 # Local superpowers scratch space (debug scripts, log captures, tmp files)
 # Real reports live in .superpowers/sdd/ and are tracked.
 .superpowers/visualizations/
+
+# Live service log captures emitted by review-runner workers
+.superpowers/sdd/live-logs/
+
+# Task 9 review scratch directories (kept locally for trace, not committed)
+main/frontend/test-results-task9*/
+main/frontend/.next-task9-dev-backup/
+tmp/
+main/backend/tmp/
+
+# Playwright on-demand results
+main/frontend/test-results/
