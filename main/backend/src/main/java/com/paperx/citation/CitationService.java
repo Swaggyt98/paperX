@@ -34,7 +34,7 @@ public class CitationService {
         if (!citation.userId().equals(user.id())
                 || !citation.knowledgeBaseOwnerId().equals(user.id())
                 || !citation.paperOwnerId().equals(user.id())) {
-            throw new CitationForbiddenException();
+            throw new CitationNotFoundException();
         }
         return new CitationResponse(citation.citationId(), citation.quoteText(), citation.paperId(),
                 citation.paperTitle(), citation.paragraphId(), citation.pageNo(), parseLocation(citation.locationJson()));

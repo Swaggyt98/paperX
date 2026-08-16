@@ -15,6 +15,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.Map;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -70,9 +71,55 @@ class CitationApiTest {
     }
 
     @Test
+    void citationSnapshotSurvivesParagraphReplacement() throws Exception {
+        jdbcTemplate.update("delete from paper_paragraphs where id = ?", 7001L);
+        jdbcTemplate.update("insert into paper_paragraphs (id,paper_id,page_no,paragraph_index,text,location_json,chunk_id) values (7002,4001,4,0,'Reparsed paragraph.',cast(? as json),'chunk-2')", location(216.0));
+
+        assertThat(jdbcTemplate.queryForObject("select count(*) from qa_citations where id = 6301", Integer.class))
+                .isEqualTo(1);
+        assertThat(jdbcTemplate.queryForMap("select paragraph_id,page_no,quote_text,location_json from qa_citations where id = 6301"))
+                .containsEntry("paragraph_id", null)
+                .containsEntry("page_no", 3)
+                .containsEntry("quote_text", "Citation snapshot.");
+        assertThat(objectMapper.readTree(jdbcTemplate.queryForObject(
+                "select location_json from qa_citations where id = 6301", String.class)))
+                .isEqualTo(objectMapper.readTree(location(72.0)));
+
+        mockMvc.perform(get("/api/v1/citations/{citationId}", 6301L).header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.quoteText").value("Citation snapshot."))
+                .andExpect(jsonPath("$.paragraphId").doesNotExist())
+                .andExpect(jsonPath("$.pageNo").value(3))
+                .andExpect(jsonPath("$.location.lineRects[0][0]").value(72.0));
+    }
+
+    @Test
+    void deletingPaperStillDeletesCitationSnapshot() {
+        jdbcTemplate.update("delete from paper_paragraphs where paper_id = ?", 4001L);
+        jdbcTemplate.update("delete from papers where id = ?", 4001L);
+
+        assertThat(jdbcTemplate.queryForObject("select count(*) from qa_citations where paper_id = 4001", Integer.class))
+                .isZero();
+    }
+
+    @Test
+    void citationForeignKeysMatchSnapshotLifetimes() {
+        assertThat(jdbcTemplate.queryForObject(
+                "select is_nullable from information_schema.columns where table_schema=database() and table_name='qa_citations' and column_name='paragraph_id'",
+                String.class)).isEqualTo("YES");
+        assertThat(jdbcTemplate.queryForObject(
+                "select delete_rule from information_schema.referential_constraints where constraint_schema=database() and constraint_name='fk_qa_citations_paragraph'",
+                String.class)).isEqualTo("SET NULL");
+        assertThat(jdbcTemplate.queryForObject(
+                "select delete_rule from information_schema.referential_constraints where constraint_schema=database() and constraint_name='fk_qa_citations_paper'",
+                String.class)).isEqualTo("CASCADE");
+    }
+
+    @Test
     void citeInt001OtherUserCannotReadCitation() throws Exception {
         mockMvc.perform(get("/api/v1/citations/{citationId}", 6301L).header("Authorization", "Bearer " + otherToken))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("CITE_NOT_FOUND"));
     }
 
     @Test
