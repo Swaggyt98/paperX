@@ -3,7 +3,20 @@ from urllib.error import HTTPError
 from urllib import request
 
 from app.embedding.models import EmbeddingSource, SourceParagraph
-from app.parser.models import DocumentParseResult
+from app.parser.models import DocumentParseResult, PdfLocation
+
+
+def _location_payload(location: PdfLocation | None) -> dict[str, object] | None:
+    if location is None:
+        return None
+    return {
+        "pageNo": location.page_no,
+        "pageBox": list(location.page_box),
+        "pageWidth": location.page_width,
+        "pageHeight": location.page_height,
+        "sourceRotation": location.source_rotation,
+        "lineRects": [list(rect) for rect in location.line_rects],
+    }
 
 
 class BackendCallbackClient:
@@ -23,7 +36,7 @@ class BackendCallbackClient:
                         "pageNo": paragraph.page_no,
                         "paragraphIndex": paragraph.paragraph_index,
                         "text": paragraph.text,
-                        "bbox": paragraph.bbox,
+                        "location": _location_payload(paragraph.location),
                     }
                     for paragraph in result.paragraphs
                 ],

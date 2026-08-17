@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { apiClient, ApiClientError } from "@/lib/api";
+import type { PdfLocation } from "@/types";
+import * as auth from "@/lib/auth";
 import { getAccessToken, getRefreshToken, setAccessToken, setRefreshToken, type StorageLike } from "@/lib/auth";
 
 const pdfFile = { name: "paper.pdf", type: "application/pdf" } as File;
@@ -27,6 +29,28 @@ function createMemoryStorage(): StorageLike {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe("apiClient.getPaperPdfSource", () => {
+  it("provides the authenticated PDF.js document source", () => {
+    const location: PdfLocation = {
+      pageNo: 3,
+      pageBox: [0, 0, 601, 839],
+      pageWidth: 601,
+      pageHeight: 839,
+      sourceRotation: 0,
+      lineRects: [[72, 700, 300, 714], [72, 682, 250, 696]],
+    };
+    vi.spyOn(auth, "getAccessToken").mockReturnValue("access-token");
+
+    expect(location.lineRects).toHaveLength(2);
+    expect(apiClient.getPaperPdfSource(4001)).toEqual({
+      url: "/api/v1/papers/4001/file",
+      httpHeaders: { Authorization: "Bearer access-token" },
+      withCredentials: false,
+    });
+  });
 });
 
 describe("apiClient.uploadPaper", () => {
@@ -134,7 +158,7 @@ describe("apiClient QA contracts", () => {
       .fn()
       .mockResolvedValueOnce(new Response(JSON.stringify({ session: { sessionId: 6101 }, messages: [] }), { status: 200 }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ messageId: 6202, status: "ANSWERED" }), { status: 200 }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ citationId: 6301, bbox: [1, 2, 3, 4] }), { status: 200 }));
+      .mockResolvedValueOnce(new Response(JSON.stringify({ citationId: 6301, location: null }), { status: 200 }));
     vi.stubGlobal("fetch", fetch);
 
     await apiClient.getQaSession(6101);

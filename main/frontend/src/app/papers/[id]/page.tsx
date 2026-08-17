@@ -7,6 +7,8 @@ import { apiClient } from "@/lib/api";
 import { hasAccessToken } from "@/lib/auth";
 import type { CitationDetail, Id, PaperDetailResponse } from "@/types";
 
+type CitationState = { citationId: string; detail: CitationDetail };
+
 function positivePage(value: string | null): number | null {
   if (!value) return null;
   const parsed = Number(value);
@@ -20,12 +22,11 @@ export default function PaperDetailPage() {
   const searchParams = useSearchParams();
   const paperId = params.id as Id;
   const targetPageNo = positivePage(searchParams.get("page"));
-  const targetParagraphId = searchParams.get("paragraphId");
   const citationId = searchParams.get("citationId");
   const [detail, setDetail] = useState<PaperDetailResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorCode, setErrorCode] = useState<string | null>(null);
-  const [citationDetail, setCitationDetail] = useState<CitationDetail | null>(null);
+  const [citationState, setCitationState] = useState<CitationState | null>(null);
 
   useEffect(() => {
     if (!hasAccessToken()) { router.replace("/login"); return; }
@@ -38,16 +39,17 @@ export default function PaperDetailPage() {
   }, [paperId, router]);
 
   useEffect(() => {
-    if (!citationId) { setCitationDetail(null); return; }
+    if (!citationId) { setCitationState(null); return; }
     let cancelled = false;
     apiClient.getCitation(citationId)
-      .then((next) => { if (cancelled) return; setCitationDetail(next); })
-      .catch(() => { if (!cancelled) setCitationDetail(null); });
+      .then((detail) => { if (!cancelled) setCitationState({ citationId, detail }); })
+      .catch(() => { if (!cancelled) setCitationState(null); });
     return () => { cancelled = true; };
   }, [citationId]);
 
-  const citationBbox = citationDetail && citationDetail.bbox && samePaper(citationDetail.paperId, paperId)
-    ? { pageNo: citationDetail.pageNo, bbox: citationDetail.bbox } : null;
+  const citationLocation = citationState?.citationId === citationId && samePaper(citationState.detail.paperId, paperId)
+    ? citationState.detail.location
+    : null;
 
   if (loading) return <div className="flex flex-1 items-center justify-center bg-[#fafafa]"><p className="text-sm text-text-muted">正在加载论文详情</p></div>;
   if (errorCode) return <div className="flex flex-1 items-center justify-center bg-[#fafafa]"><p className="text-sm text-danger">加载论文详情失败：{errorCode}</p></div>;
@@ -56,7 +58,7 @@ export default function PaperDetailPage() {
   const paper = detail.paper;
 
   return (
-    <div className="flex flex-1 flex-col min-h-0 bg-[#fafafa]">
+    <div className="flex h-[calc(100dvh-3.5rem)] min-h-0 flex-none flex-col bg-[#fafafa]">
       {/* Paper header bar */}
       <div className="flex items-center gap-3.5 border-b border-border bg-bg px-6 py-2.5">
         <div>
@@ -80,8 +82,7 @@ export default function PaperDetailPage() {
         <PaperReaderLayout
           detail={detail}
           targetPageNo={targetPageNo}
-          targetParagraphId={targetParagraphId}
-          citationBbox={citationBbox}
+          citationLocation={citationLocation}
         />
       </div>
     </div>

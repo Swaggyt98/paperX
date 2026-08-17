@@ -1,7 +1,7 @@
 package com.paperx.citation;
 
-import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.paperx.paper.PdfLocation;
 import com.paperx.user.UserAccount;
 import com.paperx.user.UserAccountRepository;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
@@ -34,20 +34,20 @@ public class CitationService {
         if (!citation.userId().equals(user.id())
                 || !citation.knowledgeBaseOwnerId().equals(user.id())
                 || !citation.paperOwnerId().equals(user.id())) {
-            throw new CitationForbiddenException();
+            throw new CitationNotFoundException();
         }
-        return new CitationResponse(citation.citationId(), citation.paragraphText(), citation.paperId(),
-                citation.paperTitle(), citation.paragraphId(), citation.pageNo(), parseBbox(citation.bboxJson()));
+        return new CitationResponse(citation.citationId(), citation.quoteText(), citation.paperId(),
+                citation.paperTitle(), citation.paragraphId(), citation.pageNo(), parseLocation(citation.locationJson()));
     }
 
-    private List<Double> parseBbox(String bboxJson) {
-        if (bboxJson == null) {
+    private PdfLocation parseLocation(String locationJson) {
+        if (locationJson == null) {
             return null;
         }
         try {
-            return objectMapper.readValue(bboxJson, new TypeReference<>() { });
+            return objectMapper.readValue(locationJson, PdfLocation.class);
         } catch (Exception exception) {
-            throw new IllegalStateException("Stored citation bbox is invalid.", exception);
+            throw new IllegalStateException("Stored citation location is invalid.", exception);
         }
     }
 }

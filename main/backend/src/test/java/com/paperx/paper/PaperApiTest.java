@@ -25,6 +25,7 @@ import java.util.Map;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -39,6 +40,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 class PaperApiTest {
+    private static final byte[] PDF_BYTES = "%PDF-1.7 test!".getBytes(StandardCharsets.UTF_8);
     private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
 
     @Autowired
@@ -357,18 +359,89 @@ class PaperApiTest {
                 "attention.pdf",
                 "knowledge-bases/3001/papers/attention.pdf",
                 "application/pdf",
-                14L,
+                (long) PDF_BYTES.length,
                 "PARSED"
         );
         when(paperObjectStorage.open("knowledge-bases/3001/papers/attention.pdf"))
-                .thenReturn(new ByteArrayInputStream("%PDF-1.7 test".getBytes(StandardCharsets.UTF_8)));
+                .thenReturn(new ByteArrayInputStream(PDF_BYTES));
 
         mockMvc.perform(get("/api/v1/papers/{paperId}/file", 4001L)
                         .header("Authorization", "Bearer " + login("demo")))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Content-Type", "application/pdf"))
+                .andExpect(header().string("Accept-Ranges", "bytes"))
+                .andExpect(header().longValue("Content-Length", PDF_BYTES.length))
                 .andExpect(header().string("Content-Disposition", containsString("attention.pdf")))
-                .andExpect(content().bytes("%PDF-1.7 test".getBytes(StandardCharsets.UTF_8)));
+                .andExpect(content().bytes(PDF_BYTES));
+        verify(paperObjectStorage).open("knowledge-bases/3001/papers/attention.pdf");
+    }
+
+    @Test
+    void streamPaperFileReturnsSingleByteRanges() throws Exception {
+        jdbcTemplate.update(
+                """
+                        insert into papers
+                        (id, knowledge_base_id, owner_id, original_filename, object_key, content_type, file_size, status, created_at)
+                        values (?, ?, ?, ?, ?, ?, ?, ?, current_timestamp)
+                        """,
+                4001L, 3001L, 1001L, "attention.pdf", "knowledge-bases/3001/papers/attention.pdf",
+                "application/pdf", (long) PDF_BYTES.length, "PARSED"
+        );
+        when(paperObjectStorage.openRange("knowledge-bases/3001/papers/attention.pdf", 2, 4))
+                .thenAnswer(invocation -> new ByteArrayInputStream("DF-1".getBytes(StandardCharsets.UTF_8)));
+        when(paperObjectStorage.openRange("knowledge-bases/3001/papers/attention.pdf", 10, 4))
+                .thenAnswer(invocation -> new ByteArrayInputStream("est!".getBytes(StandardCharsets.UTF_8)));
+
+        mockMvc.perform(get("/api/v1/papers/{paperId}/file", 4001L)
+                        .header("Authorization", "Bearer " + login("demo"))
+                        .header("Range", "bytes=2-5"))
+                .andExpect(status().isPartialContent())
+                .andExpect(header().string("Accept-Ranges", "bytes"))
+                .andExpect(header().string("Content-Range", "bytes 2-5/14"))
+                .andExpect(header().longValue("Content-Length", 4))
+                .andExpect(content().bytes("DF-1".getBytes(StandardCharsets.UTF_8)));
+        verify(paperObjectStorage).openRange("knowledge-bases/3001/papers/attention.pdf", 2, 4);
+
+        mockMvc.perform(get("/api/v1/papers/{paperId}/file", 4001L)
+                        .header("Authorization", "Bearer " + login("demo"))
+                        .header("Range", "bytes=10-"))
+                .andExpect(status().isPartialContent())
+                .andExpect(header().string("Content-Range", "bytes 10-13/14"))
+                .andExpect(content().bytes("est!".getBytes(StandardCharsets.UTF_8)));
+        verify(paperObjectStorage).openRange("knowledge-bases/3001/papers/attention.pdf", 10, 4);
+
+        mockMvc.perform(get("/api/v1/papers/{paperId}/file", 4001L)
+                        .header("Authorization", "Bearer " + login("demo"))
+                        .header("Range", "bytes=-4"))
+                .andExpect(status().isPartialContent())
+                .andExpect(header().string("Content-Range", "bytes 10-13/14"))
+                .andExpect(content().bytes("est!".getBytes(StandardCharsets.UTF_8)));
+        verify(paperObjectStorage, org.mockito.Mockito.times(2))
+                .openRange("knowledge-bases/3001/papers/attention.pdf", 10, 4);
+    }
+
+    @Test
+    void streamPaperFileRejectsInvalidOrMultipleRanges() throws Exception {
+        jdbcTemplate.update(
+                """
+                        insert into papers
+                        (id, knowledge_base_id, owner_id, original_filename, object_key, content_type, file_size, status, created_at)
+                        values (?, ?, ?, ?, ?, ?, ?, ?, current_timestamp)
+                        """,
+                4001L, 3001L, 1001L, "attention.pdf", "knowledge-bases/3001/papers/attention.pdf",
+                "application/pdf", (long) PDF_BYTES.length, "PARSED"
+        );
+
+        for (String range : new String[]{"bytes=14-20", "bytes=0-1,4-5"}) {
+            mockMvc.perform(get("/api/v1/papers/{paperId}/file", 4001L)
+                            .header("Authorization", "Bearer " + login("demo"))
+                            .header("Range", range))
+                    .andExpect(status().isRequestedRangeNotSatisfiable())
+                    .andExpect(header().string("Accept-Ranges", "bytes"))
+                    .andExpect(header().string("Content-Range", "bytes */14"))
+                    .andExpect(content().bytes(new byte[0]));
+        }
+        verifyNoInteractions(paperObjectStorage);
     }
 
     @Test
@@ -401,6 +474,7 @@ class PaperApiTest {
         mockMvc.perform(get("/api/v1/papers/{paperId}/file", 4002L)
                         .header("Authorization", "Bearer " + login("demo")))
                 .andExpect(status().isForbidden());
+        verifyNoInteractions(paperObjectStorage);
     }
 
     @Test

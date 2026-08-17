@@ -241,7 +241,16 @@ export type CitationDetail = {
   paperTitle: string;
   paragraphId: Id;
   pageNo: number;
-  bbox: number[] | null;
+  location: PdfLocation | null;
+};
+
+export type PdfLocation = {
+  pageNo: number;
+  pageBox: [number, number, number, number];
+  pageWidth: number;
+  pageHeight: number;
+  sourceRotation: 0 | 90 | 180 | 270;
+  lineRects: number[][];
 };
 
 

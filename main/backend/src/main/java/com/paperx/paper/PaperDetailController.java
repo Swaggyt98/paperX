@@ -9,6 +9,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -31,21 +32,25 @@ public class PaperDetailController {
     @GetMapping("/{paperId}/file")
     ResponseEntity<InputStreamResource> file(
             @PathVariable Long paperId,
-            Authentication authentication
+            Authentication authentication,
+            @RequestHeader(value = HttpHeaders.RANGE, required = false) String range
     ) {
-        PaperService.OpenPaperFile file = paperService.openFile(paperId, authentication.getName());
+        PaperService.OpenPaperFile file = paperService.openFile(paperId, authentication.getName(), range);
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.parseMediaType(file.contentType()));
         headers.setContentDisposition(ContentDisposition.inline()
                 .filename(file.filename(), StandardCharsets.UTF_8)
                 .build());
-        if (file.fileSize() != null) {
-            headers.setContentLength(file.fileSize());
+        headers.set(HttpHeaders.ACCEPT_RANGES, "bytes");
+        headers.setContentLength(file.responseLength());
+        if (file.range() != null) {
+            headers.set(HttpHeaders.CONTENT_RANGE,
+                    "bytes %d-%d/%d".formatted(file.range().start(), file.range().end(), file.fileSize()));
         }
         return new ResponseEntity<>(
                 new InputStreamResource(file.stream()),
                 headers,
-                HttpStatus.OK
+                file.range() == null ? HttpStatus.OK : HttpStatus.PARTIAL_CONTENT
         );
     }
 }

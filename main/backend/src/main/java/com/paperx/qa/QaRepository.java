@@ -201,7 +201,7 @@ public class QaRepository {
                     findCitationCandidates(session, citation, hit), citation);
             ValidatedCitation source = new ValidatedCitation(
                     citation.label(), selected.paperId(), selected.paperTitle(),
-                    selected.paragraphId(), selected.pageNo(), selected.text(), selected.bboxJson(),
+                    selected.paragraphId(), selected.pageNo(), selected.text(), selected.locationJson(),
                     citation.supportClaim());
             validated.add(source);
         }
@@ -224,7 +224,7 @@ public class QaRepository {
         args.add(session.userId());
         Map<Long, ParagraphCandidate> candidatesById = jdbcTemplate.query(
                 """
-                        select pp.id as paragraph_id, pp.page_no, pp.text, pp.bbox_json,
+                        select pp.id as paragraph_id, pp.page_no, pp.text, pp.location_json,
                                p.id as paper_id, p.original_filename
                         from paper_paragraphs pp
                         join papers p on p.id = pp.paper_id
@@ -235,7 +235,7 @@ public class QaRepository {
                 (rs, rowNum) -> new ParagraphCandidate(
                         rs.getLong("paper_id"), rs.getString("original_filename"),
                         rs.getLong("paragraph_id"), rs.getInt("page_no"),
-                        rs.getString("text"), rs.getString("bbox_json")),
+                        rs.getString("text"), rs.getString("location_json")),
                 args.toArray()
         ).stream().collect(Collectors.toMap(
                 ParagraphCandidate::paragraphId,
@@ -418,7 +418,7 @@ public class QaRepository {
             PreparedStatement statement = connection.prepareStatement(
                     """
                             insert into qa_citations
-                            (message_id, paper_id, paragraph_id, page_no, quote_text, bbox_json, support_claim, citation_label)
+                            (message_id, paper_id, paragraph_id, page_no, quote_text, location_json, support_claim, citation_label)
                             values (?, ?, ?, ?, ?, cast(? as json), ?, ?)
                             """,
                     Statement.RETURN_GENERATED_KEYS);
@@ -427,7 +427,7 @@ public class QaRepository {
             statement.setLong(3, citation.paragraphId());
             statement.setInt(4, citation.pageNo());
             statement.setString(5, citation.quoteText());
-            setNullable(statement, 6, citation.bboxJson());
+            setNullable(statement, 6, citation.locationJson());
             statement.setString(7, citation.supportClaim());
             statement.setString(8, citation.label());
             return statement;
@@ -536,7 +536,7 @@ public class QaRepository {
                         """,
                 (rs, rowNum) -> new QaAnswerResponse.Citation(
                         rs.getLong("id"), rs.getString("citation_label"), rs.getLong("paper_id"),
-                        rs.getString("original_filename"), rs.getLong("paragraph_id"), rs.getInt("page_no"),
+                        rs.getString("original_filename"), rs.getObject("paragraph_id", Long.class), rs.getInt("page_no"),
                         rs.getString("quote_text"), rs.getString("support_claim")),
                 messageId);
     }
@@ -594,7 +594,7 @@ record ValidatedCitation(
         Long paragraphId,
         Integer pageNo,
         String quoteText,
-        String bboxJson,
+        String locationJson,
         String supportClaim
 ) {
 }
@@ -605,6 +605,6 @@ record ParagraphCandidate(
         Long paragraphId,
         Integer pageNo,
         String text,
-        String bboxJson
+        String locationJson
 ) {
 }

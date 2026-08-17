@@ -1,0 +1,724 @@
+# Review package: 4d863a33c..7ae92f6e6
+
+## Commits
+7ae92f6e6 feat(ai): extract line-level PDF locations
+
+## Files changed
+ main/ai-service/app/core/backend_client.py        |  16 +-
+ main/ai-service/app/core/rabbitmq_consumer.py     |   4 +-
+ main/ai-service/app/parser/models.py              |  17 ++-
+ main/ai-service/app/parser/provider.py            | 173 ++++++----------------
+ main/ai-service/requirements.txt                  |   2 +-
+ main/ai-service/tests/test_backend_client.py      |  20 ++-
+ main/ai-service/tests/test_fallback_pdf_parser.py |   6 +-
+ main/ai-service/tests/test_parse_worker.py        |   9 +-
+ main/ai-service/tests/test_parser_bbox.py         |  72 ---------
+ main/ai-service/tests/test_parser_location.py     |  94 ++++++++++++
+ 10 files changed, 195 insertions(+), 218 deletions(-)
+
+## Diff
+diff --git a/main/ai-service/app/core/backend_client.py b/main/ai-service/app/core/backend_client.py
+index 0dc2964f6..38a3d6334 100644
+--- a/main/ai-service/app/core/backend_client.py
++++ b/main/ai-service/app/core/backend_client.py
+@@ -1,36 +1,48 @@
+ import json
+ from urllib.error import HTTPError
+ from urllib import request
+ 
+ from app.embedding.models import EmbeddingSource, SourceParagraph
+-from app.parser.models import DocumentParseResult
++from app.parser.models import DocumentParseResult, PdfLocation
++
++
++def _location_payload(location: PdfLocation | None) -> dict[str, object] | None:
++    if location is None:
++        return None
++    return {
++        "pageNo": location.page_no,
++        "pageWidth": location.page_width,
++        "pageHeight": location.page_height,
++        "sourceRotation": location.source_rotation,
++        "lineRects": [list(rect) for rect in location.line_rects],
++    }
+ 
+ 
+ class BackendCallbackClient:
+     def __init__(self, backend_base_url: str, internal_token: str) -> None:
+         self._backend_base_url = backend_base_url.rstrip("/")
+         self._internal_token = internal_token
+ 
+     def report_success(self, parse_task_id: int, result: DocumentParseResult) -> None:
+         self._post(
+             parse_task_id,
+             {
+                 "status": "SUCCEEDED",
+                 "pageCount": result.page_count,
+                 "paragraphCount": result.paragraph_count,
+                 "paragraphs": [
+                     {
+                         "pageNo": paragraph.page_no,
+                         "paragraphIndex": paragraph.paragraph_index,
+                         "text": paragraph.text,
+-                        "bbox": paragraph.bbox,
++                        "location": _location_payload(paragraph.location),
+                     }
+                     for paragraph in result.paragraphs
+                 ],
+             },
+         )
+ 
+     def report_failure(self, parse_task_id: int, error_code: str, error_message: str) -> None:
+         self._post(
+             parse_task_id,
+             {
+diff --git a/main/ai-service/app/core/rabbitmq_consumer.py b/main/ai-service/app/core/rabbitmq_consumer.py
+index aaa6c8bb7..c9e5dee19 100644
+--- a/main/ai-service/app/core/rabbitmq_consumer.py
++++ b/main/ai-service/app/core/rabbitmq_consumer.py
+@@ -1,17 +1,17 @@
+ import json
+ import logging
+ 
+ from app.core.backend_client import BackendCallbackClient
+ from app.core.settings import Settings
+ from app.core.storage import MinioPaperStorage
+-from app.parser.provider import FallbackPdfParser
++from app.parser.provider import PyMuPDFParser
+ from app.parser.worker import PaperParseMessage, ParseWorker
+ 
+ logger = logging.getLogger(__name__)
+ 
+ 
+ def decode_parse_message(body: bytes) -> PaperParseMessage:
+     payload = json.loads(body.decode("utf-8"))
+     return PaperParseMessage(
+         paper_id=payload["paperId"],
+         parse_task_id=payload["parseTaskId"],
+@@ -49,21 +49,21 @@ class RabbitMqParseConsumer:
+             durable=True,
+         )
+         channel.queue_declare(queue=self._settings.rabbitmq_queue, durable=True)
+         channel.queue_bind(
+             queue=self._settings.rabbitmq_queue,
+             exchange=self._settings.rabbitmq_exchange,
+             routing_key=self._settings.rabbitmq_routing_key,
+         )
+         worker = ParseWorker(
+             MinioPaperStorage(self._settings),
+-            FallbackPdfParser(),
++            PyMuPDFParser(),
+             BackendCallbackClient(
+                 self._settings.backend_base_url,
+                 self._settings.internal_token,
+             ),
+         )
+ 
+         def on_message(
+             ch: pika.adapters.blocking_connection.BlockingChannel,
+             method: pika.spec.Basic.Deliver,
+             properties: pika.BasicProperties,
+diff --git a/main/ai-service/app/parser/models.py b/main/ai-service/app/parser/models.py
+index b23853595..3cb8b48f0 100644
+--- a/main/ai-service/app/parser/models.py
++++ b/main/ai-service/app/parser/models.py
+@@ -1,25 +1,36 @@
+-from dataclasses import dataclass, field
++from dataclasses import dataclass
++
++
++PdfRect = tuple[float, float, float, float]
++
++
++@dataclass(frozen=True)
++class PdfLocation:
++    page_no: int
++    page_width: float
++    page_height: float
++    source_rotation: int
++    line_rects: tuple[PdfRect, ...]
+ 
+ 
+ @dataclass(frozen=True)
+ class ParsedPage:
+     page_no: int
+     text: str
+-    runs: tuple[tuple[str, float, float, float], ...] = ()
+ 
+ 
+ @dataclass(frozen=True)
+ class ParsedParagraph:
+     page_no: int
+     paragraph_index: int
+     text: str
+-    bbox: list[float] | None = None
++    location: PdfLocation | None = None
+ 
+ 
+ @dataclass(frozen=True)
+ class DocumentParseResult:
+     page_count: int
+     paragraph_count: int
+     pages: list[ParsedPage]
+     paragraphs: list[ParsedParagraph]
+     parse_quality: str
+diff --git a/main/ai-service/app/parser/provider.py b/main/ai-service/app/parser/provider.py
+index 6473a4daa..87250e758 100644
+--- a/main/ai-service/app/parser/provider.py
++++ b/main/ai-service/app/parser/provider.py
+@@ -1,153 +1,66 @@
+-from io import BytesIO
+-import shutil
+-import subprocess
+-import tempfile
+-from pathlib import Path
+ from typing import Protocol
+ 
+-from app.parser.models import DocumentParseResult, ParsedPage, ParsedParagraph
++import pymupdf as fitz
++
++from app.parser.models import (
++    DocumentParseResult,
++    ParsedPage,
++    ParsedParagraph,
++    PdfLocation,
++    PdfRect,
++)
+ 
+ 
+ class ParserProvider(Protocol):
+     def parse(self, content: bytes) -> DocumentParseResult:
+         """Parse PDF bytes into a normalized document result."""
+ 
+ 
+-# Text width is approximated as len(text) * font_size * 0.5 because pypdf
+-# does not expose per-character widths without pdfminer/pymupdf.
+-_TEXT_WIDTH_FACTOR = 0.5
+-
+-
+-def _estimate_bbox(text, x, y, font_size):
+-    width = max(1.0, len(text) * font_size * _TEXT_WIDTH_FACTOR)
+-    return [x, y - font_size, x + width, y]
+-
+-
+-def _normalize_text(text):
+-    return "\n".join(line.rstrip() for line in text.strip().splitlines())
+-
+-
+-def _parse_with_pypdf(content):
+-    try:
+-        from pypdf import PdfReader
+-    except ModuleNotFoundError:
+-        return None
+-
+-    reader = PdfReader(BytesIO(content))
+-    pages = []
+-    for index, page in enumerate(reader.pages):
+-        text_chunks = []
+-        runs = []
+-
+-        def _visitor(text, _cm, tm, _fontdict, fontsize, _chunks=text_chunks, _runs=runs):
+-            x = float(tm[4])
+-            y = float(tm[5])
+-            _chunks.append(text)
+-            stripped = text.strip()
+-            if stripped:
+-                _runs.append((stripped, x, y, float(fontsize)))
+-            return text
+-
+-        page.extract_text(visitor_text=_visitor)
+-        full_text = "".join(text_chunks)
+-        pages.append(
+-            ParsedPage(
+-                page_no=index + 1,
+-                text=_normalize_text(full_text),
+-                runs=tuple(runs),
+-            )
+-        )
+-    return pages
+-
+-
+-def _parse_with_pdftotext(content):
+-    if shutil.which("pdftotext") is None:
+-        raise RuntimeError("no PDF fallback parser is available")
+-
+-    with tempfile.TemporaryDirectory() as temp_dir:
+-        pdf_path = Path(temp_dir) / "input.pdf"
+-        text_path = Path(temp_dir) / "output.txt"
+-        pdf_path.write_bytes(content)
+-        subprocess.run(
+-            ["pdftotext", "-layout", str(pdf_path), str(text_path)],
+-            check=True,
+-            capture_output=True,
+-        )
+-        raw_pages = text_path.read_text(encoding="utf-8", errors="replace").split("\f")
+-
+-    pages = [
+-        ParsedPage(
+-            page_no=index + 1,
+-            text=_normalize_text(text),
+-            runs=(),
+-        )
+-        for index, text in enumerate(raw_pages)
+-        if text.strip()
+-    ]
+-    return pages or [ParsedPage(page_no=1, text="", runs=())]
+-
+-
+-class FallbackPdfParser:
+-    def parse(self, content):
++class PyMuPDFParser:
++    def parse(self, content: bytes) -> DocumentParseResult:
+         if not content.startswith(b"%PDF"):
+             raise ValueError("input is not a PDF")
+-        pages = _parse_with_pypdf(content)
+-        if pages is None:
+-            pages = _parse_with_pdftotext(content)
+ 
+-        paragraphs = _extract_paragraphs(pages)
++        with fitz.open(stream=content, filetype="pdf") as document:
++            pages: list[ParsedPage] = []
++            paragraphs: list[ParsedParagraph] = []
++            for page_index, page in enumerate(document):
++                page_no = page_index + 1
++                blocks = page.get_text("dict", sort=True).get("blocks", [])
++                page_text: list[str] = []
++                paragraph_index = 0
++                for block in blocks:
++                    if block.get("type") != 0:
++                        continue
++                    lines = [line for line in block.get("lines", []) if _line_text(line)]
++                    text = "\n".join(_line_text(line) for line in lines).strip()
++                    if not text:
++                        continue
++                    location = PdfLocation(
++                        page_no=page_no,
++                        page_width=float(page.cropbox.width),
++                        page_height=float(page.cropbox.height),
++                        source_rotation=int(page.rotation),
++                        line_rects=tuple(_to_pdf_rect(page, line["bbox"]) for line in lines),
++                    )
++                    paragraphs.append(ParsedParagraph(page_no, paragraph_index, text, location))
++                    page_text.append(text)
++                    paragraph_index += 1
++                pages.append(ParsedPage(page_no, "\n\n".join(page_text)))
++
+         return DocumentParseResult(
+             page_count=len(pages),
+             paragraph_count=len(paragraphs),
+             pages=pages,
+             paragraphs=paragraphs,
+             parse_quality="OK" if paragraphs else "LOW",
+         )
+ 
+ 
+-def _split_paragraphs(text):
+-    return [block.strip() for block in text.split("\n\n") if block.strip()]
+-
+-
+-def _extract_paragraphs(pages):
+-    paragraphs = []
+-    for page in pages:
+-        runs = list(page.runs)
+-        cursor = 0
+-        for index, block in enumerate(_split_paragraphs(page.text)):
+-            consumed_text = []
+-            consumed_runs = []
+-            while cursor < len(runs):
+-                run_text, run_x, run_y, run_fs = runs[cursor]
+-                consumed_text.append(run_text)
+-                consumed_runs.append(runs[cursor])
+-                cursor += 1
+-                joined = "".join(consumed_text).strip()
+-                if joined == block.strip():
+-                    break
+-                if joined.startswith(block.strip()) and len(joined) >= len(block.strip()):
+-                    break
+-            bbox = _merge_run_bboxes(consumed_runs) if consumed_runs else None
+-            paragraphs.append(
+-                ParsedParagraph(
+-                    page_no=page.page_no,
+-                    paragraph_index=index,
+-                    text=block,
+-                    bbox=bbox,
+-                )
+-            )
+-    return paragraphs
++def _line_text(line: dict) -> str:
++    return "".join(str(span.get("text", "")) for span in line.get("spans", [])).strip()
+ 
+ 
+-def _merge_run_bboxes(runs):
+-    if not runs:
+-        return None
+-    x0 = min(run[1] for run in runs)
+-    y0 = min(run[2] - run[3] for run in runs)
+-    x1 = max(
+-        run[1] + len(run[0]) * run[3] * _TEXT_WIDTH_FACTOR for run in runs
+-    )
+-    y1 = max(run[2] for run in runs)
+-    if x1 <= x0 or y1 <= y0:
+-        return None
+-    return [x0, y0, x1, y1]
+\ No newline at end of file
++def _to_pdf_rect(page: fitz.Page, bbox: tuple[float, float, float, float]) -> PdfRect:
++    rect = fitz.Rect(bbox) * ~page.transformation_matrix
++    return (float(rect.x0), float(rect.y0), float(rect.x1), float(rect.y1))
+diff --git a/main/ai-service/requirements.txt b/main/ai-service/requirements.txt
+index 82e784396..959dab950 100644
+--- a/main/ai-service/requirements.txt
++++ b/main/ai-service/requirements.txt
+@@ -1,16 +1,16 @@
+ fastapi
+ uvicorn
+ pydantic
+ python-dotenv
+ minio
+ pika
+-pypdf
++PyMuPDF==1.28.0
+ numpy>=1.26,<2
+ pymilvus>=2.4,<2.5
+ torch==2.11.0
+ sentence-transformers
+ pytest
+ langgraph>=1.2,<1.3
+ langchain-core>=1.4,<1.5
+ langchain-openai>=1.3,<1.4
+ socksio>=1.0,<2
+diff --git a/main/ai-service/tests/test_backend_client.py b/main/ai-service/tests/test_backend_client.py
+index 1f8e62176..0794e8344 100644
+--- a/main/ai-service/tests/test_backend_client.py
++++ b/main/ai-service/tests/test_backend_client.py
+@@ -1,18 +1,18 @@
+ import json
+ from urllib.error import HTTPError
+ 
+ import pytest
+ 
+ from app.core import backend_client
+ from app.core.backend_client import BackendCallbackClient
+-from app.parser.models import DocumentParseResult, ParsedPage, ParsedParagraph
++from app.parser.models import DocumentParseResult, ParsedPage, ParsedParagraph, PdfLocation
+ 
+ 
+ class FakeResponse:
+     def __init__(self, body: bytes = b"") -> None:
+         self._body = body
+ 
+     def __enter__(self):
+         return self
+ 
+     def __exit__(self, exc_type, exc, traceback) -> None:
+@@ -27,32 +27,46 @@ def test_success_callback_payload_includes_paragraphs(monkeypatch) -> None:
+ 
+     def fake_urlopen(http_request, timeout):
+         requests.append((http_request, timeout))
+         return FakeResponse()
+ 
+     monkeypatch.setattr(backend_client.request, "urlopen", fake_urlopen)
+     result = DocumentParseResult(
+         page_count=1,
+         paragraph_count=1,
+         pages=[ParsedPage(page_no=1, text="sample paragraph")],
+-        paragraphs=[ParsedParagraph(page_no=1, paragraph_index=0, text="sample paragraph")],
++        paragraphs=[
++            ParsedParagraph(
++                page_no=1,
++                paragraph_index=0,
++                text="sample paragraph",
++                location=PdfLocation(1, 612.0, 792.0, 0, ((72.0, 700.0, 240.0, 714.0),)),
++            )
++        ],
+         parse_quality="OK",
+     )
+ 
+     BackendCallbackClient("http://localhost:8080", "test-internal-token").report_success(5001, result)
+ 
+     body = json.loads(requests[0][0].data.decode("utf-8"))
+     assert requests[0][0].headers["X-paperx-internal-token"] == "test-internal-token"
+     assert body["paragraphs"][0]["pageNo"] == 1
+     assert body["paragraphs"][0]["paragraphIndex"] == 0
+     assert body["paragraphs"][0]["text"] == "sample paragraph"
+-    assert body["paragraphs"][0]["bbox"] is None
++    assert body["paragraphs"][0]["location"] == {
++        "pageNo": 1,
++        "pageWidth": 612.0,
++        "pageHeight": 792.0,
++        "sourceRotation": 0,
++        "lineRects": [[72.0, 700.0, 240.0, 714.0]],
++    }
++    assert "bbox" not in body["paragraphs"][0]
+     assert len(body["paragraphs"]) == 1
+ 
+ 
+ def test_embedding_source_and_status_contract(monkeypatch) -> None:
+     requests = []
+ 
+     def fake_urlopen(http_request, timeout):
+         requests.append((http_request, timeout))
+         if http_request.method == "GET":
+             return FakeResponse(
+diff --git a/main/ai-service/tests/test_fallback_pdf_parser.py b/main/ai-service/tests/test_fallback_pdf_parser.py
+index 9088f7a1f..fcfd417b3 100644
+--- a/main/ai-service/tests/test_fallback_pdf_parser.py
++++ b/main/ai-service/tests/test_fallback_pdf_parser.py
+@@ -1,11 +1,11 @@
+-from app.parser.provider import FallbackPdfParser
++from app.parser.provider import PyMuPDFParser
+ 
+ 
+ def make_text_pdf(text: str) -> bytes:
+     stream = f"BT\n/F1 24 Tf\n100 700 Td\n({text}) Tj\nET".encode("ascii")
+     objects = [
+         b"<< /Type /Catalog /Pages 2 0 R >>",
+         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+         (
+             b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+             b"/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>"
+@@ -28,21 +28,21 @@ def make_text_pdf(text: str) -> bytes:
+         output.extend(f"{offset:010d} 00000 n \n".encode("ascii"))
+     output.extend(
+         (
+             f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\n"
+             f"startxref\n{xref_offset}\n%%EOF\n"
+         ).encode("ascii")
+     )
+     return bytes(output)
+ 
+ 
+-def test_fallback_pdf_parser_extracts_page_text_and_paragraph_count() -> None:
+-    result = FallbackPdfParser().parse(make_text_pdf("Edge perception sample paragraph."))
++def test_pymupdf_parser_extracts_page_text_and_paragraph_count() -> None:
++    result = PyMuPDFParser().parse(make_text_pdf("Edge perception sample paragraph."))
+ 
+     assert result.page_count == 1
+     assert result.paragraph_count == 1
+     assert result.pages[0].page_no == 1
+     assert result.pages[0].text == "Edge perception sample paragraph."
+     assert result.paragraphs[0].page_no == 1
+     assert result.paragraphs[0].paragraph_index == 0
+     assert result.paragraphs[0].text == "Edge perception sample paragraph."
+     assert result.parse_quality == "OK"
+diff --git a/main/ai-service/tests/test_parse_worker.py b/main/ai-service/tests/test_parse_worker.py
+index aec02793f..497af6b86 100644
+--- a/main/ai-service/tests/test_parse_worker.py
++++ b/main/ai-service/tests/test_parse_worker.py
+@@ -1,31 +1,36 @@
+ import logging
+ 
+-from app.parser.models import DocumentParseResult, ParsedPage, ParsedParagraph
++from app.parser.models import DocumentParseResult, ParsedPage, ParsedParagraph, PdfLocation
+ from app.parser.worker import PaperParseMessage, ParseWorker
+ 
+ 
+ class FakeStorage:
+     def read_bytes(self, object_key: str) -> bytes:
+         assert object_key == "knowledge-bases/3001/papers/test/sample.pdf"
+         return b"%PDF-1.7\nsample"
+ 
+ 
+ class FakeParser:
+     def parse(self, content: bytes) -> DocumentParseResult:
+         assert content.startswith(b"%PDF")
+         return DocumentParseResult(
+             page_count=1,
+             paragraph_count=1,
+             pages=[ParsedPage(page_no=1, text="sample paragraph")],
+             paragraphs=[
+-                ParsedParagraph(page_no=1, paragraph_index=0, text="sample paragraph"),
++                ParsedParagraph(
++                    page_no=1,
++                    paragraph_index=0,
++                    text="sample paragraph",
++                    location=PdfLocation(1, 612.0, 792.0, 0, ((72.0, 700.0, 240.0, 714.0),)),
++                ),
+             ],
+             parse_quality="OK",
+         )
+ 
+ 
+ class FailingParser:
+     def parse(self, content: bytes) -> DocumentParseResult:
+         raise RuntimeError("parser failed")
+ 
+ 
+diff --git a/main/ai-service/tests/test_parser_bbox.py b/main/ai-service/tests/test_parser_bbox.py
+deleted file mode 100644
+index 777a7a7c3..000000000
+--- a/main/ai-service/tests/test_parser_bbox.py
++++ /dev/null
+@@ -1,72 +0,0 @@
+-from io import BytesIO
+-
+-from pypdf import PdfReader
+-
+-from app.parser.models import ParsedParagraph
+-from app.parser.provider import FallbackPdfParser
+-
+-
+-def _make_pdf(runs):
+-    parts = [b"BT\n"]
+-    for text, x, y, font_size in runs:
+-        parts.append(f"/F1 {font_size} Tf\n".encode("ascii"))
+-        parts.append(f"{x} {y} Td\n".encode("ascii"))
+-        parts.append(f"({text}) Tj\n".encode("ascii"))
+-    parts.append(b"ET")
+-    stream = b"".join(parts)
+-    objects = [
+-        b"<< /Type /Catalog /Pages 2 0 R >>",
+-        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+-        (b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+-         b"/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>"),
+-        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+-        b"<< /Length " + str(len(stream)).encode("ascii") + b" >>\nstream\n" + stream + b"\nendstream",
+-    ]
+-    output = bytearray(b"%PDF-1.4\n")
+-    offsets = [0]
+-    for index, obj in enumerate(objects, 1):
+-        offsets.append(len(output))
+-        output.extend(f"{index} 0 obj\n".encode("ascii"))
+-        output.extend(obj)
+-        output.extend(b"\nendobj\n")
+-    xref_offset = len(output)
+-    output.extend(f"xref\n0 {len(objects) + 1}\n".encode("ascii"))
+-    output.extend(b"0000000000 65535 f \n")
+-    for offset in offsets[1:]:
+-        output.extend(f"{offset:010d} 00000 n \n".encode("ascii"))
+-    output.extend((f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref_offset}\n%%EOF\n").encode("ascii"))
+-    return bytes(output)
+-
+-
+-def test_parsed_paragraph_has_bbox_field() -> None:
+-    p = ParsedParagraph(
+-        page_no=1,
+-        paragraph_index=0,
+-        text="hello world",
+-        bbox=[0.0, 0.0, 100.0, 12.0],
+-    )
+-    assert p.bbox == [0.0, 0.0, 100.0, 12.0]
+-
+-
+-def test_parsed_paragraph_bbox_defaults_to_none() -> None:
+-    p = ParsedParagraph(page_no=1, paragraph_index=0, text="hi")
+-    assert p.bbox is None
+-
+-
+-def test_pypdf_path_extracts_bbox_with_position() -> None:
+-    pdf_bytes = _make_pdf([
+-        ("Hello world", 100, 700, 12),
+-        ("Second paragraph here", 100, 650, 14),
+-    ])
+-    result = FallbackPdfParser().parse(pdf_bytes)
+-    assert result.page_count == 1
+-
+-    paragraphs = [p for p in result.paragraphs if p.text.strip()]
+-    assert paragraphs, "expected at least one non-empty paragraph"
+-
+-    for paragraph in paragraphs:
+-        assert paragraph.bbox is not None, f"bbox is None: {paragraph.text!r}"
+-        assert len(paragraph.bbox) == 4
+-        x0, y0, x1, y1 = paragraph.bbox
+-        assert x0 <= x1, f"x0 > x1 in {paragraph.text!r}"
+-        assert y0 <= y1, f"y0 > y1 in {paragraph.text!r}"
+\ No newline at end of file
+diff --git a/main/ai-service/tests/test_parser_location.py b/main/ai-service/tests/test_parser_location.py
+new file mode 100644
+index 000000000..df3b9abe4
+--- /dev/null
++++ b/main/ai-service/tests/test_parser_location.py
+@@ -0,0 +1,94 @@
++import pymupdf as fitz
++import pytest
++
++from app.parser.models import ParsedParagraph, PdfLocation
++from app.parser.provider import PyMuPDFParser
++
++
++def make_pdf(
++    blocks: list[tuple[fitz.Rect, str]],
++    *,
++    width: float = 612.0,
++    height: float = 792.0,
++    rotation: int = 0,
++) -> bytes:
++    with fitz.open() as document:
++        page = document.new_page(width=width, height=height)
++        for rect, text in blocks:
++            page.insert_textbox(rect, text, fontname="helv", fontsize=12)
++        page.set_rotation(rotation)
++        return document.tobytes()
++
++
++def test_parsed_paragraph_exposes_parser_independent_location() -> None:
++    location = PdfLocation(
++        page_no=1,
++        page_width=612.0,
++        page_height=792.0,
++        source_rotation=0,
++        line_rects=((72.0, 700.0, 240.0, 714.0),),
++    )
++
++    paragraph = ParsedParagraph(1, 0, "Traceable line", location)
++
++    assert paragraph.location == location
++    assert not hasattr(paragraph, "bbox")
++
++
++def test_parser_returns_one_rect_per_text_line() -> None:
++    content = make_pdf([
++        (fitz.Rect(72, 72, 300, 120), "first line\nsecond line"),
++    ])
++
++    result = PyMuPDFParser().parse(content)
++
++    location = result.paragraphs[0].location
++    assert location is not None
++    assert len(location.line_rects) == 2
++    assert location.page_width == pytest.approx(612.0)
++    assert location.page_height == pytest.approx(792.0)
++    assert all(x1 > x0 and y1 > y0 for x0, y0, x1, y1 in location.line_rects)
++
++
++def test_parser_preserves_source_rotation_and_landscape_geometry() -> None:
++    content = make_pdf(
++        [(fitz.Rect(72, 72, 300, 100), "landscape text")],
++        width=792.0,
++        height=612.0,
++        rotation=90,
++    )
++
++    location = PyMuPDFParser().parse(content).paragraphs[0].location
++
++    assert location is not None
++    assert location.source_rotation == 90
++    assert location.page_width == pytest.approx(792.0)
++    assert location.page_height == pytest.approx(612.0)
++
++
++def test_parser_orders_left_column_blocks_before_right_column_blocks() -> None:
++    content = make_pdf([
++        (fitz.Rect(72, 72, 260, 160), "left one\nleft two\nleft three"),
++        (fitz.Rect(352, 72, 540, 160), "right one\nright two\nright three"),
++    ])
++
++    result = PyMuPDFParser().parse(content)
++
++    assert [paragraph.text for paragraph in result.paragraphs] == [
++        "left one\nleft two\nleft three",
++        "right one\nright two\nright three",
++    ]
++
++
++def test_parser_does_not_fabricate_location_for_image_only_page() -> None:
++    with fitz.open() as document:
++        page = document.new_page(width=612.0, height=792.0)
++        image = fitz.Pixmap(fitz.csRGB, 1, 1, b"\x00\x00\x00", False)
++        page.insert_image(fitz.Rect(72, 72, 144, 144), pixmap=image)
++        content = document.tobytes()
++
++    result = PyMuPDFParser().parse(content)
++
++    assert result.pages[0].text == ""
++    assert result.paragraphs == []
++    assert result.parse_quality == "LOW"

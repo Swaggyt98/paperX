@@ -53,6 +53,20 @@ public class MinioPaperObjectStorage implements PaperObjectStorage {
     }
 
     @Override
+    public InputStream openRange(String objectKey, long offset, long length) {
+        try {
+            return minioClient.getObject(GetObjectArgs.builder()
+                    .bucket(bucket)
+                    .object(objectKey)
+                    .offset(offset)
+                    .length(length)
+                    .build());
+        } catch (Exception exception) {
+            throw new IllegalStateException("Failed to open paper PDF range.", exception);
+        }
+    }
+
+    @Override
     public void remove(String objectKey) {
         try {
             minioClient.removeObject(RemoveObjectArgs.builder()

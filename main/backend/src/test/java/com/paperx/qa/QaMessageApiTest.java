@@ -61,7 +61,7 @@ class QaMessageApiTest {
         insertSession(6102L, 3002L, 1002L);
         insertPaper(4001L, 3001L, 1001L, "attention.pdf");
         insertPaper(4002L, 3002L, 1002L, "other.pdf");
-        insertParagraph(7001L, 4001L, 3, "Trusted paragraph.", "[72.1,130.4,520.0,168.2]", "chunk-1");
+        insertParagraph(7001L, 4001L, 3, "Trusted paragraph.", location(72.0), "chunk-1");
         insertParagraph(7003L, 4001L, 4, "Unrelated same-KB paragraph.", null, "chunk-unrelated");
         insertParagraph(7002L, 4002L, 5, "Other paragraph.", null, "chunk-other");
         token = login("demo");
@@ -91,9 +91,12 @@ class QaMessageApiTest {
         assertThat(jdbcTemplate.queryForObject("select count(*) from qa_messages where session_id=6101", Integer.class)).isEqualTo(2);
         assertThat(jdbcTemplate.queryForMap("select role,status,answer_mode from qa_messages where id=?", messageId))
                 .containsEntry("role", "ASSISTANT").containsEntry("status", "SUCCEEDED").containsEntry("answer_mode", "table_compare");
-        assertThat(jdbcTemplate.queryForMap("select paper_id,paragraph_id,page_no,quote_text,bbox_json from qa_citations where message_id=?", messageId))
+        assertThat(jdbcTemplate.queryForMap("select paper_id,paragraph_id,page_no,quote_text,location_json from qa_citations where message_id=?", messageId))
                 .containsEntry("paper_id", 4001L).containsEntry("paragraph_id", 7001L)
                 .containsEntry("page_no", 3).containsEntry("quote_text", "Trusted paragraph.");
+        assertThat(objectMapper.readTree(jdbcTemplate.queryForObject(
+                "select location_json from qa_citations where message_id=?", String.class, messageId)))
+                .isEqualTo(objectMapper.readTree(location(72.0)));
         assertThat(jdbcTemplate.queryForMap("select top_k,fallback_used from retrieval_records where message_id=?", messageId))
                 .containsEntry("top_k", 8).containsEntry("fallback_used", false);
         assertThat(objectMapper.readTree(jdbcTemplate.queryForObject(
@@ -131,6 +134,25 @@ class QaMessageApiTest {
                 .containsEntry("paragraph_id", 7004L)
                 .containsEntry("page_no", 6)
                 .containsEntry("quote_text", "Later paragraph states Dataset B supports the claim.");
+    }
+
+    @Test
+    void answeredCitationKeepsLocationSnapshotWhenParagraphIsReparsed() throws Exception {
+        when(agentClient.answer(any())).thenReturn(answered(4001L, 7001L, "chunk-1"));
+
+        long messageId = objectMapper.readTree(submitQuestion().andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString()).get("messageId").asLong();
+        long citationId = jdbcTemplate.queryForObject(
+                "select id from qa_citations where message_id=?", Long.class, messageId);
+        jdbcTemplate.update("update paper_paragraphs set location_json=cast(? as json) where id=7001", location(144.0));
+
+        assertThat(objectMapper.readTree(jdbcTemplate.queryForObject(
+                "select location_json from qa_citations where message_id=?", String.class, messageId)))
+                .isEqualTo(objectMapper.readTree(location(72.0)));
+        mockMvc.perform(get("/api/v1/citations/{citationId}", citationId)
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.location.lineRects[0][0]").value(72.0));
     }
 
     @Test
@@ -476,8 +498,11 @@ class QaMessageApiTest {
     private void insertPaper(long id, long kb, long owner, String filename) {
         jdbcTemplate.update("insert into papers (id,knowledge_base_id,owner_id,original_filename,object_key,content_type,file_size,status) values (?,?,?,?,?,'application/pdf',100,'READY')", id, kb, owner, filename, "papers/" + id);
     }
-    private void insertParagraph(long id, long paper, int page, String text, String bbox, String chunk) {
-        jdbcTemplate.update("insert into paper_paragraphs (id,paper_id,page_no,paragraph_index,text,bbox_json,chunk_id) values (?,?,?,0,?,cast(? as json),?)", id, paper, page, text, bbox, chunk);
+    private void insertParagraph(long id, long paper, int page, String text, String location, String chunk) {
+        jdbcTemplate.update("insert into paper_paragraphs (id,paper_id,page_no,paragraph_index,text,location_json,chunk_id) values (?,?,?,0,?,cast(? as json),?)", id, paper, page, text, location, chunk);
+    }
+    private String location(double x) {
+        return "{\"pageNo\":3,\"pageWidth\":612.0,\"pageHeight\":792.0,\"sourceRotation\":0,\"lineRects\":[[" + x + ",650.0,518.0,665.0]]}";
     }
     private String login(String username) throws Exception {
         String response = mockMvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)

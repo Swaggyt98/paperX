@@ -1,0 +1,407 @@
+# Review package: 5ddf00a81..3bf17b229
+
+## Commits
+3bf17b229 feat(frontend): render selectable PDF page layers
+
+## Files changed
+ main/frontend/src/app/globals.css                  |  10 ++
+ .../src/components/paper/pdf/PdfPageView.tsx       | 161 +++++++++++++++++++
+ main/frontend/src/tests/PdfPageView.test.tsx       | 175 +++++++++++++++++++++
+ 3 files changed, 346 insertions(+)
+
+## Diff
+diff --git a/main/frontend/src/app/globals.css b/main/frontend/src/app/globals.css
+index a495f34db..545a9b7d3 100644
+--- a/main/frontend/src/app/globals.css
++++ b/main/frontend/src/app/globals.css
+@@ -1,11 +1,12 @@
+ @import "tailwindcss";
++@import "pdfjs-dist/web/pdf_viewer.css";
+ 
+ @theme {
+   --color-brand: #7c3aed;
+   --color-brand-hover: #6d28d9;
+   --color-brand-soft: #f3eefe;
+ 
+   --color-accent: #d6f5e6;
+   --color-accent-deep: #003c2f;
+   --color-accent-dot: #0a3d2e;
+ 
+@@ -759,20 +760,29 @@ textarea.input { min-height: 88px; resize: vertical; }
+ 
+ .pdf-preview-empty { align-items: center; display: flex; flex-direction: column; gap: 8px; justify-content: center; padding: 60px 20px; text-align: center; }
+ 
+ .pdf-preview-empty h2 { font-size: 18px; margin: 0; }
+ 
+ .highlighted-pdf-page { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+ .highlighted-pdf-canvas { position: relative; display: inline-block; max-width: 100%; }
+ .highlighted-pdf-image { display: block; height: auto; max-width: 100%; width: 100%; }
+ .highlighted-pdf-rect { background: rgba(255, 220, 60, 0.35); border: 1px solid rgba(255, 165, 0, 0.7); box-sizing: border-box; pointer-events: none; position: absolute; }
+ 
++/* PDF.js page layers: the text layer stays above the citation overlay for native selection. */
++.pdf-page-view { background: #FFFFFF; position: relative; }
++.pdf-page-canvas { display: block; inset: 0; position: absolute; z-index: 0; }
++.pdf-citation-highlight { background: rgb(250 204 21 / 32%); border-radius: 2px; pointer-events: none; position: absolute; z-index: 1; }
++.pdf-text-layer { inset: 0; line-height: 1; overflow: hidden; position: absolute; z-index: 2; }
++.pdf-text-layer span { color: transparent; cursor: text; position: absolute; transform-origin: 0 0; }
++.pdf-page-error { align-items: center; background: rgb(255 255 255 / 92%); display: flex; flex-direction: column; gap: 10px; inset: 0; justify-content: center; position: absolute; text-align: center; z-index: 3; }
++.pdf-page-error p { color: var(--muted); margin: 0; }
++
+ 
+ .paragraph-item { border-top: 1px solid var(--line); padding-top: 12px; }
+ .paragraph-target { background: rgba(47, 111, 115, 0.08); border-left: 3px solid var(--annotation); padding: 12px 14px; }
+ .paragraph-target:focus-visible, .qa-session-item:focus-visible, .paragraph-item:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+ 
+ .error-text { color: var(--failure); font-weight: 600; }
+ .manage-actions { display: flex; gap: 8px; }
+ .qa-loading { color: var(--muted); }
+ 
+ .ask-entry-panel {
+diff --git a/main/frontend/src/components/paper/pdf/PdfPageView.tsx b/main/frontend/src/components/paper/pdf/PdfPageView.tsx
+new file mode 100644
+index 000000000..9d912efef
+--- /dev/null
++++ b/main/frontend/src/components/paper/pdf/PdfPageView.tsx
+@@ -0,0 +1,161 @@
++"use client";
++
++import { useEffect, useReducer, useRef, useState } from "react";
++import { TextLayer } from "pdfjs-dist";
++import type { PageViewport, PDFDocumentProxy, PDFPageProxy, RenderTask } from "pdfjs-dist";
++import { CitationHighlightLayer } from "@/components/paper/pdf/CitationHighlightLayer";
++import type { PdfLocation } from "@/types";
++
++export type PdfPageViewProps = {
++  document: PDFDocumentProxy;
++  pageNumber: number;
++  active: boolean;
++  scale: number;
++  rotation: number;
++  location: PdfLocation | null;
++  onFirstHighlight?: (element: HTMLDivElement | null) => void;
++};
++
++type PageSize = { width: number; height: number };
++type ViewportState = { value: PageViewport; pageNumber: number; scale: number; rotation: number };
++type PageError = { message: string; pageNumber: number; scale: number; rotation: number };
++
++function isRenderingCancellation(error: unknown) {
++  return typeof error === "object" && error !== null
++    && (error as { name?: unknown }).name === "RenderingCancelledException";
++}
++
++export function PdfPageView({
++  document,
++  pageNumber,
++  active,
++  scale,
++  rotation,
++  location,
++  onFirstHighlight,
++}: PdfPageViewProps) {
++  const canvasRef = useRef<HTMLCanvasElement>(null);
++  const textLayerRef = useRef<HTMLDivElement>(null);
++  const generationRef = useRef(0);
++  const [size, setSize] = useState<PageSize | null>(null);
++  const [viewportState, setViewportState] = useState<ViewportState | null>(null);
++  const [error, setError] = useState<PageError | null>(null);
++  const [retryGeneration, retry] = useReducer((value) => value + 1, 0);
++
++  useEffect(() => {
++    let disposed = false;
++    const generation = ++generationRef.current;
++    let page: PDFPageProxy | null = null;
++    let renderTask: RenderTask | null = null;
++    let textLayer: TextLayer | null = null;
++
++    const isCurrent = () => !disposed && generation === generationRef.current;
++    const releaseLayers = () => {
++      renderTask?.cancel();
++      textLayer?.cancel();
++
++      const canvas = canvasRef.current;
++      if (canvas) {
++        canvas.width = 0;
++        canvas.height = 0;
++        canvas.style.width = "";
++        canvas.style.height = "";
++      }
++      textLayerRef.current?.replaceChildren();
++    };
++
++    const renderPage = async () => {
++      try {
++        page = await document.getPage(pageNumber);
++        if (!isCurrent()) {
++          page.cleanup();
++          return;
++        }
++
++        const viewport = page.getViewport({ scale, rotation });
++        setSize({ width: viewport.width, height: viewport.height });
++        setViewportState({ value: viewport, pageNumber, scale, rotation });
++
++        if (!active) {
++          page.cleanup();
++          return;
++        }
++
++        const canvas = canvasRef.current;
++        const textLayerElement = textLayerRef.current;
++        const context = canvas?.getContext("2d");
++        if (!canvas || !textLayerElement || !context) {
++          throw new Error("PDF 页面画布不可用");
++        }
++
++        setError(null);
++        textLayerElement.replaceChildren();
++
++        const devicePixelRatio = window.devicePixelRatio || 1;
++        canvas.style.width = `${viewport.width}px`;
++        canvas.style.height = `${viewport.height}px`;
++        canvas.width = Math.floor(viewport.width * devicePixelRatio);
++        canvas.height = Math.floor(viewport.height * devicePixelRatio);
++
++        textLayer = new TextLayer({
++          textContentSource: page.streamTextContent(),
++          container: textLayerElement,
++          viewport,
++        });
++        renderTask = page.render({
++          canvas: null,
++          canvasContext: context,
++          viewport,
++          transform: devicePixelRatio === 1 ? undefined : [devicePixelRatio, 0, 0, devicePixelRatio, 0, 0],
++        });
++
++        await Promise.all([renderTask.promise, textLayer.render()]);
++      } catch (renderError) {
++        if (!isCurrent() || isRenderingCancellation(renderError)) return;
++
++        releaseLayers();
++        page?.cleanup();
++        setError({ message: "此页无法渲染。", pageNumber, scale, rotation });
++      }
++    };
++
++    void renderPage();
++
++    return () => {
++      disposed = true;
++      releaseLayers();
++      page?.cleanup();
++    };
++  }, [active, document, pageNumber, retryGeneration, rotation, scale]);
++
++  return (
++    <section
++      className="pdf-page-view"
++      data-active={active}
++      data-rotation={rotation}
++      data-scale={scale}
++      data-testid={`pdf-page-${pageNumber}`}
++      style={size ? { width: `${size.width}px`, height: `${size.height}px` } : undefined}
++      aria-label={`PDF 第 ${pageNumber} 页`}
++    >
++      <canvas ref={canvasRef} className="pdf-page-canvas" data-testid="pdf-page-canvas" />
++      {active && viewportState?.pageNumber === pageNumber && viewportState.scale === scale && viewportState.rotation === rotation ? (
++        <CitationHighlightLayer
++          pageNumber={pageNumber}
++          location={location}
++          viewport={viewportState.value}
++          onFirstRect={onFirstHighlight}
++        />
++      ) : null}
++      <div ref={textLayerRef} className="textLayer pdf-text-layer" data-testid="pdf-text-layer" />
++      {active && error?.pageNumber === pageNumber && error.scale === scale && error.rotation === rotation ? (
++        <div className="pdf-page-error" role="alert">
++          <p>{error.message}</p>
++          <button type="button" className="button button-small" onClick={() => { setError(null); retry(); }}>
++            重试此页
++          </button>
++        </div>
++      ) : null}
++    </section>
++  );
++}
+diff --git a/main/frontend/src/tests/PdfPageView.test.tsx b/main/frontend/src/tests/PdfPageView.test.tsx
+new file mode 100644
+index 000000000..ae09f4079
+--- /dev/null
++++ b/main/frontend/src/tests/PdfPageView.test.tsx
+@@ -0,0 +1,175 @@
++// @vitest-environment jsdom
++import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
++import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
++import { PdfPageView } from "@/components/paper/pdf/PdfPageView";
++import type { PdfLocation } from "@/types";
++
++const textLayerMocks = vi.hoisted(() => ({
++  render: vi.fn(),
++  cancel: vi.fn(),
++}));
++
++vi.mock("pdfjs-dist", () => ({
++  TextLayer: class {
++    private readonly container: HTMLElement;
++
++    constructor({ container }: { container: HTMLElement }) {
++      this.container = container;
++    }
++
++    render() {
++      textLayerMocks.render();
++      this.container.append(document.createElement("span"));
++      return Promise.resolve();
++    }
++
++    cancel() {
++      textLayerMocks.cancel();
++    }
++  },
++}));
++
++const location: PdfLocation = {
++  pageNo: 3,
++  pageWidth: 600,
++  pageHeight: 800,
++  sourceRotation: 0,
++  lineRects: [[72, 700, 300, 714], [72, 682, 250, 696]],
++};
++
++function createPage(renderPromise = new Promise<void>(() => undefined)) {
++  const renderTask = {
++    cancel: vi.fn(),
++    promise: renderPromise,
++  };
++  const viewport = {
++    width: 600,
++    height: 800,
++    convertToViewportPoint: (x: number, y: number) => [x, 800 - y] as [number, number],
++  };
++  const page = {
++    getViewport: vi.fn(() => viewport),
++    render: vi.fn(() => renderTask),
++    streamTextContent: vi.fn(() => new ReadableStream()),
++    cleanup: vi.fn(),
++  };
++
++  return { page, renderTask };
++}
++
++beforeEach(() => {
++  textLayerMocks.render.mockReset();
++  textLayerMocks.cancel.mockReset();
++  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({} as CanvasRenderingContext2D);
++  Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: 2 });
++});
++
++afterEach(() => {
++  cleanup();
++  vi.restoreAllMocks();
++});
++
++describe("PdfPageView", () => {
++  it("renders the canvas, selectable text, and every current-page citation line", async () => {
++    const { page } = createPage();
++    const document = { getPage: vi.fn().mockResolvedValue(page) };
++
++    render(
++      <PdfPageView
++        document={document as never}
++        pageNumber={3}
++        active
++        scale={1}
++        rotation={0}
++        location={location}
++      />,
++    );
++
++    await waitFor(() => expect(page.render).toHaveBeenCalledTimes(1));
++
++    expect(textLayerMocks.render).toHaveBeenCalledTimes(1);
++    expect(screen.getAllByTestId("pdf-citation-highlight")).toHaveLength(2);
++    expect(screen.getByTestId("pdf-page-3")).toHaveStyle({ width: "600px", height: "800px" });
++    expect(screen.getByTestId("pdf-page-canvas")).toHaveAttribute("width", "1200");
++    expect(screen.getByTestId("pdf-page-canvas")).toHaveAttribute("height", "1600");
++    expect(screen.getByTestId("pdf-text-layer").childElementCount).toBe(1);
++  });
++
++  it("releases inactive page resources without changing its placeholder dimensions", async () => {
++    const { page, renderTask } = createPage();
++    const document = { getPage: vi.fn().mockResolvedValue(page) };
++    const { rerender } = render(
++      <PdfPageView
++        document={document as never}
++        pageNumber={3}
++        active
++        scale={1}
++        rotation={0}
++        location={location}
++      />,
++    );
++
++    await waitFor(() => expect(page.render).toHaveBeenCalledTimes(1));
++    rerender(
++      <PdfPageView
++        document={document as never}
++        pageNumber={3}
++        active={false}
++        scale={1}
++        rotation={0}
++        location={location}
++      />,
++    );
++
++    await waitFor(() => expect(renderTask.cancel).toHaveBeenCalledTimes(1));
++
++    expect(screen.getByTestId("pdf-page-canvas")).toHaveAttribute("width", "0");
++    expect(screen.getByTestId("pdf-page-canvas")).toHaveAttribute("height", "0");
++    expect(screen.getByTestId("pdf-text-layer").childElementCount).toBe(0);
++    expect(screen.getByTestId("pdf-page-3")).toHaveStyle({ width: "600px", height: "800px" });
++    expect(page.cleanup).toHaveBeenCalled();
++  });
++
++  it("shows a page-only retry for a render failure", async () => {
++    const { page } = createPage(Promise.reject(new Error("broken page")));
++    const document = { getPage: vi.fn().mockResolvedValue(page) };
++
++    render(
++      <PdfPageView
++        document={document as never}
++        pageNumber={3}
++        active
++        scale={1}
++        rotation={0}
++        location={location}
++      />,
++    );
++
++    const retry = await screen.findByRole("button", { name: "重试此页" });
++    expect(screen.getByRole("alert")).toHaveTextContent("此页无法渲染。");
++
++    fireEvent.click(retry);
++    await waitFor(() => expect(page.render).toHaveBeenCalledTimes(2));
++  });
++
++  it("does not turn a cancelled render into a page error", async () => {
++    const cancelled = Object.assign(new Error("cancelled"), { name: "RenderingCancelledException" });
++    const { page } = createPage(Promise.reject(cancelled));
++    const document = { getPage: vi.fn().mockResolvedValue(page) };
++
++    render(
++      <PdfPageView
++        document={document as never}
++        pageNumber={3}
++        active
++        scale={1}
++        rotation={0}
++        location={location}
++      />,
++    );
++
++    await waitFor(() => expect(page.render).toHaveBeenCalledTimes(1));
++    await Promise.resolve();
++    expect(screen.queryByRole("alert")).toBeNull();
++  });
++});

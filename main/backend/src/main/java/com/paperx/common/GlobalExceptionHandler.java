@@ -11,7 +11,7 @@ import com.paperx.paper.PaperCopyrightRequiredException;
 import com.paperx.paper.PaperForbiddenException;
 import com.paperx.paper.PaperStructuredCardInvalidStatusException;
 import com.paperx.paper.PaperDuplicateException;
-import com.paperx.paper.PaperPageRenderer;
+import com.paperx.paper.PaperRangeNotSatisfiableException;
 import com.paperx.paper.PaperTooLargeException;
 import com.paperx.paper.PaperTypeInvalidException;
 import com.paperx.qa.QaAccessDeniedException;
@@ -20,6 +20,7 @@ import com.paperx.qa.QaResponseInvalidException;
 import com.paperx.qa.QaSessionNotFoundException;
 import com.paperx.deletion.DeletionForbiddenException;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -31,6 +32,14 @@ import java.util.Map;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+    @ExceptionHandler(PaperRangeNotSatisfiableException.class)
+    ResponseEntity<Void> handleRangeNotSatisfiable(PaperRangeNotSatisfiableException ex) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.set(HttpHeaders.ACCEPT_RANGES, "bytes");
+        headers.set(HttpHeaders.CONTENT_RANGE, "bytes */%d".formatted(ex.fileSize()));
+        return new ResponseEntity<>(headers, HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE);
+    }
+
     @ExceptionHandler(InvalidCredentialsException.class)
     ResponseEntity<ApiError> handleInvalidCredentials() {
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
@@ -53,30 +62,6 @@ public class GlobalExceptionHandler {
     ResponseEntity<ApiError> handleUnreadableRequest() {
         return ResponseEntity.badRequest()
                 .body(new ApiError("REQUEST_INVALID", "Request body is invalid."));
-    }
-
-    @ExceptionHandler(PaperPageRenderer.PaperNotRenderableException.class)
-    ResponseEntity<ApiError> handleNotRenderable() {
-        return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY)
-                .body(new ApiError("PAPER_NOT_RENDERABLE", "Paper cannot be rendered"));
-    }
-
-    @ExceptionHandler(PaperPageRenderer.PaperPageNotFoundException.class)
-    ResponseEntity<ApiError> handlePageNotFound(PaperPageRenderer.PaperPageNotFoundException ex) {
-        return ResponseEntity.status(HttpStatus.NOT_FOUND)
-                .body(new ApiError("PAPER_PAGE_NOT_FOUND", ex.getMessage()));
-    }
-
-    @ExceptionHandler(PaperPageRenderer.PaperRenderFailedException.class)
-    ResponseEntity<ApiError> handleRenderFailed() {
-        return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
-                .body(new ApiError("PAPER_RENDER_FAILED", "PDF render failed"));
-    }
-
-    @ExceptionHandler(PaperPageRenderer.PaperRenderInvalidWidthException.class)
-    ResponseEntity<ApiError> handleInvalidWidth(PaperPageRenderer.PaperRenderInvalidWidthException ex) {
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                .body(new ApiError("PAPER_RENDER_INVALID_WIDTH", ex.getMessage()));
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

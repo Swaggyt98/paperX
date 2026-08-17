@@ -1,6 +1,6 @@
 import logging
 
-from app.parser.models import DocumentParseResult, ParsedPage, ParsedParagraph
+from app.parser.models import DocumentParseResult, ParsedPage, ParsedParagraph, PdfLocation
 from app.parser.worker import PaperParseMessage, ParseWorker
 
 
@@ -18,7 +18,12 @@ class FakeParser:
             paragraph_count=1,
             pages=[ParsedPage(page_no=1, text="sample paragraph")],
             paragraphs=[
-                ParsedParagraph(page_no=1, paragraph_index=0, text="sample paragraph"),
+                ParsedParagraph(
+                    page_no=1,
+                    paragraph_index=0,
+                    text="sample paragraph",
+                    location=PdfLocation(1, (0.0, 0.0, 612.0, 792.0), 612.0, 792.0, 0, ((72.0, 700.0, 240.0, 714.0),)),
+                ),
             ],
             parse_quality="OK",
         )

@@ -9,5 +9,7 @@ public interface PaperObjectStorage {
 
     InputStream open(String objectKey);
 
+    InputStream openRange(String objectKey, long offset, long length);
+
     void remove(String objectKey);
 }

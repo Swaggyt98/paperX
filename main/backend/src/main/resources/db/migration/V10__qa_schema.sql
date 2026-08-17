@@ -32,7 +32,7 @@ create table qa_citations (
     paragraph_id bigint not null,
     page_no int not null,
     quote_text text not null,
-    bbox_json json null,
+    location_json json null,
     support_claim text not null,
     citation_label varchar(20) not null,
     constraint fk_qa_citations_message foreign key (message_id) references qa_messages (id) on delete cascade,

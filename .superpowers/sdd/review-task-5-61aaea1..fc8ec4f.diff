@@ -1,0 +1,525 @@
+# Review package: 61aaea186..fc8ec4f40
+
+## Commits
+fc8ec4f40 refactor(backend): remove PDFBox page rendering
+
+## Files changed
+ main/backend/pom.xml                               |   5 -
+ .../com/paperx/common/GlobalExceptionHandler.java  |  25 -----
+ .../paperx/paper/PaperPageRenderController.java    |  43 --------
+ .../java/com/paperx/paper/PaperPageRenderer.java   | 118 ---------------------
+ .../com/paperx/paper/PaperPageRendererTest.java    | 106 ------------------
+ .../java/com/paperx/paper/PaperRenderApiTest.java  |  65 ------------
+ .../java/com/paperx/paper/SamplePdfFixture.java    |  42 --------
+ 7 files changed, 404 deletions(-)
+
+## Diff
+diff --git a/main/backend/pom.xml b/main/backend/pom.xml
+index ac37c363a..231d85b9e 100644
+--- a/main/backend/pom.xml
++++ b/main/backend/pom.xml
+@@ -64,25 +64,20 @@
+         <dependency>
+             <groupId>org.springframework.security</groupId>
+             <artifactId>spring-security-test</artifactId>
+             <scope>test</scope>
+         </dependency>
+         <dependency>
+             <groupId>org.testcontainers</groupId>
+             <artifactId>junit-jupiter</artifactId>
+             <scope>test</scope>
+         </dependency>
+-        <dependency>
+-            <groupId>org.apache.pdfbox</groupId>
+-            <artifactId>pdfbox</artifactId>
+-            <version>3.0.3</version>
+-        </dependency>
+     </dependencies>
+ 
+     <build>
+         <plugins>
+             <plugin>
+                 <groupId>org.springframework.boot</groupId>
+                 <artifactId>spring-boot-maven-plugin</artifactId>
+             </plugin>
+         </plugins>
+     </build>
+diff --git a/main/backend/src/main/java/com/paperx/common/GlobalExceptionHandler.java b/main/backend/src/main/java/com/paperx/common/GlobalExceptionHandler.java
+index a18a3c33e..652b2c58b 100644
+--- a/main/backend/src/main/java/com/paperx/common/GlobalExceptionHandler.java
++++ b/main/backend/src/main/java/com/paperx/common/GlobalExceptionHandler.java
+@@ -4,21 +4,20 @@ import com.paperx.auth.InvalidCredentialsException;
+ import com.paperx.auth.AuthTokenInvalidException;
+ import com.paperx.admin.AdminForbiddenException;
+ import com.paperx.admin.AdminRoleInvalidException;
+ import com.paperx.citation.CitationForbiddenException;
+ import com.paperx.citation.CitationNotFoundException;
+ import com.paperx.knowledgebase.KnowledgeBaseForbiddenException;
+ import com.paperx.paper.PaperCopyrightRequiredException;
+ import com.paperx.paper.PaperForbiddenException;
+ import com.paperx.paper.PaperStructuredCardInvalidStatusException;
+ import com.paperx.paper.PaperDuplicateException;
+-import com.paperx.paper.PaperPageRenderer;
+ import com.paperx.paper.PaperRangeNotSatisfiableException;
+ import com.paperx.paper.PaperTooLargeException;
+ import com.paperx.paper.PaperTypeInvalidException;
+ import com.paperx.qa.QaAccessDeniedException;
+ import com.paperx.qa.QaModelFailedException;
+ import com.paperx.qa.QaResponseInvalidException;
+ import com.paperx.qa.QaSessionNotFoundException;
+ import com.paperx.deletion.DeletionForbiddenException;
+ import org.springframework.http.HttpStatus;
+ import org.springframework.http.HttpHeaders;
+@@ -58,44 +57,20 @@ public class GlobalExceptionHandler {
+         return ResponseEntity.badRequest()
+                 .body(new ApiError("REQUEST_INVALID", "Request body is invalid."));
+     }
+ 
+     @ExceptionHandler(HttpMessageNotReadableException.class)
+     ResponseEntity<ApiError> handleUnreadableRequest() {
+         return ResponseEntity.badRequest()
+                 .body(new ApiError("REQUEST_INVALID", "Request body is invalid."));
+     }
+ 
+-    @ExceptionHandler(PaperPageRenderer.PaperNotRenderableException.class)
+-    ResponseEntity<ApiError> handleNotRenderable() {
+-        return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY)
+-                .body(new ApiError("PAPER_NOT_RENDERABLE", "Paper cannot be rendered"));
+-    }
+-
+-    @ExceptionHandler(PaperPageRenderer.PaperPageNotFoundException.class)
+-    ResponseEntity<ApiError> handlePageNotFound(PaperPageRenderer.PaperPageNotFoundException ex) {
+-        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+-                .body(new ApiError("PAPER_PAGE_NOT_FOUND", ex.getMessage()));
+-    }
+-
+-    @ExceptionHandler(PaperPageRenderer.PaperRenderFailedException.class)
+-    ResponseEntity<ApiError> handleRenderFailed() {
+-        return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
+-                .body(new ApiError("PAPER_RENDER_FAILED", "PDF render failed"));
+-    }
+-
+-    @ExceptionHandler(PaperPageRenderer.PaperRenderInvalidWidthException.class)
+-    ResponseEntity<ApiError> handleInvalidWidth(PaperPageRenderer.PaperRenderInvalidWidthException ex) {
+-        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+-                .body(new ApiError("PAPER_RENDER_INVALID_WIDTH", ex.getMessage()));
+-    }
+-
+     @ExceptionHandler(IllegalArgumentException.class)
+     ResponseEntity<ApiError> handleIllegalArgument(IllegalArgumentException ex) {
+         return ResponseEntity.badRequest()
+                 .body(new ApiError("REQUEST_INVALID", ex.getMessage() != null ? ex.getMessage() : "Invalid argument."));
+     }
+     @ExceptionHandler(AdminForbiddenException.class)
+     ResponseEntity<ApiError> handleAdminForbidden() {
+         return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                 .body(new ApiError("ADMIN_FORBIDDEN", "Admin operation forbidden."));
+     }
+diff --git a/main/backend/src/main/java/com/paperx/paper/PaperPageRenderController.java b/main/backend/src/main/java/com/paperx/paper/PaperPageRenderController.java
+deleted file mode 100644
+index 2e2432eda..000000000
+--- a/main/backend/src/main/java/com/paperx/paper/PaperPageRenderController.java
++++ /dev/null
+@@ -1,43 +0,0 @@
+-package com.paperx.paper;
+-
+-import org.springframework.beans.factory.annotation.Autowired;
+-import org.springframework.http.MediaType;
+-import org.springframework.http.ResponseEntity;
+-import org.springframework.security.core.Authentication;
+-import org.springframework.security.core.userdetails.UsernameNotFoundException;
+-import org.springframework.web.bind.annotation.GetMapping;
+-import org.springframework.web.bind.annotation.PathVariable;
+-import org.springframework.web.bind.annotation.RequestMapping;
+-import org.springframework.web.bind.annotation.RequestParam;
+-import org.springframework.web.bind.annotation.RestController;
+-
+-import com.paperx.user.UserAccount;
+-import com.paperx.user.UserAccountRepository;
+-
+-@RestController
+-@RequestMapping("/api/v1/papers/{paperId}")
+-public class PaperPageRenderController {
+-
+-    private final PaperPageRenderer renderer;
+-    private final UserAccountRepository userAccountRepository;
+-
+-    @Autowired
+-    public PaperPageRenderController(PaperPageRenderer renderer, UserAccountRepository userAccountRepository) {
+-        this.renderer = renderer;
+-        this.userAccountRepository = userAccountRepository;
+-    }
+-
+-    @GetMapping(path = "/pages/{pageNo}/render", produces = MediaType.IMAGE_PNG_VALUE)
+-    public ResponseEntity<byte[]> render(
+-            @PathVariable Long paperId,
+-            @PathVariable int pageNo,
+-            @RequestParam(defaultValue = "1200") int width,
+-            Authentication authentication) {
+-        UserAccount user = userAccountRepository.findByUsername(authentication.getName())
+-                .orElseThrow(() -> new UsernameNotFoundException(authentication.getName()));
+-        byte[] png = renderer.render(paperId, user.id(), pageNo, width);
+-        return ResponseEntity.ok()
+-                .contentType(MediaType.IMAGE_PNG)
+-                .body(png);
+-    }
+-}
+\ No newline at end of file
+diff --git a/main/backend/src/main/java/com/paperx/paper/PaperPageRenderer.java b/main/backend/src/main/java/com/paperx/paper/PaperPageRenderer.java
+deleted file mode 100644
+index 89cc168d6..000000000
+--- a/main/backend/src/main/java/com/paperx/paper/PaperPageRenderer.java
++++ /dev/null
+@@ -1,118 +0,0 @@
+-package com.paperx.paper;
+-
+-import java.awt.image.BufferedImage;
+-import java.io.ByteArrayOutputStream;
+-import java.io.IOException;
+-import java.io.InputStream;
+-import java.util.Collections;
+-import java.util.LinkedHashMap;
+-import java.util.Map;
+-
+-import javax.imageio.ImageIO;
+-
+-import org.apache.pdfbox.Loader;
+-import org.apache.pdfbox.pdmodel.PDDocument;
+-import org.apache.pdfbox.rendering.PDFRenderer;
+-import org.springframework.beans.factory.annotation.Autowired;
+-import org.springframework.stereotype.Component;
+-
+-@Component
+-public class PaperPageRenderer {
+-
+-    private static final int MIN_WIDTH_PX = 400;
+-    private static final int MAX_WIDTH_PX = 2400;
+-    private static final int DEFAULT_WIDTH_PX = 1200;
+-    private static final int MAX_CACHE_ENTRIES = 64;
+-
+-    private final PaperObjectStorage objectStorage;
+-    private final PaperRepository repository;
+-    private final Map<CacheKey, byte[]> cache = Collections.synchronizedMap(
+-            new LinkedHashMap<>(MAX_CACHE_ENTRIES, 0.75f, true) {
+-                @Override
+-                protected boolean removeEldestEntry(Map.Entry<CacheKey, byte[]> eldest) {
+-                    return size() > MAX_CACHE_ENTRIES;
+-                }
+-            });
+-
+-    @Autowired
+-    public PaperPageRenderer(PaperObjectStorage objectStorage, PaperRepository repository) {
+-        this.objectStorage = objectStorage;
+-        this.repository = repository;
+-    }
+-
+-    public byte[] render(Long paperId, Long userId, int pageNo, int widthPx) {
+-        if (widthPx < MIN_WIDTH_PX || widthPx > MAX_WIDTH_PX) {
+-            throw new PaperRenderInvalidWidthException(widthPx);
+-        }
+-        PaperRepository.FileAccess access = repository.findFileAccessById(paperId)
+-                .orElseThrow(PaperNotRenderableException::new);
+-        if (!access.ownerId().equals(userId)) {
+-            throw new PaperNotRenderableException();
+-        }
+-        PaperResponse paper = repository.findById(paperId)
+-                .orElseThrow(PaperNotRenderableException::new);
+-        if (!"PARSED".equals(paper.status())) {
+-            throw new PaperNotRenderableException();
+-        }
+-        int totalPages = paper.pageCount() == null ? 0 : paper.pageCount();
+-        if (pageNo < 1 || pageNo > totalPages) {
+-            throw new PaperPageNotFoundException(pageNo, totalPages);
+-        }
+-
+-        CacheKey key = new CacheKey(paperId, pageNo, widthPx);
+-        byte[] cached = cache.get(key);
+-        if (cached != null) {
+-            return cached;
+-        }
+-        byte[] png = renderFromObject(access.objectKey(), pageNo, widthPx);
+-        cache.put(key, png);
+-        return png;
+-    }
+-
+-    private byte[] renderFromObject(String objectKey, int pageNo, int widthPx) {
+-        try (InputStream stream = objectStorage.open(objectKey)) {
+-            byte[] pdfBytes = stream.readAllBytes();
+-            try (PDDocument document = Loader.loadPDF(pdfBytes)) {
+-                int total = document.getNumberOfPages();
+-                if (pageNo < 1 || pageNo > total) {
+-                    throw new PaperPageNotFoundException(pageNo, total);
+-                }
+-                float scale = Math.max(1f, widthPx / document.getPage(0).getMediaBox().getWidth());
+-                PDFRenderer renderer = new PDFRenderer(document);
+-                BufferedImage image = renderer.renderImage(pageNo - 1, scale);
+-                ByteArrayOutputStream out = new ByteArrayOutputStream();
+-                ImageIO.write(image, "png", out);
+-                return out.toByteArray();
+-            }
+-        } catch (IOException ex) {
+-            throw new PaperRenderFailedException(ex);
+-        }
+-    }
+-
+-    public static int defaultWidth() {
+-        return DEFAULT_WIDTH_PX;
+-    }
+-
+-    private record CacheKey(Long paperId, int pageNo, int widthPx) {}
+-
+-    public static final class PaperNotRenderableException extends RuntimeException {
+-        public PaperNotRenderableException() { super("paper not renderable"); }
+-        public PaperNotRenderableException(String message) { super(message); }
+-    }
+-
+-    public static final class PaperPageNotFoundException extends RuntimeException {
+-        public PaperPageNotFoundException(int pageNo, int total) {
+-            super("page " + pageNo + " out of range (1.." + total + ")");
+-        }
+-    }
+-
+-    public static final class PaperRenderFailedException extends RuntimeException {
+-        public PaperRenderFailedException(Throwable cause) { super(cause); }
+-    }
+-
+-    public static final class PaperRenderInvalidWidthException extends RuntimeException {
+-        public PaperRenderInvalidWidthException(int widthPx) {
+-            super("width must be within [" + MIN_WIDTH_PX + ", " + MAX_WIDTH_PX + "] but was " + widthPx);
+-        }
+-    }
+-}
+\ No newline at end of file
+diff --git a/main/backend/src/test/java/com/paperx/paper/PaperPageRendererTest.java b/main/backend/src/test/java/com/paperx/paper/PaperPageRendererTest.java
+deleted file mode 100644
+index ad34b6167..000000000
+--- a/main/backend/src/test/java/com/paperx/paper/PaperPageRendererTest.java
++++ /dev/null
+@@ -1,106 +0,0 @@
+-package com.paperx.paper;
+-
+-import static org.assertj.core.api.Assertions.assertThat;
+-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+-import static org.mockito.ArgumentMatchers.anyString;
+-import static org.mockito.Mockito.lenient;
+-
+-import java.io.ByteArrayInputStream;
+-import java.time.Instant;
+-import java.util.Optional;
+-
+-import org.junit.jupiter.api.BeforeAll;
+-import org.junit.jupiter.api.Test;
+-import org.junit.jupiter.api.extension.ExtendWith;
+-import org.mockito.Mock;
+-import org.mockito.junit.jupiter.MockitoExtension;
+-
+-@ExtendWith(MockitoExtension.class)
+-class PaperPageRendererTest {
+-
+-    private static byte[] pdfBytes;
+-
+-    @BeforeAll
+-    static void loadFixture() throws Exception {
+-        pdfBytes = SamplePdfFixture.ensureFixture();
+-    }
+-
+-    @Mock PaperObjectStorage objectStorage;
+-    @Mock PaperRepository repository;
+-
+-    private PaperRepository.FileAccess ownedAccess() {
+-        return new PaperRepository.FileAccess(
+-                1L, 3001L, 1L, "sample.pdf", "papers/sample.pdf", "application/pdf", 1024L);
+-    }
+-
+-    private PaperResponse parsedPaper(int pageCount) {
+-        return new PaperResponse(
+-                1L, 1L, 1L, "sample.pdf", "application/pdf", 1024L,
+-                "PARSED", pageCount, Instant.now());
+-    }
+-
+-    @Test
+-    void rendersFirstPageAsPng() throws Exception {
+-        lenient().when(objectStorage.open(anyString())).thenReturn(new ByteArrayInputStream(pdfBytes));
+-        lenient().when(repository.findFileAccessById(1L)).thenReturn(Optional.of(ownedAccess()));
+-        lenient().when(repository.findById(1L)).thenReturn(Optional.of(parsedPaper(2)));
+-
+-        PaperPageRenderer renderer = new PaperPageRenderer(objectStorage, repository);
+-        byte[] png = renderer.render(1L, 1L, 1, 1200);
+-
+-        assertThat(png).isNotEmpty();
+-        assertThat(png[0]).isEqualTo((byte) 0x89);
+-        assertThat(png[1]).isEqualTo((byte) 0x50);
+-        assertThat(png[2]).isEqualTo((byte) 0x4E);
+-        assertThat(png[3]).isEqualTo((byte) 0x47);
+-    }
+-
+-    @Test
+-    void rejectsPageOutOfRange() throws Exception {
+-        lenient().when(objectStorage.open(anyString())).thenReturn(new ByteArrayInputStream(pdfBytes));
+-        lenient().when(repository.findFileAccessById(1L)).thenReturn(Optional.of(ownedAccess()));
+-        lenient().when(repository.findById(1L)).thenReturn(Optional.of(parsedPaper(2)));
+-
+-        PaperPageRenderer renderer = new PaperPageRenderer(objectStorage, repository);
+-        assertThatThrownBy(() -> renderer.render(1L, 1L, 99, 1200))
+-                .isInstanceOf(PaperPageRenderer.PaperPageNotFoundException.class);
+-    }
+-
+-    @Test
+-    void rejectsWidthBelowFloor() {
+-        PaperPageRenderer renderer = new PaperPageRenderer(objectStorage, repository);
+-        assertThatThrownBy(() -> renderer.render(1L, 1L, 1, 100))
+-                .isInstanceOf(PaperPageRenderer.PaperRenderInvalidWidthException.class);
+-    }
+-
+-    @Test
+-    void rejectsWidthAboveCeiling() {
+-        PaperPageRenderer renderer = new PaperPageRenderer(objectStorage, repository);
+-        assertThatThrownBy(() -> renderer.render(1L, 1L, 1, 5000))
+-                .isInstanceOf(PaperPageRenderer.PaperRenderInvalidWidthException.class);
+-    }
+-
+-    @Test
+-    void rejectsPaperOwnedByDifferentUser() {
+-        PaperRepository.FileAccess other = new PaperRepository.FileAccess(
+-                1L, 3001L, 999L, "sample.pdf", "papers/sample.pdf", "application/pdf", 1024L);
+-        lenient().when(repository.findFileAccessById(1L)).thenReturn(Optional.of(other));
+-
+-        PaperPageRenderer renderer = new PaperPageRenderer(objectStorage, repository);
+-        assertThatThrownBy(() -> renderer.render(1L, 1L, 1, 1200))
+-                .isInstanceOf(PaperPageRenderer.PaperNotRenderableException.class);
+-    }
+-
+-    @Test
+-    void rejectsUnparsedPaper() {
+-        lenient().when(repository.findFileAccessById(1L)).thenReturn(Optional.of(ownedAccess()));
+-        PaperResponse pending = new PaperResponse(
+-                1L, 1L, 1L, "sample.pdf", "application/pdf", 1024L,
+-                "PROCESSING", null, Instant.now());
+-        lenient().when(repository.findById(1L)).thenReturn(Optional.of(pending));
+-
+-        PaperPageRenderer renderer = new PaperPageRenderer(objectStorage, repository);
+-        assertThatThrownBy(() -> renderer.render(1L, 1L, 1, 1200))
+-                .isInstanceOf(PaperPageRenderer.PaperNotRenderableException.class);
+-    }
+-}
+diff --git a/main/backend/src/test/java/com/paperx/paper/PaperRenderApiTest.java b/main/backend/src/test/java/com/paperx/paper/PaperRenderApiTest.java
+deleted file mode 100644
+index 2143fdb9d..000000000
+--- a/main/backend/src/test/java/com/paperx/paper/PaperRenderApiTest.java
++++ /dev/null
+@@ -1,65 +0,0 @@
+-package com.paperx.paper;
+-
+-import static org.mockito.ArgumentMatchers.anyInt;
+-import static org.mockito.ArgumentMatchers.anyLong;
+-import static org.mockito.ArgumentMatchers.eq;
+-import static org.mockito.Mockito.when;
+-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+-
+-import java.util.List;
+-import java.util.Optional;
+-
+-import org.junit.jupiter.api.Test;
+-import org.springframework.beans.factory.annotation.Autowired;
+-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+-import org.springframework.boot.test.context.SpringBootTest;
+-import org.springframework.boot.test.mock.mockito.MockBean;
+-import org.springframework.security.test.context.support.WithMockUser;
+-import org.springframework.test.context.ActiveProfiles;
+-import org.springframework.test.web.servlet.MockMvc;
+-
+-import com.paperx.user.UserAccount;
+-import com.paperx.user.UserAccountRepository;
+-
+-@SpringBootTest
+-@AutoConfigureMockMvc
+-@ActiveProfiles("test")
+-class PaperRenderApiTest {
+-
+-    @Autowired MockMvc mockMvc;
+-    @MockBean PaperPageRenderer renderer;
+-    @MockBean UserAccountRepository userAccountRepository;
+-
+-    private static final UserAccount DEMO_USER = new UserAccount(
+-            1001L, "demo", "hash", "ENABLED", true, true, List.of("USER"));
+-
+-    @Test
+-    @WithMockUser(username = "demo")
+-    void returnsPngForOwnedPaper() throws Exception {
+-        byte[] png = new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A};
+-        when(userAccountRepository.findByUsername("demo")).thenReturn(Optional.of(DEMO_USER));
+-        when(renderer.render(anyLong(), anyLong(), anyInt(), anyInt())).thenReturn(png);
+-
+-        mockMvc.perform(get("/api/v1/papers/{paperId}/pages/{pageNo}/render", 4001L, 1)
+-                        .param("width", "1200"))
+-                .andExpect(status().isOk())
+-                .andExpect(content().contentType("image/png"))
+-                .andExpect(content().bytes(png));
+-    }
+-
+-    @Test
+-    @WithMockUser(username = "demo")
+-    void returnsBadRequestForInvalidWidth() throws Exception {
+-        when(userAccountRepository.findByUsername("demo")).thenReturn(Optional.of(DEMO_USER));
+-        when(renderer.render(anyLong(), anyLong(), anyInt(), eq(10)))
+-                .thenThrow(new PaperPageRenderer.PaperRenderInvalidWidthException(10));
+-
+-        mockMvc.perform(get("/api/v1/papers/{paperId}/pages/{pageNo}/render", 4001L, 1)
+-                        .param("width", "10"))
+-                .andExpect(status().isBadRequest())
+-                .andExpect(jsonPath("$.code").value("PAPER_RENDER_INVALID_WIDTH"));
+-    }
+-}
+\ No newline at end of file
+diff --git a/main/backend/src/test/java/com/paperx/paper/SamplePdfFixture.java b/main/backend/src/test/java/com/paperx/paper/SamplePdfFixture.java
+deleted file mode 100644
+index 063eec735..000000000
+--- a/main/backend/src/test/java/com/paperx/paper/SamplePdfFixture.java
++++ /dev/null
+@@ -1,42 +0,0 @@
+-package com.paperx.paper;
+-
+-import org.apache.pdfbox.pdmodel.PDDocument;
+-import org.apache.pdfbox.pdmodel.PDPage;
+-
+-import java.io.ByteArrayOutputStream;
+-import java.io.IOException;
+-import java.nio.file.Files;
+-import java.nio.file.Path;
+-import java.nio.file.Paths;
+-
+-/**
+- * Test-only helper that materialises a deterministic 2-page PDF at
+- * {@code src/test/resources/pdfs/sample.pdf} when missing. Tests read this
+- * fixture through {@link PaperObjectStorage} mocks so the renderer is exercised
+- * against a real PDF byte stream instead of null dependencies.
+- */
+-public final class SamplePdfFixture {
+-    public static final Path FIXTURE_PATH = Paths.get("src", "test", "resources", "pdfs", "sample.pdf");
+-
+-    private SamplePdfFixture() {}
+-
+-    public static byte[] twoPagePdfBytes() throws IOException {
+-        try (PDDocument document = new PDDocument()) {
+-            document.addPage(new PDPage());
+-            document.addPage(new PDPage());
+-            ByteArrayOutputStream out = new ByteArrayOutputStream();
+-            document.save(out);
+-            return out.toByteArray();
+-        }
+-    }
+-
+-    public static byte[] ensureFixture() throws IOException {
+-        if (Files.exists(FIXTURE_PATH)) {
+-            return Files.readAllBytes(FIXTURE_PATH);
+-        }
+-        Files.createDirectories(FIXTURE_PATH.getParent());
+-        byte[] bytes = twoPagePdfBytes();
+-        Files.write(FIXTURE_PATH, bytes);
+-        return bytes;
+-    }
+-}
+\ No newline at end of file

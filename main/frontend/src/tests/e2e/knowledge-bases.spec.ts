@@ -10,6 +10,20 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript((token) => {
     window.localStorage.setItem("paperx.accessToken", token);
   }, ACTIVE_ACCESS_TOKEN);
+  await page.route(/\/api\/v1\/knowledge-bases\/\d+\/stats$/, (route) => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({
+      papersTotal: 0,
+      papersParsed: 0,
+      papersParsing: 0,
+      papersFailed: 0,
+      parseSuccessRate: 0,
+      qaSessionsTotal: 0,
+      retrievalHits7d: 0,
+      citationHitRate7d: 0,
+    }),
+  }));
 });
 
 test("FE-E2E-001 只展示当前用户自己的知识库", async ({ page }) => {

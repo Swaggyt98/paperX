@@ -1,0 +1,535 @@
+# Review package: c081db3a7..61aaea186
+
+## Commits
+61aaea186 feat(paper): stream authenticated PDF byte ranges
+
+## Files changed
+ .../com/paperx/common/GlobalExceptionHandler.java  | 10 +++
+ .../main/java/com/paperx/paper/HttpByteRange.java  | 39 +++++++++++
+ .../com/paperx/paper/MinioPaperObjectStorage.java  | 16 ++++-
+ .../com/paperx/paper/PaperDetailController.java    | 17 +++--
+ .../java/com/paperx/paper/PaperObjectStorage.java  |  4 +-
+ .../paper/PaperRangeNotSatisfiableException.java   | 13 ++++
+ .../main/java/com/paperx/paper/PaperService.java   | 15 ++--
+ .../java/com/paperx/paper/HttpByteRangeTest.java   | 35 ++++++++++
+ .../test/java/com/paperx/paper/PaperApiTest.java   | 80 +++++++++++++++++++++-
+ 9 files changed, 214 insertions(+), 15 deletions(-)
+
+## Diff
+diff --git a/main/backend/src/main/java/com/paperx/common/GlobalExceptionHandler.java b/main/backend/src/main/java/com/paperx/common/GlobalExceptionHandler.java
+index 8040df8d4..a18a3c33e 100644
+--- a/main/backend/src/main/java/com/paperx/common/GlobalExceptionHandler.java
++++ b/main/backend/src/main/java/com/paperx/common/GlobalExceptionHandler.java
+@@ -5,39 +5,49 @@ import com.paperx.auth.AuthTokenInvalidException;
+ import com.paperx.admin.AdminForbiddenException;
+ import com.paperx.admin.AdminRoleInvalidException;
+ import com.paperx.citation.CitationForbiddenException;
+ import com.paperx.citation.CitationNotFoundException;
+ import com.paperx.knowledgebase.KnowledgeBaseForbiddenException;
+ import com.paperx.paper.PaperCopyrightRequiredException;
+ import com.paperx.paper.PaperForbiddenException;
+ import com.paperx.paper.PaperStructuredCardInvalidStatusException;
+ import com.paperx.paper.PaperDuplicateException;
+ import com.paperx.paper.PaperPageRenderer;
++import com.paperx.paper.PaperRangeNotSatisfiableException;
+ import com.paperx.paper.PaperTooLargeException;
+ import com.paperx.paper.PaperTypeInvalidException;
+ import com.paperx.qa.QaAccessDeniedException;
+ import com.paperx.qa.QaModelFailedException;
+ import com.paperx.qa.QaResponseInvalidException;
+ import com.paperx.qa.QaSessionNotFoundException;
+ import com.paperx.deletion.DeletionForbiddenException;
+ import org.springframework.http.HttpStatus;
++import org.springframework.http.HttpHeaders;
+ import org.springframework.http.ResponseEntity;
+ import org.springframework.web.bind.MethodArgumentNotValidException;
+ import org.springframework.http.converter.HttpMessageNotReadableException;
+ import org.springframework.web.bind.annotation.ExceptionHandler;
+ import org.springframework.web.bind.annotation.RestControllerAdvice;
+ import org.springframework.web.multipart.MaxUploadSizeExceededException;
+ 
+ import java.util.Map;
+ 
+ @RestControllerAdvice
+ public class GlobalExceptionHandler {
++    @ExceptionHandler(PaperRangeNotSatisfiableException.class)
++    ResponseEntity<Void> handleRangeNotSatisfiable(PaperRangeNotSatisfiableException ex) {
++        HttpHeaders headers = new HttpHeaders();
++        headers.set(HttpHeaders.ACCEPT_RANGES, "bytes");
++        headers.set(HttpHeaders.CONTENT_RANGE, "bytes */%d".formatted(ex.fileSize()));
++        return new ResponseEntity<>(headers, HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE);
++    }
++
+     @ExceptionHandler(InvalidCredentialsException.class)
+     ResponseEntity<ApiError> handleInvalidCredentials() {
+         return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                 .body(new ApiError("AUTH_INVALID_CREDENTIALS", "Invalid username or password."));
+     }
+ 
+     @ExceptionHandler(AuthTokenInvalidException.class)
+     ResponseEntity<ApiError> handleInvalidToken() {
+         return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                 .body(new ApiError("AUTH_TOKEN_INVALID", "Authentication token is invalid."));
+diff --git a/main/backend/src/main/java/com/paperx/paper/HttpByteRange.java b/main/backend/src/main/java/com/paperx/paper/HttpByteRange.java
+new file mode 100644
+index 000000000..6aec1bb7d
+--- /dev/null
++++ b/main/backend/src/main/java/com/paperx/paper/HttpByteRange.java
+@@ -0,0 +1,39 @@
++package com.paperx.paper;
++
++import java.util.regex.Matcher;
++import java.util.regex.Pattern;
++
++public record HttpByteRange(long start, long end) {
++    private static final Pattern SINGLE_RANGE = Pattern.compile("^bytes=(\\d*)-(\\d*)$");
++
++    public long length() {
++        return end - start + 1;
++    }
++
++    public static HttpByteRange parse(String header, long size) {
++        if (size <= 0 || header == null || header.contains(",")) {
++            throw new PaperRangeNotSatisfiableException(size);
++        }
++        Matcher matcher = SINGLE_RANGE.matcher(header.trim());
++        if (!matcher.matches() || (matcher.group(1).isEmpty() && matcher.group(2).isEmpty())) {
++            throw new PaperRangeNotSatisfiableException(size);
++        }
++        try {
++            if (matcher.group(1).isEmpty()) {
++                long suffixLength = Long.parseLong(matcher.group(2));
++                if (suffixLength <= 0) {
++                    throw new PaperRangeNotSatisfiableException(size);
++                }
++                return new HttpByteRange(Math.max(0, size - suffixLength), size - 1);
++            }
++            long start = Long.parseLong(matcher.group(1));
++            long requestedEnd = matcher.group(2).isEmpty() ? size - 1 : Long.parseLong(matcher.group(2));
++            if (start >= size || requestedEnd < start) {
++                throw new PaperRangeNotSatisfiableException(size);
++            }
++            return new HttpByteRange(start, Math.min(requestedEnd, size - 1));
++        } catch (NumberFormatException exception) {
++            throw new PaperRangeNotSatisfiableException(size);
++        }
++    }
++}
+diff --git a/main/backend/src/main/java/com/paperx/paper/MinioPaperObjectStorage.java b/main/backend/src/main/java/com/paperx/paper/MinioPaperObjectStorage.java
+index 81328b083..e861a1b70 100644
+--- a/main/backend/src/main/java/com/paperx/paper/MinioPaperObjectStorage.java
++++ b/main/backend/src/main/java/com/paperx/paper/MinioPaperObjectStorage.java
+@@ -45,22 +45,36 @@ public class MinioPaperObjectStorage implements PaperObjectStorage {
+         try {
+             return minioClient.getObject(GetObjectArgs.builder()
+                     .bucket(bucket)
+                     .object(objectKey)
+                     .build());
+         } catch (Exception exception) {
+             throw new IllegalStateException("Failed to open paper PDF.", exception);
+         }
+     }
+ 
++    @Override
++    public InputStream openRange(String objectKey, long offset, long length) {
++        try {
++            return minioClient.getObject(GetObjectArgs.builder()
++                    .bucket(bucket)
++                    .object(objectKey)
++                    .offset(offset)
++                    .length(length)
++                    .build());
++        } catch (Exception exception) {
++            throw new IllegalStateException("Failed to open paper PDF range.", exception);
++        }
++    }
++
+     @Override
+     public void remove(String objectKey) {
+         try {
+             minioClient.removeObject(RemoveObjectArgs.builder()
+                     .bucket(bucket)
+                     .object(objectKey)
+                     .build());
+         } catch (Exception exception) {
+             throw new IllegalStateException("Failed to remove paper PDF.", exception);
+         }
+     }
+-}
+\ No newline at end of file
++}
+diff --git a/main/backend/src/main/java/com/paperx/paper/PaperDetailController.java b/main/backend/src/main/java/com/paperx/paper/PaperDetailController.java
+index 7c26a1ce8..dbfaefbaf 100644
+--- a/main/backend/src/main/java/com/paperx/paper/PaperDetailController.java
++++ b/main/backend/src/main/java/com/paperx/paper/PaperDetailController.java
+@@ -2,20 +2,21 @@ package com.paperx.paper;
+ 
+ import org.springframework.core.io.InputStreamResource;
+ import org.springframework.http.ContentDisposition;
+ import org.springframework.http.HttpHeaders;
+ import org.springframework.http.HttpStatus;
+ import org.springframework.http.MediaType;
+ import org.springframework.http.ResponseEntity;
+ import org.springframework.security.core.Authentication;
+ import org.springframework.web.bind.annotation.GetMapping;
+ import org.springframework.web.bind.annotation.PathVariable;
++import org.springframework.web.bind.annotation.RequestHeader;
+ import org.springframework.web.bind.annotation.RequestMapping;
+ import org.springframework.web.bind.annotation.RestController;
+ 
+ import java.nio.charset.StandardCharsets;
+ 
+ @RestController
+ @RequestMapping("/api/v1/papers")
+ public class PaperDetailController {
+     private final PaperService paperService;
+ 
+@@ -24,28 +25,32 @@ public class PaperDetailController {
+     }
+ 
+     @GetMapping("/{paperId}")
+     PaperDetailResponse detail(@PathVariable Long paperId, Authentication authentication) {
+         return paperService.detail(paperId, authentication.getName());
+     }
+ 
+     @GetMapping("/{paperId}/file")
+     ResponseEntity<InputStreamResource> file(
+             @PathVariable Long paperId,
+-            Authentication authentication
++            Authentication authentication,
++            @RequestHeader(value = HttpHeaders.RANGE, required = false) String range
+     ) {
+-        PaperService.OpenPaperFile file = paperService.openFile(paperId, authentication.getName());
++        PaperService.OpenPaperFile file = paperService.openFile(paperId, authentication.getName(), range);
+         HttpHeaders headers = new HttpHeaders();
+         headers.setContentType(MediaType.parseMediaType(file.contentType()));
+         headers.setContentDisposition(ContentDisposition.inline()
+                 .filename(file.filename(), StandardCharsets.UTF_8)
+                 .build());
+-        if (file.fileSize() != null) {
+-            headers.setContentLength(file.fileSize());
++        headers.set(HttpHeaders.ACCEPT_RANGES, "bytes");
++        headers.setContentLength(file.responseLength());
++        if (file.range() != null) {
++            headers.set(HttpHeaders.CONTENT_RANGE,
++                    "bytes %d-%d/%d".formatted(file.range().start(), file.range().end(), file.fileSize()));
+         }
+         return new ResponseEntity<>(
+                 new InputStreamResource(file.stream()),
+                 headers,
+-                HttpStatus.OK
++                file.range() == null ? HttpStatus.OK : HttpStatus.PARTIAL_CONTENT
+         );
+     }
+-}
+\ No newline at end of file
++}
+diff --git a/main/backend/src/main/java/com/paperx/paper/PaperObjectStorage.java b/main/backend/src/main/java/com/paperx/paper/PaperObjectStorage.java
+index 5eb472b6e..56a4081c7 100644
+--- a/main/backend/src/main/java/com/paperx/paper/PaperObjectStorage.java
++++ b/main/backend/src/main/java/com/paperx/paper/PaperObjectStorage.java
+@@ -2,12 +2,14 @@ package com.paperx.paper;
+ 
+ import org.springframework.web.multipart.MultipartFile;
+ 
+ import java.io.InputStream;
+ 
+ public interface PaperObjectStorage {
+     void store(String objectKey, MultipartFile file);
+ 
+     InputStream open(String objectKey);
+ 
++    InputStream openRange(String objectKey, long offset, long length);
++
+     void remove(String objectKey);
+-}
+\ No newline at end of file
++}
+diff --git a/main/backend/src/main/java/com/paperx/paper/PaperRangeNotSatisfiableException.java b/main/backend/src/main/java/com/paperx/paper/PaperRangeNotSatisfiableException.java
+new file mode 100644
+index 000000000..33579c7e6
+--- /dev/null
++++ b/main/backend/src/main/java/com/paperx/paper/PaperRangeNotSatisfiableException.java
+@@ -0,0 +1,13 @@
++package com.paperx.paper;
++
++public class PaperRangeNotSatisfiableException extends RuntimeException {
++    private final long fileSize;
++
++    public PaperRangeNotSatisfiableException(long fileSize) {
++        this.fileSize = fileSize;
++    }
++
++    public long fileSize() {
++        return fileSize;
++    }
++}
+diff --git a/main/backend/src/main/java/com/paperx/paper/PaperService.java b/main/backend/src/main/java/com/paperx/paper/PaperService.java
+index 76db0cdb5..90471f3f4 100644
+--- a/main/backend/src/main/java/com/paperx/paper/PaperService.java
++++ b/main/backend/src/main/java/com/paperx/paper/PaperService.java
+@@ -162,42 +162,49 @@ public class PaperService {
+                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Paper not found."));
+         if (!paper.ownerId().equals(user.id())) {
+             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Paper forbidden.");
+         }
+         PaperStructuredCardResponse card = paperStructuredCardService.getByPaperId(paperId)
+                 .map(PaperStructuredCardResponse::from)
+                 .orElse(null);
+         return new PaperDetailResponse(paper, paperRepository.findParagraphsByPaperId(paperId), card);
+     }
+ 
+-    public OpenPaperFile openFile(Long paperId, String username) {
++    public OpenPaperFile openFile(Long paperId, String username, String rangeHeader) {
+         UserAccount user = userAccountRepository.findByUsername(username)
+                 .orElseThrow(() -> new UsernameNotFoundException(username));
+         PaperRepository.FileAccess file = paperRepository.findFileAccessById(paperId)
+                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Paper not found."));
+         if (!file.ownerId().equals(user.id())) {
+             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Paper forbidden.");
+         }
++        HttpByteRange range = rangeHeader == null ? null : HttpByteRange.parse(rangeHeader, file.fileSize());
+         return new OpenPaperFile(
+                 file.originalFilename(),
+                 file.contentType() == null ? "application/pdf" : file.contentType(),
+                 file.fileSize(),
+-                paperObjectStorage.open(file.objectKey())
++                range == null ? paperObjectStorage.open(file.objectKey())
++                        : paperObjectStorage.openRange(file.objectKey(), range.start(), range.length()),
++                range
+         );
+     }
+ 
+     public record OpenPaperFile(
+             String filename,
+             String contentType,
+-            Long fileSize,
+-            java.io.InputStream stream
++            long fileSize,
++            java.io.InputStream stream,
++            HttpByteRange range
+     ) {
++        public long responseLength() {
++            return range == null ? fileSize : range.length();
++        }
+     }
+ 
+     public Map<String, Object> batchDelete(List<Long> paperIds, String username) {
+         List<Long> jobIds = deletionService.deletePapers(username, paperIds).stream()
+                 .map(DeletionJob::id)
+                 .toList();
+         return Map.of("deletionJobIds", jobIds, "deleted", jobIds.size());
+     }
+ 
+     private boolean isPdf(MultipartFile file) {
+diff --git a/main/backend/src/test/java/com/paperx/paper/HttpByteRangeTest.java b/main/backend/src/test/java/com/paperx/paper/HttpByteRangeTest.java
+new file mode 100644
+index 000000000..35837f226
+--- /dev/null
++++ b/main/backend/src/test/java/com/paperx/paper/HttpByteRangeTest.java
+@@ -0,0 +1,35 @@
++package com.paperx.paper;
++
++import org.junit.jupiter.api.Test;
++
++import static org.assertj.core.api.Assertions.assertThat;
++import static org.assertj.core.api.Assertions.assertThatThrownBy;
++
++class HttpByteRangeTest {
++    @Test
++    void parsesSupportedSingleRanges() {
++        assertThat(HttpByteRange.parse("bytes=10-19", 100)).isEqualTo(new HttpByteRange(10, 19));
++        assertThat(HttpByteRange.parse("bytes=90-", 100)).isEqualTo(new HttpByteRange(90, 99));
++        assertThat(HttpByteRange.parse("bytes=-10", 100)).isEqualTo(new HttpByteRange(90, 99));
++    }
++
++    @Test
++    void rejectsUnsatisfiableOrMalformedRanges() {
++        assertThatThrownBy(() -> HttpByteRange.parse("bytes=100-110", 100))
++                .isInstanceOf(PaperRangeNotSatisfiableException.class);
++        assertThatThrownBy(() -> HttpByteRange.parse("bytes=0-1,4-5", 100))
++                .isInstanceOf(PaperRangeNotSatisfiableException.class);
++        assertThatThrownBy(() -> HttpByteRange.parse("bytes=-", 100))
++                .isInstanceOf(PaperRangeNotSatisfiableException.class);
++        assertThatThrownBy(() -> HttpByteRange.parse("bytes=-0", 100))
++                .isInstanceOf(PaperRangeNotSatisfiableException.class);
++        assertThatThrownBy(() -> HttpByteRange.parse("bytes=-1-2", 100))
++                .isInstanceOf(PaperRangeNotSatisfiableException.class);
++        assertThatThrownBy(() -> HttpByteRange.parse("bytes=20-10", 100))
++                .isInstanceOf(PaperRangeNotSatisfiableException.class);
++        assertThatThrownBy(() -> HttpByteRange.parse("items=0-1", 100))
++                .isInstanceOf(PaperRangeNotSatisfiableException.class);
++        assertThatThrownBy(() -> HttpByteRange.parse("bytes=0-1", 0))
++                .isInstanceOf(PaperRangeNotSatisfiableException.class);
++    }
++}
+diff --git a/main/backend/src/test/java/com/paperx/paper/PaperApiTest.java b/main/backend/src/test/java/com/paperx/paper/PaperApiTest.java
+index ef3a61b01..4ebee9e75 100644
+--- a/main/backend/src/test/java/com/paperx/paper/PaperApiTest.java
++++ b/main/backend/src/test/java/com/paperx/paper/PaperApiTest.java
+@@ -18,34 +18,36 @@ import org.springframework.jdbc.core.JdbcTemplate;
+ import org.springframework.mock.web.MockMultipartFile;
+ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+ import org.springframework.test.context.ActiveProfiles;
+ import org.springframework.test.web.servlet.MockMvc;
+ 
+ import java.util.Map;
+ 
+ import static org.assertj.core.api.Assertions.assertThat;
+ import static org.mockito.ArgumentMatchers.eq;
+ import static org.mockito.Mockito.verify;
++import static org.mockito.Mockito.verifyNoInteractions;
+ import static org.mockito.Mockito.when;
+ import static org.hamcrest.Matchers.containsString;
+ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+ 
+ @SpringBootTest
+ @AutoConfigureMockMvc
+ @ActiveProfiles("test")
+ class PaperApiTest {
++    private static final byte[] PDF_BYTES = "%PDF-1.7 test!".getBytes(StandardCharsets.UTF_8);
+     private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
+ 
+     @Autowired
+     MockMvc mockMvc;
+ 
+     @Autowired
+     ObjectMapper objectMapper;
+ 
+     @Autowired
+     JdbcTemplate jdbcTemplate;
+@@ -350,32 +352,103 @@ class PaperApiTest {
+                         insert into papers
+                         (id, knowledge_base_id, owner_id, original_filename, object_key, content_type, file_size, status, created_at)
+                         values (?, ?, ?, ?, ?, ?, ?, ?, current_timestamp)
+                         """,
+                 4001L,
+                 3001L,
+                 1001L,
+                 "attention.pdf",
+                 "knowledge-bases/3001/papers/attention.pdf",
+                 "application/pdf",
+-                14L,
++                (long) PDF_BYTES.length,
+                 "PARSED"
+         );
+         when(paperObjectStorage.open("knowledge-bases/3001/papers/attention.pdf"))
+-                .thenReturn(new ByteArrayInputStream("%PDF-1.7 test".getBytes(StandardCharsets.UTF_8)));
++                .thenReturn(new ByteArrayInputStream(PDF_BYTES));
+ 
+         mockMvc.perform(get("/api/v1/papers/{paperId}/file", 4001L)
+                         .header("Authorization", "Bearer " + login("demo")))
+                 .andExpect(status().isOk())
+                 .andExpect(header().string("Content-Type", "application/pdf"))
++                .andExpect(header().string("Accept-Ranges", "bytes"))
++                .andExpect(header().longValue("Content-Length", PDF_BYTES.length))
+                 .andExpect(header().string("Content-Disposition", containsString("attention.pdf")))
+-                .andExpect(content().bytes("%PDF-1.7 test".getBytes(StandardCharsets.UTF_8)));
++                .andExpect(content().bytes(PDF_BYTES));
++        verify(paperObjectStorage).open("knowledge-bases/3001/papers/attention.pdf");
++    }
++
++    @Test
++    void streamPaperFileReturnsSingleByteRanges() throws Exception {
++        jdbcTemplate.update(
++                """
++                        insert into papers
++                        (id, knowledge_base_id, owner_id, original_filename, object_key, content_type, file_size, status, created_at)
++                        values (?, ?, ?, ?, ?, ?, ?, ?, current_timestamp)
++                        """,
++                4001L, 3001L, 1001L, "attention.pdf", "knowledge-bases/3001/papers/attention.pdf",
++                "application/pdf", (long) PDF_BYTES.length, "PARSED"
++        );
++        when(paperObjectStorage.openRange("knowledge-bases/3001/papers/attention.pdf", 2, 4))
++                .thenAnswer(invocation -> new ByteArrayInputStream("DF-1".getBytes(StandardCharsets.UTF_8)));
++        when(paperObjectStorage.openRange("knowledge-bases/3001/papers/attention.pdf", 10, 4))
++                .thenAnswer(invocation -> new ByteArrayInputStream("est!".getBytes(StandardCharsets.UTF_8)));
++
++        mockMvc.perform(get("/api/v1/papers/{paperId}/file", 4001L)
++                        .header("Authorization", "Bearer " + login("demo"))
++                        .header("Range", "bytes=2-5"))
++                .andExpect(status().isPartialContent())
++                .andExpect(header().string("Accept-Ranges", "bytes"))
++                .andExpect(header().string("Content-Range", "bytes 2-5/14"))
++                .andExpect(header().longValue("Content-Length", 4))
++                .andExpect(content().bytes("DF-1".getBytes(StandardCharsets.UTF_8)));
++        verify(paperObjectStorage).openRange("knowledge-bases/3001/papers/attention.pdf", 2, 4);
++
++        mockMvc.perform(get("/api/v1/papers/{paperId}/file", 4001L)
++                        .header("Authorization", "Bearer " + login("demo"))
++                        .header("Range", "bytes=10-"))
++                .andExpect(status().isPartialContent())
++                .andExpect(header().string("Content-Range", "bytes 10-13/14"))
++                .andExpect(content().bytes("est!".getBytes(StandardCharsets.UTF_8)));
++        verify(paperObjectStorage).openRange("knowledge-bases/3001/papers/attention.pdf", 10, 4);
++
++        mockMvc.perform(get("/api/v1/papers/{paperId}/file", 4001L)
++                        .header("Authorization", "Bearer " + login("demo"))
++                        .header("Range", "bytes=-4"))
++                .andExpect(status().isPartialContent())
++                .andExpect(header().string("Content-Range", "bytes 10-13/14"))
++                .andExpect(content().bytes("est!".getBytes(StandardCharsets.UTF_8)));
++        verify(paperObjectStorage, org.mockito.Mockito.times(2))
++                .openRange("knowledge-bases/3001/papers/attention.pdf", 10, 4);
++    }
++
++    @Test
++    void streamPaperFileRejectsInvalidOrMultipleRanges() throws Exception {
++        jdbcTemplate.update(
++                """
++                        insert into papers
++                        (id, knowledge_base_id, owner_id, original_filename, object_key, content_type, file_size, status, created_at)
++                        values (?, ?, ?, ?, ?, ?, ?, ?, current_timestamp)
++                        """,
++                4001L, 3001L, 1001L, "attention.pdf", "knowledge-bases/3001/papers/attention.pdf",
++                "application/pdf", (long) PDF_BYTES.length, "PARSED"
++        );
++
++        for (String range : new String[]{"bytes=14-20", "bytes=0-1,4-5"}) {
++            mockMvc.perform(get("/api/v1/papers/{paperId}/file", 4001L)
++                            .header("Authorization", "Bearer " + login("demo"))
++                            .header("Range", range))
++                    .andExpect(status().isRequestedRangeNotSatisfiable())
++                    .andExpect(header().string("Accept-Ranges", "bytes"))
++                    .andExpect(header().string("Content-Range", "bytes */14"))
++                    .andExpect(content().bytes(new byte[0]));
++        }
++        verifyNoInteractions(paperObjectStorage);
+     }
+ 
+     @Test
+     void streamPaperFileRejectsOtherUser() throws Exception {
+         jdbcTemplate.update(
+                 "insert into users (id, username, password_hash, status, paid_enabled, whitelist_enabled, created_at) values (?, ?, ?, ?, ?, ?, current_timestamp)",
+                 1002L,
+                 "other",
+                 passwordEncoder.encode("password123"),
+                 "ENABLED",
+@@ -394,20 +467,21 @@ class PaperApiTest {
+                 "private.pdf",
+                 "private.pdf",
+                 "application/pdf",
+                 8L,
+                 "PARSED"
+         );
+ 
+         mockMvc.perform(get("/api/v1/papers/{paperId}/file", 4002L)
+                         .header("Authorization", "Bearer " + login("demo")))
+                 .andExpect(status().isForbidden());
++        verifyNoInteractions(paperObjectStorage);
+     }
+ 
+     @Test
+     void streamPaperFileReturns404ForMissingPaper() throws Exception {
+         mockMvc.perform(get("/api/v1/papers/{paperId}/file", 99999L)
+                         .header("Authorization", "Bearer " + login("demo")))
+                 .andExpect(status().isNotFound());
+     }
+ 
+     @Test

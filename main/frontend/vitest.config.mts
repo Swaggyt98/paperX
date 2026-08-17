@@ -6,7 +6,7 @@ export default defineConfig({
     jsx: "automatic",
   },
   test: {
-    exclude: ["**/node_modules/**", "**/.git/**", "src/tests/e2e/**"],
+    exclude: ["**/node_modules/**", "**/.git/**", "**/test-results*/**", "src/tests/e2e/**"],
     setupFiles: ["src/tests/setup.ts"],
   },
   resolve: {
