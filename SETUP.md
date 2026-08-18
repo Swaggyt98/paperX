@@ -86,6 +86,30 @@ cd ../..
 
 PDF 行级位置解析固定使用 `PyMuPDF==1.28.0`。它输出标准 PDF 用户空间中的逐行矩形，供 Backend 保存引用快照和前端动态高亮使用。
 
+### PDF Advanced Parser (Docling)
+
+2026-08-18 引入 Docling 作为科研论文 PDF 解析主路径。安装步骤：
+
+```powershell
+# 在 paperx-ai conda 环境里 pip install "docling>=2.0.0,<3.0" "pdfplumber>=0.11,<1.0"
+python -m pip install "docling>=2.0.0,<3.0" "pdfplumber>=0.11,<1.0"
+```
+
+首次运行自动从 HuggingFace 拉取 docling-models 权重（约 500 MB）。如离线：
+
+```powershell
+python main/ai-service/scripts/download_docling_models.py
+# 缓存到 ~/paperx-ai-models，CI 上传后即可离线
+```
+
+CPU/GPU 选择通过环境变量控制：
+
+```powershell
+$env:PAPERX_PARSER_DEVICE = "cpu"  # 默认；可选 cuda:0 / mps
+```
+
+依赖体积约 500 MB，单论文 100 页 CPU 解析时间 10–60 s，落在用户感知可接受区间。
+
 依赖清单包含 `socksio`，用于支持 HTTPX 继承 `ALL_PROXY=socks5://...` 的本机代理环境；缺少该依赖时，模型客户端会在初始化阶段失败，尚未发出模型请求。
 
 验证解释器、CUDA 和关键依赖：
