@@ -175,7 +175,6 @@ public class PaperService {
         return new PaperDetailResponse(paper, paperRepository.findParagraphsByPaperId(paperId), card);
     }
 
-    public OpenPaperFile openFile(Long paperId, String username, String rangeHeader) {
     public PaperTagsResponse updateTags(Long paperId, PaperTagsUpdateRequest request, String username) {
         UserAccount user = userAccountRepository.findByUsername(username)
                 .orElseThrow(() -> new UsernameNotFoundException(username));
@@ -250,7 +249,7 @@ public class PaperService {
         return new ArrayList<>(seen);
     }
 
-    public OpenPaperFile openFile(Long paperId, String username) {
+    public OpenPaperFile openFile(Long paperId, String username, String rangeHeader) {
         UserAccount user = userAccountRepository.findByUsername(username)
                 .orElseThrow(() -> new UsernameNotFoundException(username));
         PaperRepository.FileAccess file = paperRepository.findFileAccessById(paperId)
@@ -268,7 +267,6 @@ public class PaperService {
                 range
         );
     }
-
     public record OpenPaperFile(
             String filename,
             String contentType,

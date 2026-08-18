@@ -77,10 +77,6 @@ class DeletionIntegrationTest {
                     "insert into paper_paragraphs (id, paper_id, page_no, paragraph_index, text, created_at) values (?, ?, ?, ?, ?, current_timestamp)",
                     pid + 4000L, pid, 1, 0, "Text for " + pid);
             jdbcTemplate.update(
-                    "insert into paper_structured_cards (paper_id, research_problem, method, results, status) values (?, ?, ?, ?, 'PENDING')",
-                    "insert into paper_paragraphs (id, paper_id, page_no, paragraph_index, text, bbox_json, created_at) values (?, ?, ?, ?, ?, null, current_timestamp)",
-                    pid + 4000L, pid, 1, 0, "Text for " + pid);
-            jdbcTemplate.update(
                     "insert into paper_structured_cards (paper_id, research_problem, method, results, status, updated_at) values (?, ?, ?, ?, 'PENDING', current_timestamp)",
                     pid, "P" + pid, "M" + pid, "R" + pid);
         }

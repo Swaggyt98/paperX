@@ -43,7 +43,6 @@ class PaperStructuredCardServiceTest {
                         values (?, ?, ?, ?, ?, ?, ?, ?, current_timestamp, current_timestamp)
                         """,
                 3001L, 1001L, "kb", "ml", null, "[]", "PRIVATE", "ml");
-                3001L, 1001L, "kb", "ml", "", "[]", "PRIVATE", "cs");
         jdbcTemplate.update(
                 """
                         insert into papers

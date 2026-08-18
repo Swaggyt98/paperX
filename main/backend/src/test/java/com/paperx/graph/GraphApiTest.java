@@ -69,7 +69,6 @@ class GraphApiTest {
                 "knowledge-bases/3001/papers/test/p" + paperId + ".pdf",
                 "application/pdf", 100L, "PARSED", 1, "[]");
         jdbcTemplate.update(
-                "insert into paper_structured_cards (paper_id, research_problem, method, results, status) values (?, ?, ?, ?, 'PENDING')",
                 "insert into paper_structured_cards (paper_id, research_problem, method, results, status, updated_at) values (?, ?, ?, ?, 'PENDING', current_timestamp)",
                 paperId, researchProblem, method, "OK");
         if (datasets != null) {

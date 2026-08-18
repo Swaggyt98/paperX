@@ -79,7 +79,7 @@ class CardOrchestrationServiceTest {
     @Test
     void initCardRowWritesPendingRowBeforeCommit() {
         when(paperRepository.findById(PAPER_ID))
-                .thenReturn(Optional.of(new PaperResponse(PAPER_ID, KB_ID, 1001L, "p.pdf", "application/pdf", 100L, "PARSED", 1, null)));
+                .thenReturn(Optional.of(new PaperResponse(PAPER_ID, KB_ID, 1001L, "p.pdf", "application/pdf", 100L, "PARSED", 1, null, null)));
 
         service.initCardRow(new PaperParsedEvent(PAPER_ID));
         Integer pendingCount = jdbcTemplate.queryForObject(
@@ -93,7 +93,7 @@ class CardOrchestrationServiceTest {
     @Test
     void publishCardGenerationRunsAfterCommitWithStatusChecked() {
         when(paperRepository.findById(PAPER_ID))
-                .thenReturn(Optional.of(new PaperResponse(PAPER_ID, KB_ID, 1001L, "p.pdf", "application/pdf", 100L, "PARSED", 1, null)));
+                .thenReturn(Optional.of(new PaperResponse(PAPER_ID, KB_ID, 1001L, "p.pdf", "application/pdf", 100L, "PARSED", 1, null, null)));
 
         service.initCardRow(new PaperParsedEvent(PAPER_ID));
         service.publishCardGeneration(new PaperParsedEvent(PAPER_ID));
@@ -105,7 +105,7 @@ class CardOrchestrationServiceTest {
     void publishCardGenerationSkipsWhenPaperNotParsed() {
         jdbcTemplate.update("update papers set status = 'PROCESSING' where id = ?", PAPER_ID);
         when(paperRepository.findById(PAPER_ID))
-                .thenReturn(Optional.of(new PaperResponse(PAPER_ID, KB_ID, 1001L, "p.pdf", "application/pdf", 100L, "PROCESSING", null, null)));
+                .thenReturn(Optional.of(new PaperResponse(PAPER_ID, KB_ID, 1001L, "p.pdf", "application/pdf", 100L, "PROCESSING", null, null, null)));
 
         service.initCardRow(new PaperParsedEvent(PAPER_ID));
         service.publishCardGeneration(new PaperParsedEvent(PAPER_ID));
