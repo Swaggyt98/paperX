@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import io
 import logging
-from typing import TYPE_CHECKING
 
 from app.parser.models import (
     DocumentParseResult,
@@ -17,9 +16,6 @@ from app.parser.models import (
     ParsedParagraph,
     ParsedTable,
 )
-
-if TYPE_CHECKING:
-    pass  # docling 私有类型不在运行期导入；测试用 mock 隔离 docling
 
 logger = logging.getLogger(__name__)
 
