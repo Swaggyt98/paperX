@@ -7,12 +7,18 @@ import type {
   AdminUsageResponse,
   AdminUserListResponse,
   AdminUserSummary,
+  Citation,
+  CitationDetail,
+  CitationKind,
+  CreateCitationRequest,
   CreateKnowledgeBaseRequest,
   CreateQaSessionResponse,
-  CitationDetail,
   KnowledgeBaseCreateResponse,
   KnowledgeBaseListResponse,
   KnowledgeBaseStats,
+  ListPaperFiguresResponse,
+  ListPaperFormulasResponse,
+  ListPaperTablesResponse,
   LoginRequest,
   LoginResponse,
   PaperDetailResponse,
@@ -20,6 +26,9 @@ import type {
   PaperTagsResponse,
   PaperTagCandidatesResponse,
   PaperUploadResponse,
+  ParsedFigure,
+  ParsedFormula,
+  ParsedTable,
   QaAnswerResponse,
   QaSessionDetailResponse,
   QaSessionListResponse,
@@ -370,4 +379,23 @@ export const apiClient = {
 
 
 
+
+  async listPaperFigures(paperId: Id): Promise<ParsedFigure[]> {
+    const response = await requestJson(`/papers/${paperId}/figures`);
+    return response.list ?? [];
+  },
+
+  async listPaperTables(paperId: Id): Promise<ParsedTable[]> {
+    const response = await requestJson(`/papers/${paperId}/tables`);
+    return response.list ?? [];
+  },
+
+  async listPaperFormulas(paperId: Id): Promise<ParsedFormula[]> {
+    const response = await requestJson(`/papers/${paperId}/formulas`);
+    return response.list ?? [];
+  },
+
+  async createCitation(request: CreateCitationRequest): Promise<Citation> {
+    throw new Error("not implemented");
+  },
 };

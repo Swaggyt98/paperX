@@ -254,6 +254,67 @@ export type PdfLocation = {
   lineRects: number[][];
 };
 
+export type CitationKind = "PARAGRAPH" | "TABLE" | "FIGURE" | "FORMULA";
+export const CITATION_KIND_DEFAULT: CitationKind = "PARAGRAPH";
+
+export type ParserUsed = "DOCLING" | "PYMUPDF" | "PDFPLUMBER" | "SCANNED";
+
+export interface ParsedFigure {
+  figureNo: number;
+  caption: string;
+  pageNo: number;
+  bbox: [number, number, number, number];
+}
+
+export interface ParsedTable {
+  tableNo: number;
+  caption: string;
+  pageNo: number;
+  bbox: [number, number, number, number];
+  rows: string[][];
+}
+
+export interface ParsedFormula {
+  formulaNo: number;
+  pageNo: number;
+  bbox: [number, number, number, number];
+  latex: string | null;
+  displayMode: "display" | "inline";
+}
+
+export interface Citation {
+  id: Id;
+  paragraphId?: Id | null;
+  pageNo: number;
+  bbox: [number, number, number, number];
+  kind: CitationKind;
+  targetNo?: number | null;
+  caption?: string | null;
+}
+
+export interface ListPaperFiguresResponse {
+  list: ParsedFigure[];
+  total: number;
+}
+export interface ListPaperTablesResponse {
+  list: ParsedTable[];
+  total: number;
+}
+export interface ListPaperFormulasResponse {
+  list: ParsedFormula[];
+  total: number;
+}
+export interface CreateCitationRequest {
+  paperId: Id;
+  qaMessageId: Id;
+  kind: CitationKind;
+  targetNo?: number | null;
+  caption?: string | null;
+  pageNo: number;
+  bbox: [number, number, number, number];
+  snippet: string;
+}
+
 
 export type AdminUserSummary = {
   id: Id;
@@ -313,7 +374,7 @@ export type AdminBuiltinKnowledgeBaseResponse = {
   domain: string;
   isBuiltin: boolean;
 };
-};export type PaperTagCandidatesResponse = {
+export type PaperTagCandidatesResponse = {
   tags: string[];
 };
 export type PaperTagsResponse = {
