@@ -457,4 +457,40 @@ public class PaperRepository {
         parsedArtifactsRepository.replaceForPaper(paperId, dto);
     }
 
+
+    public Optional<String> findFileEtag(Long paperId) {
+        List<String> rows = jdbcTemplate.query(
+                "select file_etag from papers where id = ?",
+                (rs, rowNum) -> rs.getString("file_etag"),
+                paperId
+        );
+        if (rows.isEmpty()) {
+            return Optional.empty();
+        }
+        return Optional.ofNullable(rows.get(0));
+    }
+
+    public void updateFileEtag(Long paperId, String fileEtag) {
+        if (fileEtag == null) {
+            jdbcTemplate.update("update papers set file_etag = null where id = ?", paperId);
+            return;
+        }
+        jdbcTemplate.update("update papers set file_etag = ? where id = ?", fileEtag, paperId);
+    }
+
+    /**
+     * Idempotently mark a parse task as SUCCEEDED. Returns true when the task
+     * was still PENDING and was flipped by this call; false when the task is
+     * already in a terminal state (caller must then respect the prior outcome).
+     */
+    public boolean markParseTaskSucceeded(Long taskId) {
+        int updated = jdbcTemplate.update(
+                "update paper_parse_tasks set status = 'SUCCEEDED', error_code = null, error_message = null, finished_at = current_timestamp where id = ? and status = 'PENDING'",
+                taskId);
+        if (updated == 1) {
+            return true;
+        }
+        requireTerminalParseTask(taskId);
+        return false;
+    }
 }

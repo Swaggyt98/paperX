@@ -9,6 +9,7 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -290,5 +291,30 @@ public class PaperService {
         String filename = file.getOriginalFilename() == null ? "" : file.getOriginalFilename().toLowerCase(Locale.ROOT);
         String contentType = file.getContentType() == null ? "" : file.getContentType().toLowerCase(Locale.ROOT);
         return filename.endsWith(".pdf") && "application/pdf".equals(contentType);
+    }
+    /**
+     * Docling parse-callback entry point. Persists figures / tables / formulas,
+     * stamps the parser on existing paragraphs, and updates file_etag so
+     * identical inputs short-circuit future callbacks.
+     *
+     * <p>If the incoming fileEtag matches the previously persisted etag,
+     * we treat the call as idempotent and skip re-persisting the artefacts,
+     * but still mark the task SUCCEEDED so the worker does not retry.
+     */
+    @Transactional
+    public void handleParseSuccess(long parseTaskId,
+                                    PaperParseCallbackDtos.PaperParseResultDto dto) {
+        Long paperId = paperRepository.findPaperIdByTaskId(parseTaskId);
+        Optional<String> existingEtag = paperRepository.findFileEtag(paperId);
+        if (dto.fileEtag() != null && existingEtag.isPresent()
+                && dto.fileEtag().equals(existingEtag.get())) {
+            paperRepository.markParseTaskSucceeded(parseTaskId);
+            return;
+        }
+        paperRepository.replaceParsedArtifacts(paperId, dto);
+        if (dto.fileEtag() != null) {
+            paperRepository.updateFileEtag(paperId, dto.fileEtag());
+        }
+        paperRepository.markParseTaskSucceeded(parseTaskId);
     }
 }
