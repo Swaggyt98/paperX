@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { PaperList } from "@/components/paper/PaperList";
+import { PaperTagFilter } from "@/components/paper/PaperTagFilter";
 import { PaperUploadPanel } from "@/components/paper/PaperUploadPanel";
 import { PaperStatusBadge } from "@/components/paper/PaperStatusBadge";
 import { KnowledgeBaseSummary } from "@/components/knowledge-base/KnowledgeBaseSummary";
@@ -34,6 +35,7 @@ export default function KnowledgeBaseWorkbenchPage() {
   const [stats, setStats] = useState<KnowledgeBaseStats | null>(null);
   const [statsLoading, setStatsLoading] = useState(true);
   const [statsErrorCode, setStatsErrorCode] = useState<string | null>(null);
+  const [tagFilter, setTagFilter] = useState<string[]>([]);
   const refreshId = useRef(0);
   const paperLoadRef = useRef<Promise<void> | null>(null);
   const statsRequestId = useRef(0);
@@ -69,9 +71,21 @@ export default function KnowledgeBaseWorkbenchPage() {
     catch (error) { if (requestId === statsRequestId.current) setStatsErrorCode(error instanceof ApiClientError ? error.code : "KB_STATS_LOAD_FAILED"); }
     finally { if (requestId === statsRequestId.current) setStatsLoading(false); }
   }, [kbId]);
+    try {
+      const response = await apiClient.listPapers(kbId, tagFilter);
+      if (requestId === refreshId.current) {
+        setPapers(response.list);
+        setLoadErrorCode(null);
+      }
+    } catch (error) {
+      if (requestId === refreshId.current) setLoadErrorCode(error instanceof ApiClientError ? error.code : "PAPER_LOAD_FAILED");
+      throw error;
+    }
+  }, [kbId, tagFilter]);
 
   useEffect(() => {
     if (!hasAccessToken()) { router.replace("/login"); return; }
+    setLoading(true);
     loadPapers().catch(() => undefined).finally(() => setLoading(false));
     loadStats();
     apiClient.listKnowledgeBases().then((response) => {
@@ -82,6 +96,7 @@ export default function KnowledgeBaseWorkbenchPage() {
   useEffect(() => {
     if (processingCount === 0) return;
     let cancelled = false; let timer: number;
+    let cancelled = false; let timer: number | undefined;
     const poll = async () => { try { await loadPapers(); } catch {} finally { if (!cancelled) timer = window.setTimeout(poll, 5000); } };
     timer = window.setTimeout(poll, 5000);
     return () => { cancelled = true; if (timer !== undefined) window.clearTimeout(timer); };
@@ -149,6 +164,24 @@ export default function KnowledgeBaseWorkbenchPage() {
         <aside className="w-60 shrink-0 overflow-y-auto border-r border-border bg-bg">
           <div className="p-3">
             <PaperUploadPanel onUpload={handleUpload} onUploadComplete={handleUploadComplete} />
+    <AppShell title="知识库工作台" eyebrow={`Knowledge base ${kbId}`}>
+      {uploadErrorCode ? <p className="error-text">上传失败：{uploadErrorCode}</p> : null}
+      {loadErrorCode ? <p className="error-text">加载失败：{loadErrorCode}</p> : null}
+      {deleteErrorCode ? <p className="error-text">批量删除失败：{deleteErrorCode}</p> : null}
+      <section className="kb-stats-line">
+        <span className="meta">共 {papers.length} 篇论文</span>
+        {processingCount > 0 && <span className="status-badge status-processing">{processingCount} 篇解析中</span>}
+      </section>
+      <PaperTagFilter knowledgeBaseId={kbId} selected={tagFilter} onChange={setTagFilter} />
+      <section className="toolbar">
+        <AskEntryPanel kbId={kbId} />
+        <button className="button button-secondary" type="button" onClick={() => router.push(`/knowledge-bases/${kbId}/graph`)}>查看关系图</button>
+        {manageMode ? (
+          <div className="manage-actions">
+            <button className="button button-danger" type="button" disabled={deleting || selected.size === 0} onClick={handleBatchDelete}>
+              {deleting ? "正在删除…" : `删除所选 (${selected.size})`}
+            </button>
+            <button className="button button-secondary" type="button" disabled={deleting} onClick={handleToggleManage}>完成</button>
           </div>
           <div className="px-4 pb-2">
             <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-text-muted">已解析 · {parsedCount}</p>

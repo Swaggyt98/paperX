@@ -1,0 +1,39 @@
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# Node / Next.js
+main/frontend/node_modules/
+main/frontend/.next/
+main/frontend/out/
+main/frontend/.turbo/
+
+# Java / Maven
+main/backend/target/
+main/backend/.idea/
+
+# Python
+main/ai-service/.venv/
+main/ai-service/.pytest_cache/
+main/ai-service/**/__pycache__/
+main/ai-service/.mypy_cache/
+main/ai-service/.ruff_cache/
+main/ai-service/*.egg-info/
+main/ai-service/eval-results/
+
+# Local environment
+.env
+main/.env
+
+# Local runtime files
+*.log
+*.tmp
+sample.pdf
+samples/
+uploads/
+
+# Local git worktrees
+.worktrees/
+main/frontend/.npm-cache/
+tsconfig.tsbuildinfo

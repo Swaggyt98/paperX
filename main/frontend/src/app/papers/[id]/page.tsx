@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { PaperReaderLayout } from "@/components/paper/PaperReaderLayout";
+import { PaperTagsEditor } from "@/components/paper/PaperTagsEditor";
 import { apiClient } from "@/lib/api";
 import { hasAccessToken } from "@/lib/auth";
 import type { CitationDetail, Id, PaperDetailResponse } from "@/types";
@@ -86,5 +87,24 @@ export default function PaperDetailPage() {
         />
       </div>
     </div>
+    <AppShell title="论文详情" eyebrow={`Paper ${paperId}`}>
+      {loading ? <p>正在加载论文详情</p> : null}
+      {errorCode ? <p className="error-text">加载论文详情失败：{errorCode}</p> : null}
+      {detail ? (
+        <div className="paper-detail-stack">
+          <PaperTagsEditor
+            knowledgeBaseId={detail.paper.knowledgeBaseId ?? 0}
+            paper={detail.paper}
+            onUpdated={(updated) => setDetail({ ...detail, paper: updated })}
+          />
+          <PaperReaderLayout
+            detail={detail}
+            targetPageNo={targetPageNo}
+            targetParagraphId={targetParagraphId}
+            citationBbox={citationBbox}
+          />
+        </div>
+      ) : null}
+    </AppShell>
   );
 }

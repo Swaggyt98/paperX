@@ -68,17 +68,21 @@ class DeletionServiceTest {
         jdbcTemplate.update(
                 """
                         insert into papers
-                        (id, knowledge_base_id, owner_id, original_filename, object_key, content_type, file_size, status, page_count, created_at)
-                        values (?, ?, ?, ?, ?, ?, ?, ?, ?, current_timestamp)
+                        (id, knowledge_base_id, owner_id, original_filename, object_key, content_type, file_size, status, page_count, created_at, tags_json)
+                        values (?, ?, ?, ?, ?, ?, ?, ?, ?, current_timestamp, ?)
                         """,
                 4001L, 3001L, 1001L, "sample.pdf",
                 "knowledge-bases/3001/papers/test/sample.pdf",
-                "application/pdf", 100L, "PARSED", 1);
+                "application/pdf", 100L, "PARSED", 1, "[]");
         jdbcTemplate.update(
                 "insert into paper_paragraphs (id, paper_id, page_no, paragraph_index, text, created_at) values (?, ?, ?, ?, ?, current_timestamp)",
                 8001L, 4001L, 1, 0, "Sample paragraph.");
         jdbcTemplate.update(
                 "insert into paper_structured_cards (paper_id, research_problem, method, results, status) values (?, ?, ?, ?, 'PENDING')",
+                "insert into paper_paragraphs (id, paper_id, page_no, paragraph_index, text, bbox_json, created_at) values (?, ?, ?, ?, ?, null, current_timestamp)",
+                8001L, 4001L, 1, 0, "Sample paragraph.");
+        jdbcTemplate.update(
+                "insert into paper_structured_cards (paper_id, research_problem, method, results, status, updated_at) values (?, ?, ?, ?, 'PENDING', current_timestamp)",
                 4001L, "Test problem", "Test method", "Test results");
         jdbcTemplate.update(
                 "insert into qa_sessions (id, knowledge_base_id, user_id, title, created_at) values (?, ?, ?, ?, current_timestamp)",
@@ -86,6 +90,8 @@ class DeletionServiceTest {
         jdbcTemplate.update(
                 "insert into qa_messages (id, session_id, role, content, status, created_at) values (?, ?, ?, ?, ?, current_timestamp)",
                 6001L, 5001L, "USER", "Test question", "SUCCEEDED");
+                "insert into qa_messages (id, session_id, role, content, status) values (?, ?, ?, ?, 'SUCCEEDED')",
+                6001L, 5001L, "USER", "Test question");
         jdbcTemplate.update(
                 "insert into qa_citations (id, message_id, paper_id, paragraph_id, page_no, quote_text, support_claim, citation_label) values (?, ?, ?, ?, ?, ?, ?, ?)",
                 7001L, 6001L, 4001L, 8001L, 1, "Test quote", "Test support", "C1");

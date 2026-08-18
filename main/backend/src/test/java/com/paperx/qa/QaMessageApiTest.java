@@ -496,7 +496,7 @@ class QaMessageApiTest {
         jdbcTemplate.update("insert into qa_sessions (id,knowledge_base_id,user_id,title) values (?,?,?,'Session')", id, kb, user);
     }
     private void insertPaper(long id, long kb, long owner, String filename) {
-        jdbcTemplate.update("insert into papers (id,knowledge_base_id,owner_id,original_filename,object_key,content_type,file_size,status) values (?,?,?,?,?,'application/pdf',100,'READY')", id, kb, owner, filename, "papers/" + id);
+        jdbcTemplate.update("insert into papers (id,knowledge_base_id,owner_id,original_filename,object_key,content_type,file_size,status,tags_json) values (?,?,?,?,?,'application/pdf',100,'READY','[]')", id, kb, owner, filename, "papers/" + id);
     }
     private void insertParagraph(long id, long paper, int page, String text, String location, String chunk) {
         jdbcTemplate.update("insert into paper_paragraphs (id,paper_id,page_no,paragraph_index,text,location_json,chunk_id) values (?,?,?,0,?,cast(? as json),?)", id, paper, page, text, location, chunk);

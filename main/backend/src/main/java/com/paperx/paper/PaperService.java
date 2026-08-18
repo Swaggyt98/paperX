@@ -16,7 +16,10 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HexFormat;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -29,6 +32,8 @@ public class PaperService {
     static final String PARSE_ROUTING_KEY = "paper.parse.requested";
     private static final long MAX_FILE_SIZE = 200L * 1024L * 1024L;
     private static final int SHA256_BUFFER_BYTES = 16 * 1024;
+    private static final int MAX_TAG_LENGTH = 40;
+    private static final int MAX_TAGS_PER_PAPER = 24;
 
     private final UserAccountRepository userAccountRepository;
     private final PaperRepository paperRepository;
@@ -142,7 +147,7 @@ public class PaperService {
         return HexFormat.of().formatHex(digest.digest());
     }
 
-    public PaperListResponse list(Long knowledgeBaseId, String username) {
+    public PaperListResponse list(Long knowledgeBaseId, String username, List<String> tagFilters) {
         UserAccount user = userAccountRepository.findByUsername(username)
                 .orElseThrow(() -> new UsernameNotFoundException(username));
         Long ownerId = paperRepository.findKnowledgeBaseOwnerId(knowledgeBaseId)
@@ -151,7 +156,8 @@ public class PaperService {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Knowledge base forbidden.");
         }
 
-        List<PaperResponse> papers = paperRepository.findByKnowledgeBaseId(knowledgeBaseId);
+        List<String> sanitisedFilters = sanitiseTagFilters(tagFilters);
+        List<PaperResponse> papers = paperRepository.findByKnowledgeBaseId(knowledgeBaseId, sanitisedFilters);
         return new PaperListResponse(papers, papers.size());
     }
 
@@ -170,6 +176,81 @@ public class PaperService {
     }
 
     public OpenPaperFile openFile(Long paperId, String username, String rangeHeader) {
+    public PaperTagsResponse updateTags(Long paperId, PaperTagsUpdateRequest request, String username) {
+        UserAccount user = userAccountRepository.findByUsername(username)
+                .orElseThrow(() -> new UsernameNotFoundException(username));
+        PaperResponse existing = paperRepository.findById(paperId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Paper not found."));
+        if (!existing.ownerId().equals(user.id())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Paper forbidden.");
+        }
+        List<String> normalised = normaliseTags(request == null ? null : request.tags());
+        paperRepository.updateTags(paperId, normalised);
+        PaperResponse refreshed = paperRepository.findById(paperId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Paper not found."));
+        List<String> candidates = paperRepository.findTagsByKnowledgeBaseId(refreshed.knowledgeBaseId());
+        return new PaperTagsResponse(refreshed, candidates);
+    }
+
+    public List<String> listTagCandidates(Long knowledgeBaseId, String username) {
+        UserAccount user = userAccountRepository.findByUsername(username)
+                .orElseThrow(() -> new UsernameNotFoundException(username));
+        Long ownerId = paperRepository.findKnowledgeBaseOwnerId(knowledgeBaseId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Knowledge base not found."));
+        if (!ownerId.equals(user.id())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Knowledge base forbidden.");
+        }
+        return paperRepository.findTagsByKnowledgeBaseId(knowledgeBaseId);
+    }
+
+    static List<String> normaliseTags(List<String> raw) {
+        if (raw == null) {
+            throw new PaperTagsUpdateException("tags payload is required");
+        }
+        if (raw.size() > MAX_TAGS_PER_PAPER) {
+            throw new PaperTagsUpdateException("Tags cannot exceed " + MAX_TAGS_PER_PAPER + " entries per paper.");
+        }
+        LinkedHashSet<String> seen = new LinkedHashSet<>();
+        for (String value : raw) {
+            if (value == null) {
+                throw new PaperTagsUpdateException("Tags must not contain null entries.");
+            }
+            String trimmed = value.trim();
+            if (trimmed.isEmpty()) {
+                throw new PaperTagsUpdateException("Tags must not be empty.");
+            }
+            if (trimmed.length() > MAX_TAG_LENGTH) {
+                throw new PaperTagsUpdateException("Tag \"" + trimmed + "\" exceeds " + MAX_TAG_LENGTH + " characters.");
+            }
+            String lower = trimmed.toLowerCase(Locale.ROOT);
+            if (!seen.add(lower)) {
+                throw new PaperTagsUpdateException("Duplicate tag: " + trimmed);
+            }
+        }
+        List<String> ordered = new ArrayList<>(seen);
+        ordered.sort(Comparator.naturalOrder());
+        return ordered;
+    }
+
+    static List<String> sanitiseTagFilters(List<String> filters) {
+        if (filters == null || filters.isEmpty()) {
+            return List.of();
+        }
+        LinkedHashSet<String> seen = new LinkedHashSet<>();
+        for (String filter : filters) {
+            if (filter == null) {
+                continue;
+            }
+            String trimmed = filter.trim();
+            if (trimmed.isEmpty()) {
+                continue;
+            }
+            seen.add(trimmed.toLowerCase(Locale.ROOT));
+        }
+        return new ArrayList<>(seen);
+    }
+
+    public OpenPaperFile openFile(Long paperId, String username) {
         UserAccount user = userAccountRepository.findByUsername(username)
                 .orElseThrow(() -> new UsernameNotFoundException(username));
         PaperRepository.FileAccess file = paperRepository.findFileAccessById(paperId)

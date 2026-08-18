@@ -1,6 +1,7 @@
 package com.paperx.paper;
 
 import java.time.Instant;
+import java.util.List;
 
 public record PaperResponse(
         Long id,
@@ -11,6 +12,7 @@ public record PaperResponse(
         Long fileSize,
         String status,
         Integer pageCount,
-        Instant createdAt
+        Instant createdAt,
+        List<String> tags
 ) {
 }

@@ -17,6 +17,8 @@ import type {
   LoginResponse,
   PaperDetailResponse,
   PaperListResponse,
+  PaperTagsResponse,
+  PaperTagCandidatesResponse,
   PaperUploadResponse,
   QaAnswerResponse,
   QaSessionDetailResponse,
@@ -216,6 +218,9 @@ export const apiClient = {
 
   listPapers(kbId: Id): Promise<PaperListResponse> {
     return requestJson<PaperListResponse>(`/knowledge-bases/${kbId}/papers`);
+  listPapers(kbId: Id, tagFilters: string[] = []): Promise<PaperListResponse> {
+    const query = tagFilters.length > 0 ? `?${tagFilters.map((tag) => `tags=${encodeURIComponent(tag)}`).join("&")}` : "";
+    return requestJson<PaperListResponse>(`/knowledge-bases/${kbId}/papers${query}`);
   },
 
   getPaperPdfSource(paperId: Id) {
@@ -346,6 +351,17 @@ export const apiClient = {
       body: JSON.stringify(request),
     });
   },
+  listPaperTagCandidates(kbId: Id): Promise<PaperTagCandidatesResponse> {
+    return requestJson<PaperTagCandidatesResponse>(`/knowledge-bases/${kbId}/papers/tags`);
+  },
+
+  updatePaperTags(paperId: Id, tags: string[]): Promise<PaperTagsResponse> {
+    return requestJson<PaperTagsResponse>(`/papers/${paperId}/tags`, {
+      method: "PATCH",
+      body: JSON.stringify({ tags }),
+    });
+  },
+
   batchDeletePapers(paperIds: Id[]): Promise<{ deleted: number }> {
     return requestJson<{ deleted: number }>("/papers/batch-delete", {
       method: "POST",
