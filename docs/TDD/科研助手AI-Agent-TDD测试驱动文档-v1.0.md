@@ -31,7 +31,7 @@
 | 向量数据库 | Milvus | 存储论文段落 chunk 向量和检索元数据 |
 | 消息队列 | RabbitMQ | 处理 PDF 解析、向量入库、图谱构建等异步任务 |
 | 对象存储 | MinIO | 本地部署测试，存储 PDF 原文件和解析产物 |
-| PDF 解析 | MinerU 优先，PyMuPDF/pdfplumber 补充 | 通过 ParserProvider 抽象统一输出 |
+| PDF 解析 | 主路径 = Docling，PyMuPDF/pdfplumber 补充 | 通过 ParserProvider 抽象统一输出 |
 | Java 测试 | JUnit 5 + Spring Boot Test + Testcontainers + Mockito | 覆盖单元、API、集成测试 |
 | Python 测试 | pytest + FastAPI TestClient | 覆盖解析、RAG、Agent、Eval 服务 |
 | 前端测试 | Vitest + React Testing Library + Playwright | 覆盖组件、页面和端到端主链路 |
@@ -56,7 +56,7 @@
 
 | 模块 | 职责 | 不负责 | 主要依赖 |
 |---|---|---|---|
-| parser | MinerU 解析、fallback 解析、扫描版检测、解析质量评分 | 用户权限判断 | MinerU, PyMuPDF, pdfplumber |
+| parser | Docling 解析、fallback 解析、扫描版检测、解析质量评分 | 用户权限判断 | Docling, PyMuPDF, pdfplumber |
 | embedding | 文本切块、EmbeddingProvider、向量生成 | 业务容量限制 | Embedding 模型, Milvus |
 | retrieval | 当前知识库检索、内置知识库兜底检索、重排序 | 会话保存 | Milvus, MySQL 元数据 |
 | agent | LangGraph 问答流程、模式选择、拒答、推断标注 | 用户身份认证 | LLMProvider, retrieval |
