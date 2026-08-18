@@ -46,7 +46,7 @@ export default function KnowledgeBaseWorkbenchPage() {
   const loadPapers = useCallback(() => {
     if (paperLoadRef.current) return paperLoadRef.current;
     const requestId = ++refreshId.current;
-    const request = apiClient.listPapers(kbId)
+    const request = apiClient.listPapers(kbId, tagFilter)
       .then((response) => {
         if (requestId === refreshId.current) {
           setPapers(response.list);
@@ -63,7 +63,7 @@ export default function KnowledgeBaseWorkbenchPage() {
       });
     paperLoadRef.current = request;
     return request;
-  }, [kbId]);
+  }, [kbId, tagFilter]);
 
   const loadStats = useCallback(async () => {
     const requestId = ++statsRequestId.current; setStatsLoading(true);
@@ -71,18 +71,6 @@ export default function KnowledgeBaseWorkbenchPage() {
     catch (error) { if (requestId === statsRequestId.current) setStatsErrorCode(error instanceof ApiClientError ? error.code : "KB_STATS_LOAD_FAILED"); }
     finally { if (requestId === statsRequestId.current) setStatsLoading(false); }
   }, [kbId]);
-  const loadPapers = useCallback(async () => {
-    try {
-      const response = await apiClient.listPapers(kbId, tagFilter);
-      if (requestId === refreshId.current) {
-        setPapers(response.list);
-        setLoadErrorCode(null);
-      }
-    } catch (error) {
-      if (requestId === refreshId.current) setLoadErrorCode(error instanceof ApiClientError ? error.code : "PAPER_LOAD_FAILED");
-      throw error;
-    }
-  }, [kbId, tagFilter]);
 
   useEffect(() => {
     if (!hasAccessToken()) { router.replace("/login"); return; }
@@ -97,7 +85,6 @@ export default function KnowledgeBaseWorkbenchPage() {
   useEffect(() => {
     if (processingCount === 0) return;
     let cancelled = false; let timer: number;
-    let cancelled = false; let timer: number | undefined;
     const poll = async () => { try { await loadPapers(); } catch {} finally { if (!cancelled) timer = window.setTimeout(poll, 5000); } };
     timer = window.setTimeout(poll, 5000);
     return () => { cancelled = true; if (timer !== undefined) window.clearTimeout(timer); };
@@ -130,6 +117,7 @@ export default function KnowledgeBaseWorkbenchPage() {
   const activePaper = papers.find((paper) => String(paper.id) === String(activePaperId)) ?? null;
 
   return (
+    <AppShell title="知识库工作台" eyebrow={`Knowledge base ${kbId}`}>
     <div className="flex flex-1 flex-col min-h-0 bg-[#fafafa]">
       {/* KB Header bar */}
       <div className="flex items-center gap-5 border-b border-border bg-bg px-6 py-[18px]">
@@ -165,7 +153,6 @@ export default function KnowledgeBaseWorkbenchPage() {
         <aside className="w-60 shrink-0 overflow-y-auto border-r border-border bg-bg">
           <div className="p-3">
             <PaperUploadPanel onUpload={handleUpload} onUploadComplete={handleUploadComplete} />
-    <AppShell title="知识库工作台" eyebrow={`Knowledge base ${kbId}`}>
       {uploadErrorCode ? <p className="error-text">上传失败：{uploadErrorCode}</p> : null}
       {loadErrorCode ? <p className="error-text">加载失败：{loadErrorCode}</p> : null}
       {deleteErrorCode ? <p className="error-text">批量删除失败：{deleteErrorCode}</p> : null}
@@ -177,13 +164,13 @@ export default function KnowledgeBaseWorkbenchPage() {
       <section className="toolbar">
         <AskEntryPanel kbId={kbId} />
         <button className="button button-secondary" type="button" onClick={() => router.push(`/knowledge-bases/${kbId}/graph`)}>查看关系图</button>
-        {manageMode ? (
+        {manageMode && (
           <div className="manage-actions">
             <button className="button button-danger" type="button" disabled={deleting || selected.size === 0} onClick={handleBatchDelete}>
               {deleting ? "正在删除…" : `删除所选 (${selected.size})`}
             </button>
             <button className="button button-secondary" type="button" disabled={deleting} onClick={handleToggleManage}>完成</button>
-          </div>
+          </div>)}
           <div className="px-4 pb-2">
             <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-text-muted">已解析 · {parsedCount}</p>
           </div>
@@ -273,6 +260,7 @@ export default function KnowledgeBaseWorkbenchPage() {
           </div> : null}
         </aside>
       </div>
+    </AppShell>
     </div>
   );
 }

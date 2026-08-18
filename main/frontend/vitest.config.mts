@@ -1,4 +1,4 @@
-﻿import { fileURLToPath } from "node:url";
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
@@ -11,6 +11,7 @@ export default defineConfig({
   },
   resolve: {
     alias: {
+      "pdfjs-dist": fileURLToPath(new URL("./src/tests/__mocks__/pdfjs-dist.ts", import.meta.url)),
       "@": fileURLToPath(new URL("./src", import.meta.url)),
     },
   },
