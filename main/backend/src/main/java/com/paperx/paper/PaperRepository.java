@@ -23,10 +23,13 @@ import java.util.stream.Collectors;
 public class PaperRepository {
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
+    private final PaperParsedArtifactsRepository parsedArtifactsRepository;
 
-    public PaperRepository(JdbcTemplate jdbcTemplate, ObjectMapper objectMapper) {
+    public PaperRepository(JdbcTemplate jdbcTemplate, ObjectMapper objectMapper,
+                           PaperParsedArtifactsRepository parsedArtifactsRepository) {
         this.jdbcTemplate = jdbcTemplate;
         this.objectMapper = objectMapper;
+        this.parsedArtifactsRepository = parsedArtifactsRepository;
     }
 
     public Optional<Long> findKnowledgeBaseOwnerId(Long knowledgeBaseId) {
@@ -448,4 +451,10 @@ public class PaperRepository {
                 }
         );
     }
+    @Transactional
+    public void replaceParsedArtifacts(long paperId,
+                                       PaperParseCallbackDtos.PaperParseResultDto dto) {
+        parsedArtifactsRepository.replaceForPaper(paperId, dto);
+    }
+
 }
