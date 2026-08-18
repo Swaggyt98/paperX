@@ -5,7 +5,15 @@ import pytest
 
 from app.core import backend_client
 from app.core.backend_client import BackendCallbackClient
-from app.parser.models import DocumentParseResult, ParsedPage, ParsedParagraph, PdfLocation
+from app.parser.models import (
+    DocumentParseResult,
+    ParsedFigure,
+    ParsedFormula,
+    ParsedPage,
+    ParsedParagraph,
+    ParsedTable,
+    PdfLocation,
+)
 
 
 class FakeResponse:
@@ -62,6 +70,129 @@ def test_success_callback_payload_includes_paragraphs(monkeypatch) -> None:
     }
     assert "bbox" not in body["paragraphs"][0]
     assert len(body["paragraphs"]) == 1
+
+
+def test_success_callback_uses_v2_endpoint_with_artefacts(monkeypatch) -> None:
+    """Spec section 7.1: SUCCEEDED callbacks hit /callback/v2 and carry the
+    Docling-extracted artefacts (tables / formulas / figures / parserUsed /
+    parserQualityWarnings / tablesConfidence / formulaExtractionRate).
+    """
+    requests = []
+
+    def fake_urlopen(http_request, timeout):
+        requests.append(http_request)
+        return FakeResponse()
+
+    monkeypatch.setattr(backend_client.request, "urlopen", fake_urlopen)
+
+    table = ParsedTable(
+        table_no=1,
+        caption="Tab 1",
+        page_no=1,
+        bbox=(0.0, 0.0, 200.0, 80.0),
+        rows=(("a", "b"), ("c", "d")),
+    )
+    formula = ParsedFormula(
+        formula_no=1,
+        page_no=1,
+        bbox=(10.0, 10.0, 30.0, 12.0),
+        latex="x^2",
+        display_mode="display",
+    )
+    figure = ParsedFigure(
+        figure_no=1,
+        caption="Fig 1",
+        page_no=1,
+        bbox=(0.0, 0.0, 100.0, 100.0),
+    )
+    result = DocumentParseResult(
+        page_count=1,
+        paragraph_count=0,
+        pages=[],
+        paragraphs=[],
+        parse_quality="OK",
+        tables=(table,),
+        formulas=(formula,),
+        figures=(figure,),
+        parser_used="DOCLING",
+        parser_quality_warnings=("low_text_density",),
+        tables_confidence=0.85,
+        formula_extraction_rate=0.5,
+    )
+
+    BackendCallbackClient("http://localhost:8080", "test-internal-token").report_success(
+        5001, result, file_etag="etag-abc"
+    )
+
+    assert len(requests) == 1
+    request_obj = requests[0]
+    assert request_obj.full_url.endswith(
+        "/api/v1/internal/paper-parse-tasks/5001/callback/v2"
+    )
+    assert request_obj.method == "POST"
+    body = json.loads(request_obj.data.decode("utf-8"))
+    assert body["status"] == "SUCCEEDED"
+    assert body["pageCount"] == 1
+    assert body["paragraphCount"] == 0
+    assert body["parserUsed"] == "DOCLING"
+    assert body["parserQualityWarnings"] == ["low_text_density"]
+    assert body["tablesConfidence"] == 0.85
+    assert body["formulaExtractionRate"] == 0.5
+    assert body["fileEtag"] == "etag-abc"
+    assert body["tables"] == [
+        {
+            "tableNo": 1,
+            "caption": "Tab 1",
+            "pageNo": 1,
+            "bbox": [0.0, 0.0, 200.0, 80.0],
+            "rows": [["a", "b"], ["c", "d"]],
+        }
+    ]
+    assert body["formulas"] == [
+        {
+            "formulaNo": 1,
+            "pageNo": 1,
+            "bbox": [10.0, 10.0, 30.0, 12.0],
+            "latex": "x^2",
+            "displayMode": "display",
+        }
+    ]
+    assert body["figures"] == [
+        {
+            "figureNo": 1,
+            "caption": "Fig 1",
+            "pageNo": 1,
+            "bbox": [0.0, 0.0, 100.0, 100.0],
+        }
+    ]
+
+
+def test_failure_callback_stays_on_v1_endpoint(monkeypatch) -> None:
+    """FAILED callbacks must not be redirected to v2 - they keep the v1 URL."""
+    requests = []
+
+    def fake_urlopen(http_request, timeout):
+        requests.append(http_request)
+        return FakeResponse()
+
+    monkeypatch.setattr(backend_client.request, "urlopen", fake_urlopen)
+
+    BackendCallbackClient("http://localhost:8080", "test-internal-token").report_failure(
+        5001, "PARSER_FAILED", "fallback failed"
+    )
+
+    assert len(requests) == 1
+    request_obj = requests[0]
+    assert request_obj.full_url.endswith(
+        "/api/v1/internal/paper-parse-tasks/5001/callback"
+    )
+    assert request_obj.full_url.endswith("/callback")  # no /v2 suffix
+    body = json.loads(request_obj.data.decode("utf-8"))
+    assert body == {
+        "status": "FAILED",
+        "errorCode": "PARSER_FAILED",
+        "errorMessage": "fallback failed",
+    }
 
 
 def test_embedding_source_and_status_contract(monkeypatch) -> None:

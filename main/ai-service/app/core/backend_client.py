@@ -19,6 +19,35 @@ def _location_payload(location: PdfLocation | None) -> dict[str, object] | None:
     }
 
 
+def _table_payload(table) -> dict[str, object]:
+    return {
+        "tableNo": table.table_no,
+        "caption": table.caption,
+        "pageNo": table.page_no,
+        "bbox": list(table.bbox),
+        "rows": [list(row) for row in table.rows],
+    }
+
+
+def _formula_payload(formula) -> dict[str, object]:
+    return {
+        "formulaNo": formula.formula_no,
+        "pageNo": formula.page_no,
+        "bbox": list(formula.bbox),
+        "latex": formula.latex,
+        "displayMode": formula.display_mode,
+    }
+
+
+def _figure_payload(figure) -> dict[str, object]:
+    return {
+        "figureNo": figure.figure_no,
+        "caption": figure.caption,
+        "pageNo": figure.page_no,
+        "bbox": list(figure.bbox),
+    }
+
+
 class BackendCallbackClient:
     def __init__(self, backend_base_url: str, internal_token: str) -> None:
         self._backend_base_url = backend_base_url.rstrip("/")
@@ -30,6 +59,8 @@ class BackendCallbackClient:
         result: DocumentParseResult,
         file_etag: str | None = None,
     ) -> None:
+        # Spec section 7.1: SUCCEEDED callbacks travel over the v2 endpoint and
+        # carry the full Docling-extracted artefacts. FAILED stays on v1.
         payload: dict[str, object] = {
             "status": "SUCCEEDED",
             "pageCount": result.page_count,
@@ -43,12 +74,21 @@ class BackendCallbackClient:
                 }
                 for paragraph in result.paragraphs
             ],
+            "tables": [_table_payload(table) for table in result.tables],
+            "formulas": [_formula_payload(formula) for formula in result.formulas],
+            "figures": [_figure_payload(figure) for figure in result.figures],
+            "parserUsed": result.parser_used,
+            "parserQualityWarnings": list(result.parser_quality_warnings),
+            "tablesConfidence": result.tables_confidence,
+            "formulaExtractionRate": result.formula_extraction_rate,
         }
         if file_etag is not None:
             payload["fileEtag"] = file_etag
-        self._post(parse_task_id, payload)
+        self._post(parse_task_id, payload, path_suffix="/v2")
 
     def report_failure(self, parse_task_id: int, error_code: str, error_message: str) -> None:
+        # FAILED callbacks still go to the v1 endpoint. The v2 endpoint only
+        # handles SUCCEEDED-with-artefacts payloads.
         self._post(
             parse_task_id,
             {
@@ -185,10 +225,16 @@ class BackendCallbackClient:
         with request.urlopen(http_request, timeout=10):
             pass
 
-    def _post(self, parse_task_id: int, payload: dict[str, object]) -> None:
+    def _post(
+        self,
+        parse_task_id: int,
+        payload: dict[str, object],
+        path_suffix: str = "",
+    ) -> None:
         body = json.dumps(payload).encode("utf-8")
         http_request = request.Request(
-            f"{self._backend_base_url}/api/v1/internal/paper-parse-tasks/{parse_task_id}/callback",
+            f"{self._backend_base_url}/api/v1/internal/paper-parse-tasks/{parse_task_id}/callback"
+            f"{path_suffix}",
             data=body,
             headers={
                 "Content-Type": "application/json",
