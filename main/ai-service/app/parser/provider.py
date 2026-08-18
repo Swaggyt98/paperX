@@ -1,4 +1,4 @@
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 import pymupdf as fitz
 
@@ -11,6 +11,7 @@ from app.parser.models import (
 )
 
 
+@runtime_checkable
 class ParserProvider(Protocol):
     def parse(self, content: bytes) -> DocumentParseResult:
         """Parse PDF bytes into a normalized document result."""
