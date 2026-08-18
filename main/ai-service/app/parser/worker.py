@@ -4,7 +4,6 @@ import logging
 from typing import Protocol
 
 from app.parser.models import DocumentParseResult
-from app.parser.scanned_gate import detect as detect_scanned
 
 logger = logging.getLogger(__name__)
 
