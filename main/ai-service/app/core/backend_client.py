@@ -24,24 +24,29 @@ class BackendCallbackClient:
         self._backend_base_url = backend_base_url.rstrip("/")
         self._internal_token = internal_token
 
-    def report_success(self, parse_task_id: int, result: DocumentParseResult) -> None:
-        self._post(
-            parse_task_id,
-            {
-                "status": "SUCCEEDED",
-                "pageCount": result.page_count,
-                "paragraphCount": result.paragraph_count,
-                "paragraphs": [
-                    {
-                        "pageNo": paragraph.page_no,
-                        "paragraphIndex": paragraph.paragraph_index,
-                        "text": paragraph.text,
-                        "location": _location_payload(paragraph.location),
-                    }
-                    for paragraph in result.paragraphs
-                ],
-            },
-        )
+    def report_success(
+        self,
+        parse_task_id: int,
+        result: DocumentParseResult,
+        file_etag: str | None = None,
+    ) -> None:
+        payload: dict[str, object] = {
+            "status": "SUCCEEDED",
+            "pageCount": result.page_count,
+            "paragraphCount": result.paragraph_count,
+            "paragraphs": [
+                {
+                    "pageNo": paragraph.page_no,
+                    "paragraphIndex": paragraph.paragraph_index,
+                    "text": paragraph.text,
+                    "location": _location_payload(paragraph.location),
+                }
+                for paragraph in result.paragraphs
+            ],
+        }
+        if file_etag is not None:
+            payload["fileEtag"] = file_etag
+        self._post(parse_task_id, payload)
 
     def report_failure(self, parse_task_id: int, error_code: str, error_message: str) -> None:
         self._post(

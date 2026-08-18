@@ -1,6 +1,7 @@
 import logging
 
 from app.parser.models import DocumentParseResult, ParsedPage, ParsedParagraph, PdfLocation
+from app.parser.scanned_gate import DetectionResult
 from app.parser.worker import PaperParseMessage, ParseWorker
 
 
@@ -38,7 +39,12 @@ class RecordingCallbackClient:
     def __init__(self) -> None:
         self.calls: list[tuple[int, dict[str, object]]] = []
 
-    def report_success(self, parse_task_id: int, result: DocumentParseResult) -> None:
+    def report_success(
+        self,
+        parse_task_id: int,
+        result: DocumentParseResult,
+        file_etag: str | None = None,
+    ) -> None:
         self.calls.append(
             (
                 parse_task_id,
@@ -63,10 +69,28 @@ class RecordingCallbackClient:
         )
 
 
+def _no_scanned_gate(content: bytes) -> DetectionResult:
+    return DetectionResult(
+        is_scanned=False,
+        reason=None,
+        pages_with_low_text=0,
+        pages_with_high_image=0,
+    )
+
+
 def test_parse_worker_reports_success(caplog) -> None:
     caplog.set_level(logging.INFO)
     callback_client = RecordingCallbackClient()
-    worker = ParseWorker(FakeStorage(), FakeParser(), callback_client)
+    worker = ParseWorker(
+        FakeStorage(),
+        FakeParser(),
+        # pymupdf + pdfplumber fallbacks must NOT be reached when primary succeeds;
+        # use FailingParser() to assert the chain stops after the first success.
+        FailingParser(),
+        FailingParser(),
+        _no_scanned_gate,
+        callback_client,
+    )
 
     worker.handle(
         PaperParseMessage(
@@ -87,13 +111,25 @@ def test_parse_worker_reports_success(caplog) -> None:
             },
         )
     ]
-    assert "parse task succeeded parse_task_id=5001 paper_id=4001 page_count=1 paragraph_count=1" in caplog.text
+    # New worker emits "parse success task=%s paper=%s parser=%s pages=%s" on
+    # the first parser that yields a result.
+    assert any(
+        record.levelname == "INFO" and "parse success" in record.getMessage()
+        for record in caplog.records
+    )
 
 
-def test_parse_worker_reports_failure_when_parser_fails(caplog) -> None:
+def test_parse_worker_reports_failure_when_all_parsers_fail(caplog) -> None:
     caplog.set_level(logging.INFO)
     callback_client = RecordingCallbackClient()
-    worker = ParseWorker(FakeStorage(), FailingParser(), callback_client)
+    worker = ParseWorker(
+        FakeStorage(),
+        FailingParser(),
+        FailingParser(),
+        FailingParser(),
+        _no_scanned_gate,
+        callback_client,
+    )
 
     worker.handle(
         PaperParseMessage(
@@ -110,8 +146,14 @@ def test_parse_worker_reports_failure_when_parser_fails(caplog) -> None:
             {
                 "status": "FAILED",
                 "errorCode": "PARSER_FAILED",
-                "errorMessage": "parser failed",
+                "errorMessage": "all providers failed: Docling/PyMuPDF/pdfplumber",
             },
         )
     ]
-    assert "parse task failed parse_task_id=5001 paper_id=4001 error=parser failed" in caplog.text
+    # Each failed provider emits a warning; the final aggregate does NOT need a
+    # separate log line (report_failure carries the aggregated message).
+    assert sum(
+        1
+        for record in caplog.records
+        if record.levelname == "WARNING" and "falling back" in record.getMessage()
+    ) == 3
