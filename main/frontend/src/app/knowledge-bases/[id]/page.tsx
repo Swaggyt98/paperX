@@ -71,6 +71,7 @@ export default function KnowledgeBaseWorkbenchPage() {
     catch (error) { if (requestId === statsRequestId.current) setStatsErrorCode(error instanceof ApiClientError ? error.code : "KB_STATS_LOAD_FAILED"); }
     finally { if (requestId === statsRequestId.current) setStatsLoading(false); }
   }, [kbId]);
+  const loadPapers = useCallback(async () => {
     try {
       const response = await apiClient.listPapers(kbId, tagFilter);
       if (requestId === refreshId.current) {

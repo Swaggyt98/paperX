@@ -216,8 +216,6 @@ export const apiClient = {
     return requestJson<KnowledgeBaseStats>(`/knowledge-bases/${kbId}/stats`);
   },
 
-  listPapers(kbId: Id): Promise<PaperListResponse> {
-    return requestJson<PaperListResponse>(`/knowledge-bases/${kbId}/papers`);
   listPapers(kbId: Id, tagFilters: string[] = []): Promise<PaperListResponse> {
     const query = tagFilters.length > 0 ? `?${tagFilters.map((tag) => `tags=${encodeURIComponent(tag)}`).join("&")}` : "";
     return requestJson<PaperListResponse>(`/knowledge-bases/${kbId}/papers${query}`);

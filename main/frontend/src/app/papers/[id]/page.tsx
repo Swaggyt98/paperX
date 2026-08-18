@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { PaperReaderLayout } from "@/components/paper/PaperReaderLayout";
 import { PaperTagsEditor } from "@/components/paper/PaperTagsEditor";
+import { AppShell } from "@/components/layout/AppShell";
 import { apiClient } from "@/lib/api";
 import { hasAccessToken } from "@/lib/auth";
 import type { CitationDetail, Id, PaperDetailResponse } from "@/types";
@@ -59,7 +60,7 @@ export default function PaperDetailPage() {
   const paper = detail.paper;
 
   return (
-    <div className="flex h-[calc(100dvh-3.5rem)] min-h-0 flex-none flex-col bg-[#fafafa]">
+    <>
       {/* Paper header bar */}
       <div className="flex items-center gap-3.5 border-b border-border bg-bg px-6 py-2.5">
         <div>
@@ -78,15 +79,6 @@ export default function PaperDetailPage() {
         </div>
       </div>
 
-      {/* Reader layout */}
-      <div className="flex-1 min-h-0">
-        <PaperReaderLayout
-          detail={detail}
-          targetPageNo={targetPageNo}
-          citationLocation={citationLocation}
-        />
-      </div>
-    </div>
     <AppShell title="论文详情" eyebrow={`Paper ${paperId}`}>
       {loading ? <p>正在加载论文详情</p> : null}
       {errorCode ? <p className="error-text">加载论文详情失败：{errorCode}</p> : null}
@@ -100,11 +92,11 @@ export default function PaperDetailPage() {
           <PaperReaderLayout
             detail={detail}
             targetPageNo={targetPageNo}
-            targetParagraphId={targetParagraphId}
-            citationBbox={citationBbox}
+            citationLocation={citationLocation}
           />
         </div>
       ) : null}
     </AppShell>
+    </>
   );
 }

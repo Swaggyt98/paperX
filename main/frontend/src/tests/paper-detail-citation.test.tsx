@@ -11,12 +11,13 @@ const layoutProps = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({
   useParams: () => ({ id: "4001" }),
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+    usePathname: () => "/papers/4001",
   useSearchParams: () => ({
     get: (key: string) => key === "citationId" ? citationId : key === "page" ? "3" : null,
   }),
 }));
 
-vi.mock("@/lib/auth", () => ({ hasAccessToken: () => true }));
+vi.mock("@/lib/auth", () => ({ hasAccessToken: () => true, AUTH_UNAUTHORIZED_EVENT: "auth:unauthorized" }));
 vi.mock("@/components/paper/PaperReaderLayout", () => ({
   PaperReaderLayout: (props: unknown) => {
     layoutProps(props);

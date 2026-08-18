@@ -54,6 +54,11 @@ class ResizeObserverMock {
   constructor(readonly callback: ResizeObserverCallback) { resizeObservers.push(this); }
 }
 
+// @ts-expect-error - jsdom mock
+globalThis.IntersectionObserver = IntersectionObserverMock as unknown as typeof IntersectionObserver;
+// @ts-expect-error - jsdom mock
+globalThis.ResizeObserver = ResizeObserverMock as unknown as typeof ResizeObserver;
+
 function createDocument(intrinsicRotations = [0, 0, 0]) {
   const pages = intrinsicRotations.map((rotate, index) => ({
     rotate,

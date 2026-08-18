@@ -27,6 +27,10 @@ vi.mock("pdfjs-dist", () => ({
       textLayerMocks.cancel();
     }
   },
+  PageViewport: class {},
+  PDFDocumentProxy: class {},
+  PDFPageProxy: class {},
+  RenderTask: class {},
 }));
 
 const location: PdfLocation = {
