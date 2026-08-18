@@ -9,6 +9,9 @@ public record CitationResponse(
         String paperTitle,
         Long paragraphId,
         Integer pageNo,
-        PdfLocation location
+        PdfLocation location,
+        CitationKind kind,
+        Integer targetNo,
+        String caption
 ) {
 }
