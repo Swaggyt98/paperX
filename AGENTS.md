@@ -123,7 +123,7 @@ main/backend/src/test/java/com/paperx/
 - FastAPI
 - LangChain
 - LangGraph
-- MinerU 优先的 PDF 解析方案
+- Docling 优先的 PDF 解析方案
 - Milvus 向量检索
 
 AI 服务代码必须按以下模块放置：
@@ -171,6 +171,16 @@ main/docker-compose.yml
 `main/scripts` 只放本地开发辅助脚本，例如启动、停止、清理本地环境。
 
 不要把业务逻辑写进 `scripts/`。
+
+## PDF 输入范围
+
+科研助手 AI Agent 处理的 PDF 文件**严格限定为科研论文**（arXiv 预印本、期刊、
+会议 / workshop 论文、综述、技术报告等学术形态）。系统不做通用 PDF 类型判断、
+不支持发票 / 合同 / 公文 / 报告类文档；扫描版（含 OCR 痕迹）需要被检测并提示用户
+解析质量受限，但不作为独立文档类型分支处理。所有 parser 默认读取路径上的措辞
+基于"科研论文读者"。
+
+对应 spec：`docs/superpowers/specs/2026-08-18-pdf-parser-v2-design.md`
 
 # 开发约束
 
